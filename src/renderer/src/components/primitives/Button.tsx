@@ -1,4 +1,6 @@
 import type { ButtonHTMLAttributes } from 'react'
+import HintChip from './HintChip'
+import { ariaKeys } from './keyCombo'
 import './primitives.css'
 
 export type ButtonVariant = 'filled' | 'outlined' | 'ghost'
@@ -8,6 +10,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
   /** Height per plan 1.6: 28 / 36 / 44px. */
   size?: ButtonSize
+  /** The shortcut that does the same: shown over the button while ⌘ is held. */
+  keys?: string
 }
 
 const sizeClass: Record<ButtonSize, string> = {
@@ -21,6 +25,7 @@ const sizeClass: Record<ButtonSize, string> = {
 export default function Button({
   variant = 'outlined',
   size = 'default',
+  keys,
   className,
   children,
   ...rest
@@ -29,8 +34,9 @@ export default function Button({
     .filter(Boolean)
     .join(' ')
   return (
-    <button className={cls} {...rest}>
+    <button className={cls} aria-keyshortcuts={keys ? ariaKeys(keys) : undefined} {...rest}>
       {children}
+      {keys && <HintChip keys={keys} />}
     </button>
   )
 }

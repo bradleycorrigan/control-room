@@ -1,17 +1,42 @@
 .sidebar-column {
   position: relative;
   display: flex;
-  /* Width: 260px wide (plan 6, the project rail — supersedes plan 4/W6's
-     280px for this component), 220px medium, collapses toward an icon rail
-     narrow (a ResizeObserver-driven bucket set on .app-root, not a viewport
-     media query — see App.tsx). */
+  /* Width: 260px by default, dragged wider or narrower from its edge. */
   flex: 0 0 260px;
   flex-direction: column;
-  /* Floats just inside the window, as the ticket panel does on the other
-     side: the same floating card (Card level="floating", primitives.css),
-     the same 8px inset, the same corners, ring and shadow. */
-  margin: var(--space-8) 0 var(--space-8) var(--space-8);
+  /* Sits straight on the window frame (.app-root's sunken ground) with no
+     card of its own; the main panel beside it is the one container. */
   overflow: hidden;
+  transition: flex-basis var(--motion-medium) var(--motion-easing);
+}
+
+/* While you drag its edge, it follows the pointer instead of sliding. */
+:root[data-sidebar-resizing] .sidebar-column {
+  transition: none;
+}
+
+/* Keeps its width while the column slides shut around it, so the rows
+   don't squash and rewrap on the way. */
+.sidebar-column-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.sidebar-column--hidden .sidebar-column-inner {
+  max-width: none;
+}
+
+/* Where Tickets and Settings draw their own sidebar (SidebarPortal). Fills
+   the column so their rail behaves like the Sessions one. */
+.sidebar-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* ============================================================================
@@ -411,20 +436,6 @@
   border: 0;
 }
 
-/* Backdrop/panel chrome for Add-to-rules and New-skill now comes from the
-   Modal primitive — only the content-level rules below are still used. */
-
-.new-skill-dialog .cr-select,
-.add-rule-dialog .cr-select {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--ev-c-gray-3);
-  background: var(--color-background);
-  color: var(--color-text);
-
-  font-family: inherit;
-}
-
 /* ============================================================================
    Delete session dialog (content inside the Modal primitive)
    ========================================================================= */
@@ -566,7 +577,7 @@
 .sidebar-resize-handle {
   position: absolute;
   top: 0;
-  right: -2px;
+  right: 0;
   width: 4px;
   height: 100%;
   cursor: col-resize;
@@ -631,19 +642,10 @@
 .screen-boundary {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-12);
-  max-width: 520px;
+  gap: var(--space-8);
+  max-width: 560px;
   margin: var(--space-48) auto;
   padding: var(--space-24);
-}
-
-.screen-boundary h2 {
-  margin: 0;
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  font-weight: var(--text-title-weight);
-  color: var(--text);
 }
 
 .screen-boundary p {
@@ -651,7 +653,79 @@
   color: var(--text-muted);
 }
 
+.screen-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
+}
+
+.screen-boundary-note {
+  text-align: center;
+  align-self: center;
+  font-size: var(--text-caption-size);
+}
+
+.screen-boundary-details {
+  align-self: stretch;
+}
+
 .screen-boundary-detail {
+  margin: 0;
   font-family: var(--font-mono);
   font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* The ticket column: the right-hand mirror of the sidebar column. A ticket
+   panel draws into it and the main panel shrinks to make room. It sits on the
+   window frame like the sidebar, with no card of its own. */
+.ticket-column {
+  position: relative;
+  display: flex;
+  flex: 0 0 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Open: a gap of the frame sits between the main panel and the ticket, so
+   the main panel's rounded corners show, as on the left. */
+.ticket-column[data-ticket-column='docked'] {
+  padding-left: var(--space-8);
+}
+
+.ticket-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Drag the left edge to resize. Same look as the sidebar's handle. */
+.ticket-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color var(--motion-fast) var(--motion-easing);
+  z-index: var(--layer-raised);
+}
+
+.ticket-resize-handle:hover,
+.ticket-resize-handle:active {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-resize-handle {
+    transition: none;
+  }
 }

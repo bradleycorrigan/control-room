@@ -1,7 +1,7 @@
 import type { LiveSession } from '../../../main/store/types'
 import '../components/session-card.css'
 import { loadTicketPullRequests, openExternal, type JiraIssue } from '../api'
-import { IconButton, StatusDot } from '../components/primitives'
+import { Icon, IconButton, StatusDot } from '../components/primitives'
 import { STATUS_WORDS } from '../components/primitives/Badge'
 import { relativeTime } from '../lib/format-time'
 import { PriorityGlyph, StatusGlyph } from './backlogGlyphs'
@@ -78,29 +78,34 @@ export default function HomeTickets({
                 <span className="cr-session-card-top cr-ticket-card-top">
                   <StatusGlyph name={issue.status} category={issue.statusCategory} size={12} />
                   <span className="cr-ticket-card-key">{issue.key}</span>
+                  <span className="cr-ticket-card-state">
+                    <span aria-hidden>·</span> {issue.status}
+                  </span>
                   <PriorityGlyph priority={issue.priority} />
                 </span>
-                <span className="cr-session-card-title" title={issue.summary}>
+                <span className="cr-ticket-card-title" title={issue.summary}>
                   {issue.summary}
-                </span>
-                <span className="cr-ticket-card-meta">
-                  {[
-                    issue.status,
-                    issue.parent?.summary,
-                    issue.estimate,
-                    issue.updated ? `updated ${relativeTime(Date.parse(issue.updated))}` : null
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
                 </span>
                 <span className="cr-ticket-card-foot">
                   {session ? (
-                    <>
-                      <StatusDot status={session.status} size={8} />
+                    <span className="cr-ticket-card-session">
+                      <StatusDot
+                        status={session.status}
+                        size={8}
+                        read={!session.unread}
+                        aria-label={session.unread ? 'unread' : undefined}
+                      />
                       <span>{STATUS_WORDS[session.status]}</span>
-                    </>
+                    </span>
                   ) : (
-                    <span className="cr-ticket-card-start">Start a session</span>
+                    /* A quiet line in the status's place, not a filled button:
+                       six cards with six loud buttons outshouted the titles.
+                       It lights up with the card on hover; the card is the
+                       button, and buttons don't nest. */
+                    <span className="cr-ticket-card-start">
+                      <Icon name="Plus" size={12} />
+                      Start a session
+                    </span>
                   )}
                   {/* In the foot's own line, so it can't drift from it. A span
                       that acts as a button: the card is the button, and
@@ -128,6 +133,9 @@ export default function HomeTickets({
                       {PR_WORDS[issue.pullRequests]}
                     </span>
                   )}
+                  <span className="cr-ticket-card-time">
+                    {issue.updated ? relativeTime(Date.parse(issue.updated)) : ''}
+                  </span>
                 </span>
               </button>
               <IconButton

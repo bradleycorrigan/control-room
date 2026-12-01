@@ -1,0 +1,27 @@
+.note-mentions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.note-mentions-row {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-label-size);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-mentions-row:hover,
+.note-mentions-row:focus-visible {
+  background: var(--surface-raised);
+}

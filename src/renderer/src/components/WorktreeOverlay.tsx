@@ -127,7 +127,7 @@ export default function WorktreeOverlay({
             <div className="backlog-prop-value">
               {liveSession ? (
                 <>
-                  <Badge status={liveSession.status} variant="bare" />
+                  <Badge status={liveSession.status} variant="bare" read={!liveSession.unread} />
                   <span className="backlog-prop-text">{liveSession.record?.title}</span>
                 </>
               ) : sessionTitle ? (

@@ -7,10 +7,10 @@ import {
   IconButton,
   Input,
   Popover,
-  ProgressBar,
   StatusDot,
   Textarea,
   Tooltip,
+  KeyChips,
   useConfirm,
   SegmentedControl,
   type IconName,
@@ -88,10 +88,22 @@ import { ColumnsEditor } from './backlog/ColumnsEditor'
 import { CreateTicket } from './backlog/CreateTicket'
 import { CycleStrip, PlanningBar } from './backlog/CyclePlanning'
 import { CompleteCycle } from './backlog/CompleteCycle'
+import { LinkedSession } from './backlog/LinkedSession'
+import WikiEditor from './backlog/WikiEditor'
+import { ActivityTimeline, type ActivityLine } from './backlog/ActivityTimeline'
+import NoteMentions from '../components/NoteMentions'
 import { hoursToDays, parseEstimateHours } from './backlog/cyclePlan'
+import { burnup, burnupPoints } from './backlog/burnup'
+import { ageSource, byStuckLongest, ticketAge } from './backlog/ticketAge'
+import { ROW_COLS, TITLE_COL, titleColumnEnd, type RowCol } from './backlog/rowColumns'
+import { useMedia } from '../lib/useMedia'
+import { useDropHighlight } from './backlog/useDropHighlight'
 import { ESTIMATES } from '../../../main/exec/ticketDraft'
 import { Picker, type PickerOption } from './backlog/Picker'
 import { ArtifactPicker } from '../components/ArtifactPicker'
+import { SidebarPortal } from '../components/SidebarSlot'
+import { TicketDock } from '../components/TicketDock'
+import { useTicketDocked } from '../components/useTicketDocked'
 import { ARTIFACT_LINK } from '../state/useArtifacts'
 import {
   branchFor,
@@ -128,8 +140,6 @@ interface Props {
   /** The app's sidebar setting, shared with Sessions (title-bar button, ⌘B). */
   sidebarHidden?: boolean
   sidebarWidth?: number
-  onSidebarResizeStart?: (e: React.PointerEvent<HTMLDivElement>) => void
-  onSidebarResizeReset?: () => void
   /**
    * Just the ticket panel, over whatever screen is showing (a session's
    * ticket opens this way, so you stay in the session). Same board, edits
@@ -249,6 +259,10 @@ const inCycles = (i: JiraIssue, cycles: CycleFilter[]): boolean =>
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
 const NO_EPIC = '__none'
+/** Focus is in the ticket filter chip in the bar. */
+const inFilterChip = (): boolean => Boolean(document.activeElement?.closest('[data-ticket-filter]'))
+/** Bare keys with a meaning on this screen (J/K walk the list, in keyboard.ts). */
+const TICKET_SHORTCUT_KEYS = 'cxspameojk'
 /** After this long away, coming back to the window fetches fresh tickets. */
 const STALE_MS = 2 * 60 * 1000
 
@@ -323,8 +337,6 @@ export default function BacklogScreen({
   onTicketOpened,
   sidebarHidden = false,
   sidebarWidth = 260,
-  onSidebarResizeStart,
-  onSidebarResizeReset,
   panelOnly = false,
   onPanelClose,
   stepKeys,
@@ -351,8 +363,10 @@ export default function BacklogScreen({
       live = false
     }
   }, [])
+  const dockedFallback = useTicketDocked(false)
   // Group by one thing, or two: the second splits each group into sub-groups.
   const [grouping, setGrouping] = useStoredState<GroupBy[]>('backlog-grouping', ['status'])
+  const [sort, setSort] = useStoredState<SortBy>('backlog-sort', 'default')
   const groupBy: GroupBy = grouping[0] ?? 'status'
   const subGroup: GroupBy | null = grouping[1] && grouping[1] !== groupBy ? grouping[1] : null
   const [collapsed, setCollapsed] = useStoredState<string[]>('backlog-collapsed', [])
@@ -434,22 +448,21 @@ export default function BacklogScreen({
   // Planning's "N without an estimate": that one cycle's unestimated tickets
   // (by its group id), the rest of the list out of the way.
   const [noEstimateIn, setNoEstimateIn] = useState<string | null>(null)
-  // While a ticket is being dragged, empty groups show too, as drop targets.
-  const [dragging, setDragging] = useState(false)
+  // While a ticket is being dragged nothing on the page may move: a board that
+  // loads in behind it waits here until the drag ends. (The drag bar keeps its
+  // own state, so starting a drag doesn't re-render every row.)
+  const [landed, setLanded] = useState<string | null>(null)
+  // Narrower windows drop the type and cycle columns, so titles keep their room.
+  const wider = useMedia('(min-width: 1561px)')
+  const draggingRef = useRef(false)
+  const heldBoard = useRef<JiraBoardData | null>(null)
   const loadedAt = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
   const [confirmNode, confirm] = useConfirm()
-  // The top filter row must stay on one line even as the ticket panel eats
-  // its width. Rather than wrap, the search collapses to an icon button. A
-  // callback ref (not useRef) because the row doesn't exist on first mount
-  // (status is still null then) — this re-runs the measuring effect once it
-  // actually appears, and again if it's ever torn down and rebuilt (Jira
-  // disconnect/reconnect).
-  const [filtersEl, setFiltersEl] = useState<HTMLDivElement | null>(null)
-  const [searchCompact, setSearchCompact] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
-  const searchOpenRef = useRef(false)
-  const searchCompactRef = useRef(false)
+  // The ticket filter: a chip in the bar, shown once you start typing (or
+  // press "/"). The input lives inside the chip.
+  const [filtering, setFiltering] = useState(false)
+  const queryRef = useRef('')
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true)
@@ -458,7 +471,8 @@ export default function BacklogScreen({
     if (refresh) setPrs({})
     if (result.ok) {
       loadedAt.current = Date.now()
-      setBoard(result.value)
+      if (draggingRef.current) heldBoard.current = result.value
+      else setBoard(result.value)
       setError(null)
     } else setError(result.error)
   }, [])
@@ -511,87 +525,93 @@ export default function BacklogScreen({
   // drop handler. The drag bar only exists while dragging, so the chip
   // under the pointer vanished and a drop onto it was lost.
   useEffect(() => {
-    const end = (): void => {
-      setTimeout(() => setDragging(false), 0)
+    const start = (e: DragEvent): void => {
+      if ((e.target as HTMLElement | null)?.dataset?.issue) draggingRef.current = true
     }
+    const end = (e: Event): void => {
+      if (!draggingRef.current) return
+      // A drop moves the ticket and reloads; a board loaded before it is stale.
+      // A cancelled drag shows the held board.
+      const held = e.type === 'drop' ? null : heldBoard.current
+      if (e.type === 'drop') heldBoard.current = null
+      setTimeout(() => {
+        draggingRef.current = false
+        if (held && heldBoard.current === held) {
+          heldBoard.current = null
+          setBoard(held)
+        }
+      }, 0)
+    }
+    window.addEventListener('dragstart', start, true)
     window.addEventListener('dragend', end, true)
     window.addEventListener('drop', end, true)
     return () => {
+      window.removeEventListener('dragstart', start, true)
       window.removeEventListener('dragend', end, true)
       window.removeEventListener('drop', end, true)
     }
   }, [])
 
-  // "/" jumps to search, as in Linear and most of the web.
+  // Type to filter. With nothing focused, a letter or number that isn't a
+  // shortcut here starts the filter with that character; "/" starts it empty
+  // (the way in for a word that begins with a shortcut letter, like "send").
+  // Once the filter shows, the input has focus and takes every key. If you
+  // then step back into the list, a non-shortcut key still adds to it,
+  // Backspace edits it and Escape clears it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey || e.ctrlKey || e.altKey || panelOnly || !board) return
       const t = e.target as HTMLElement | null
-      const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !typing) {
-        e.preventDefault()
-        // Only compact search needs "opening" (the floating overlay); a full
-        // search box is already there to focus.
-        if (searchCompactRef.current) setSearchOpen(true)
-        searchRef.current?.focus()
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      // Keys typed inside the ticket panel, a menu or a dialog belong to it.
+      if (t?.closest('.backlog-drawer, [role="dialog"], [role="listbox"], [role^="menu"]')) return
+      if (creating || editingColumns || picker || document.querySelector('.cr-modal')) return
+      const q = queryRef.current
+      // Set at once, not after the next render, so two quick keys never both
+      // read the same old text and lose a letter.
+      const update = (next: string): void => {
+        queryRef.current = next
+        setQuery(next)
       }
+      if (e.key === '/') {
+        e.preventDefault()
+        setFiltering(true)
+        searchRef.current?.focus()
+        return
+      }
+      if (e.key === 'Escape' && q && !openKey) {
+        e.preventDefault()
+        update('')
+        setFiltering(false)
+        return
+      }
+      if (e.key === 'Backspace' && q) {
+        e.preventDefault()
+        update(q.slice(0, -1))
+        if (q.length === 1) setFiltering(false)
+        return
+      }
+      if (!/^[a-z0-9]$/i.test(e.key) || TICKET_SHORTCUT_KEYS.includes(e.key.toLowerCase())) return
+      e.preventDefault()
+      setFiltering(true)
+      update(q + e.key)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [panelOnly, board, creating, editingColumns, picker, openKey])
 
   useEffect(() => {
-    searchOpenRef.current = searchOpen
-  }, [searchOpen])
+    queryRef.current = query
+  }, [query])
 
+  // Focus lands in the chip the moment it appears, cursor at the end.
   useEffect(() => {
-    searchCompactRef.current = searchCompact
-  }, [searchCompact])
-
-  // Focus lands on the search input the moment it (re)appears — after "/",
-  // after clicking the collapsed search icon, or once the row has room again.
-  useEffect(() => {
-    if (searchOpen) searchRef.current?.focus()
-  }, [searchOpen, searchCompact])
-
-  // Keep tabs + search + Filter/Display/view on one line: when the row (not
-  // the window — the panel changes the space, not the viewport) runs short,
-  // collapse the search box to an icon button rather than wrapping or
-  // clipping the tabs. Tabs and the rest of the menus group never shrink
-  // (see backlog.css); only the search collapses, so the threshold is worked
-  // out from their real measured widths rather than relying on the row ever
-  // visibly overflowing.
-  useEffect(() => {
-    const el = filtersEl
+    if (!filtering) return
+    const el = searchRef.current
     if (!el) return
-    const tabsEl = el.querySelector<HTMLElement>('.backlog-filter-tabs')
-    const menusEl = el.querySelector<HTMLElement>('.backlog-filter-menus')
-    const slotEl = el.querySelector<HTMLElement>('.backlog-search-slot')
-    if (!tabsEl || !menusEl || !slotEl) return
-    const measure = (): void => {
-      const slotStyle = getComputedStyle(slotEl)
-      const fullWidth =
-        parseFloat(slotStyle.getPropertyValue('--search-width')) ||
-        slotEl.getBoundingClientRect().width
-      const gap = parseFloat(getComputedStyle(el).columnGap || getComputedStyle(el).gap) || 12
-      const slotWidth = slotEl.getBoundingClientRect().width
-      // The rest of the menus group (Filter/Display/view toggle + their
-      // gaps), with the search slot's own width taken back out — accurate
-      // whichever state the search is currently in.
-      const restWidth = menusEl.scrollWidth - slotWidth
-      const neededExpanded = tabsEl.scrollWidth + restWidth + fullWidth + gap
-      const available = el.clientWidth
-      setSearchCompact((compact) => {
-        if (searchOpenRef.current) return true
-        if (!compact) return neededExpanded > available
-        // A little hysteresis so it doesn't flicker right at the boundary.
-        return neededExpanded > available - 4
-      })
-    }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [filtersEl])
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [filtering])
 
   // A ticket opened from elsewhere: adopt it during render, then tell the
   // parent it's been taken so the same key can open again later.
@@ -1044,7 +1064,11 @@ export default function BacklogScreen({
         : narrowedAnyEpic,
     [narrowedAnyEpic, epicFilter]
   )
-  const visible = narrowed
+  // "Stuck longest": inside every group, the tickets that have sat in their status longest first.
+  const visible = useMemo(
+    () => (sort === 'stuck' ? [...narrowed].sort(byStuckLongest) : narrowed),
+    [narrowed, sort]
+  )
 
   /** Splits tickets into groups by status (your columns), epic or cycle. */
   const groupInto = useCallback(
@@ -1154,6 +1178,7 @@ export default function BacklogScreen({
     who,
     view,
     grouping,
+    sort,
     hiddenColumns,
     hideDone,
     assignees,
@@ -1240,8 +1265,7 @@ export default function BacklogScreen({
    * them, by what they group on. The drag bar offers them, floating over the
    * list, so the rows under the pointer stay put.
    */
-  const dragTargets = useMemo((): { by: GroupBy; lanes: Lane[] }[] => {
-    if (!dragging) return []
+  const dragTargets = useCallback((): { by: GroupBy; lanes: Lane[] }[] => {
     const missing = (by: GroupBy, shown: Lane[]): { by: GroupBy; lanes: Lane[] } => {
       const ids = new Set(shown.map((l) => l.id))
       return { by, lanes: groupInto([], by).filter((l) => l.value && !ids.has(l.id)) }
@@ -1272,7 +1296,7 @@ export default function BacklogScreen({
               : [])
           ]
     return out.filter((g) => g.lanes.length > 0)
-  }, [dragging, view, groupBy, subGroup, groupInto, boardLanes, shownLanes, subLanesFor])
+  }, [view, groupBy, subGroup, groupInto, boardLanes, shownLanes, subLanesFor])
 
   // Top-to-bottom order on screen, for stepping through tickets in the panel.
   const order = useMemo(() => {
@@ -1342,6 +1366,9 @@ export default function BacklogScreen({
       }
       if (writes.length === 0) return
       apply(next)
+      // The row lands in its new group with a short settle (transform only).
+      setLanded(key)
+      window.setTimeout(() => setLanded((k) => (k === key ? null : k)), 400)
       for (const w of writes) {
         if (!(await write(w))) return
       }
@@ -1410,7 +1437,12 @@ export default function BacklogScreen({
     },
     [order]
   )
-  useDismissible(selected.length > 0 && !openKey, 'overlay', () => setSelected([]))
+  useDismissible(selected.length > 0 && !openKey, 'overlay', () => {
+    // In the filter chip, Escape is the chip's: it clears the filter.
+    if (inFilterChip()) return false
+    setSelected([])
+    return true
+  })
 
   const statusPicker = useCallback(
     (anchor: HTMLElement, issues: JiraIssue[]) => {
@@ -1598,6 +1630,26 @@ export default function BacklogScreen({
       (activeView!.epic ?? null) === epicFilter &&
       activeView!.query === trimmedQuery
     )
+  /** How many tickets a saved view shows: the same filters the list applies. */
+  const viewCount = (v: SavedView): number => {
+    const people = v.assignees?.length
+      ? v.assignees
+      : v.who === 'mine'
+        ? [ME]
+        : v.who === 'unassigned'
+          ? [UNASSIGNED]
+          : []
+    const hide = v.hidden ?? []
+    const viewQuery = v.query.trim().toLowerCase()
+    return tickets.filter(
+      (i) =>
+        matches(i, viewQuery) &&
+        !hide.includes(columnNameOf(i.status)) &&
+        inCycles(i, viewCycles(v) as CycleFilter[]) &&
+        assignedTo(i, people) &&
+        (!v.epic || (i.parent?.key ?? NO_EPIC) === v.epic)
+    ).length
+  }
   const applyView = useCallback(
     (v: SavedView) => {
       setActiveViewId(v.id)
@@ -1903,7 +1955,32 @@ export default function BacklogScreen({
     mine: narrowedAnyoneInEpic.filter((i) => i.assignedToMe).length,
     unassigned: narrowedAnyoneInEpic.filter((i) => !i.assignee).length
   }
+  const showStatusCol = groupBy !== 'status' && subGroup !== 'status'
+  const showEpicCol = groupBy !== 'epic' && subGroup !== 'epic'
+  const showCycleCol = groupBy !== 'cycle' && subGroup !== 'cycle' && cycle !== 'current'
+  // The list's columns: the pills drop away beside the panel and in narrow
+  // windows, and a column nobody in view uses is dropped whole.
+  const rowColumns = new Set<RowCol>(['age', 'updated', 'avatar'])
+  {
+    const peek = Boolean(openIssue)
+    if (showStatusCol && !peek) rowColumns.add('status')
+    if (wider && !peek) rowColumns.add('type')
+    if (showEpicCol && !peek) rowColumns.add('epic')
+    if (showCycleCol && wider && !peek) rowColumns.add('cycle')
+    for (const issue of visible) {
+      const entries = sessionsFor(issue)
+      if (issue.estimate && !peek) rowColumns.add('estimate')
+      if ((issue.subtasks ?? []).some((k) => byKey(k))) rowColumns.add('subtasks')
+      if (entries.length) rowColumns.add('session')
+      if (rowHasCode(issue, entries)) rowColumns.add('pr')
+      if (slackLink(issue)) rowColumns.add('slack')
+    }
+    // Planning puts an estimate field on every row that lacks one.
+    if (planning && !peek) rowColumns.add('estimate')
+  }
   const rowProps: RowActions = {
+    columns: rowColumns,
+    landed,
     sessionsFor,
     openKey,
     selected,
@@ -1929,9 +2006,9 @@ export default function BacklogScreen({
       setExpandedSubtasks((cur) =>
         cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
       ),
-    showStatus: groupBy !== 'status' && subGroup !== 'status',
-    showEpic: groupBy !== 'epic' && subGroup !== 'epic',
-    showCycle: groupBy !== 'cycle' && subGroup !== 'cycle' && cycle !== 'current'
+    showStatus: showStatusCol,
+    showEpic: showEpicCol,
+    showCycle: showCycleCol
   }
 
   const disconnect = async (): Promise<void> => {
@@ -2000,29 +2077,33 @@ export default function BacklogScreen({
         {drawer ?? (
           // The board is still loading, or the ticket isn't on it (done, or
           // in a project the Backlog doesn't follow).
-          <Card
-            level="floating"
-            as="aside"
-            className="backlog-drawer"
-            role="dialog"
-            aria-label={openTicket ?? 'Ticket'}
-          >
-            <div className="backlog-drawer-header">
-              <span className="backlog-drawer-key">{openTicket}</span>
-              <IconButton
-                icon="X"
-                label="Close"
-                size={28}
-                variant="ghost"
-                onClick={() => onPanelClose?.()}
-              />
-            </div>
-            <p className="backlog-note">
-              {outsideError && outsideError.key === openKey
-                ? `${openTicket} couldn't be loaded: ${outsideError.error}`
-                : `Loading ${openTicket ?? 'the ticket'}…`}
-            </p>
-          </Card>
+          <TicketDock>
+            <Card
+              level="floating"
+              as="aside"
+              className={
+                dockedFallback ? 'backlog-drawer backlog-drawer--docked' : 'backlog-drawer'
+              }
+              role="dialog"
+              aria-label={openTicket ?? 'Ticket'}
+            >
+              <div className="backlog-drawer-header">
+                <span className="backlog-drawer-key">{openTicket}</span>
+                <IconButton
+                  icon="X"
+                  label="Close"
+                  size={28}
+                  variant="ghost"
+                  onClick={() => onPanelClose?.()}
+                />
+              </div>
+              <p className="backlog-note">
+                {outsideError && outsideError.key === openKey
+                  ? `${openTicket} couldn't be loaded: ${outsideError.error}`
+                  : `Loading ${openTicket ?? 'the ticket'}…`}
+              </p>
+            </Card>
+          </TicketDock>
         )}
       </div>
     )
@@ -2263,7 +2344,7 @@ export default function BacklogScreen({
         } as React.CSSProperties
       }
     >
-      {sidebarOpen && board && (
+      {board && (
         <BacklogSidebar
           board={board}
           settleKey={settleKey}
@@ -2272,6 +2353,7 @@ export default function BacklogScreen({
           counts={counts}
           views={
             <SavedViews
+              countFor={viewCount}
               views={prefs.views}
               activeId={activeView?.id ?? null}
               changed={viewChanged}
@@ -2290,30 +2372,21 @@ export default function BacklogScreen({
           onEpic={setEpicFilter}
           onDrop={(key, value) => void dropInto(key, [value])}
           onPlanCycle={startPlanning}
-          width={sidebarWidth}
-          onResizeStart={onSidebarResizeStart}
-          onResizeReset={onSidebarResizeReset}
         />
       )}
       <div
         className={[
           'backlog',
           view === 'board' ? 'backlog--board' : '',
-          openIssue ? 'backlog--peek' : ''
+          openIssue ? 'backlog--peek' : '',
+          ...ROW_COLS.filter((c) => !rowColumns.has(c)).map((c) => `backlog--no-${c}`)
         ].join(' ')}
-        onDragStart={(e) => {
-          // Not in the same tick: showing the drag bar changes the page,
-          // and Chromium cancels a drag whose page changes as it starts
-          // (dragstart, then dragend at once, and the ticket never moves).
-          if ((e.target as HTMLElement).dataset?.issue) setTimeout(() => setDragging(true), 0)
-        }}
-        onDragEnd={() => setDragging(false)}
-        onDrop={() => setDragging(false)}
       >
         {confirmNode}
-        {dragTargets.length > 0 && (
-          <DragBar groups={dragTargets} onDropIssue={(key, value) => void dropInto(key, [value])} />
-        )}
+        <DragBar
+          getGroups={dragTargets}
+          onDropIssue={(key, value) => void dropInto(key, [value])}
+        />
         {creating && board && (
           <CreateTicket
             projects={status.projects}
@@ -2353,15 +2426,17 @@ export default function BacklogScreen({
             )}
           </div>
           <div className="backlog-header-actions">
-            <Button
-              variant="filled"
-              size="compact"
-              title="New ticket (C)"
-              disabled={!board}
-              onClick={() => setCreating(true)}
-            >
-              <Icon name="Plus" size={14} /> New ticket
-            </Button>
+            <Tooltip label="New ticket" keys="C">
+              <Button
+                variant="filled"
+                size="compact"
+                keys="C"
+                disabled={!board}
+                onClick={() => setCreating(true)}
+              >
+                <Icon name="Plus" size={14} /> New ticket
+              </Button>
+            </Tooltip>
             <OverflowMenu
               items={[
                 { label: 'Refresh from Jira', icon: 'RefreshCw', run: () => void load(true) },
@@ -2376,7 +2451,7 @@ export default function BacklogScreen({
           </div>
         </div>
 
-        <div className="backlog-filters" ref={setFiltersEl}>
+        <div className="backlog-filters">
           <div className="backlog-filter-tabs" role="radiogroup" aria-label="Whose tickets">
             {(
               [
@@ -2411,35 +2486,26 @@ export default function BacklogScreen({
           </div>
           <div className="backlog-filter-menus">
             <div className="backlog-search-slot">
-              {searchCompact && !searchOpen ? (
-                <IconButton
-                  icon="Search"
-                  label="Search tickets"
-                  tooltip="Search (/)"
-                  size={28}
-                  onClick={() => setSearchOpen(true)}
-                />
-              ) : (
-                <label
-                  className={
-                    searchCompact ? 'backlog-search backlog-search--floating' : 'backlog-search'
-                  }
-                >
-                  <Icon name="Search" size={14} />
+              {filtering || query ? (
+                <label className="backlog-active-chip backlog-search" data-ticket-filter>
+                  <span className="backlog-search-label">Filter:</span>
                   <input
                     ref={searchRef}
-                    type="search"
-                    aria-label="Search tickets"
-                    placeholder="Search"
+                    type="text"
+                    aria-label="Filter tickets"
+                    size={Math.max(query.length, 3)}
+                    spellCheck={false}
+                    autoComplete="off"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onBlur={() => {
-                      if (!query) setSearchOpen(false)
+                      if (!query) setFiltering(false)
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') {
                         e.stopPropagation()
                         setQuery('')
+                        setFiltering(false)
                         e.currentTarget.blur()
                       }
                       if (e.key === 'Enter' || e.key === 'ArrowDown') {
@@ -2448,8 +2514,26 @@ export default function BacklogScreen({
                       }
                     }}
                   />
-                  {!query && <kbd>/</kbd>}
+                  <button
+                    type="button"
+                    aria-label="Clear the filter"
+                    onClick={() => {
+                      setQuery('')
+                      setFiltering(false)
+                    }}
+                  >
+                    <Icon name="X" size={12} />
+                  </button>
                 </label>
+              ) : (
+                <IconButton
+                  icon="Search"
+                  label="Filter tickets"
+                  tooltip="Filter"
+                  keys="/"
+                  size={28}
+                  onClick={() => setFiltering(true)}
+                />
               )}
             </div>
             <FilterMenu
@@ -2491,6 +2575,8 @@ export default function BacklogScreen({
             <DisplayMenu
               grouping={grouping}
               onGrouping={setGrouping}
+              sort={sort}
+              onSort={setSort}
               onCollapseAll={(all) => setCollapsed(all ? lanes.map((l) => l.id) : [])}
               anyCollapsed={collapsed.length > 0}
               onColumns={() => setEditingColumns(true)}
@@ -2623,6 +2709,7 @@ export default function BacklogScreen({
         {error && (
           <EmptyState
             icon="CloudOff"
+            art="offline"
             title="Couldn’t load tickets"
             body={error}
             action={
@@ -2635,10 +2722,10 @@ export default function BacklogScreen({
         {!error && !board && (
           <EmptyState icon="Loader2" iconSpins title="Loading tickets" body="Fetching from Jira" />
         )}
-        {board && visible.length === 0 && !dragging && (
+        {board && visible.length === 0 && (
           <EmptyState
             icon="SearchX"
-            art="no-match"
+            art={q ? 'no-results' : 'no-tickets'}
             title={q ? `Nothing matches “${query.trim()}”` : 'No tickets here'}
             body={
               q
@@ -2910,6 +2997,10 @@ interface RowActions {
   showStatus: boolean
   showEpic: boolean
   showCycle: boolean
+  /** The columns a list row shows in this view: the title runs on across the empty ones. */
+  columns: ReadonlySet<RowCol>
+  /** The ticket just dropped into a group: it settles into place. */
+  landed: string | null
 }
 
 /** Handlers every ticket (row or card) shares: open, peek, drag, menu. */
@@ -3015,19 +3106,22 @@ function LaneTitle({
         </button>
       )}
       <LaneMark lane={lane} />
-      <span className="backlog-group-name">{lane.title}</span>
-      {lane.hint && (
-        <span
-          className={
-            lane.value?.kind === 'cycle'
-              ? 'backlog-group-hint backlog-group-hint--name'
-              : 'backlog-group-hint'
-          }
-        >
-          {lane.hint}
-        </span>
-      )}
-      <span className="backlog-group-count">{lane.items.length}</span>
+      {/* One line of text on a shared baseline: the name, its reference, the count. */}
+      <span className="backlog-group-label">
+        <span className="backlog-group-name">{lane.title}</span>
+        {lane.hint && (
+          <span
+            className={
+              lane.value?.kind === 'cycle'
+                ? 'backlog-group-hint backlog-group-hint--name'
+                : 'backlog-group-hint'
+            }
+          >
+            {lane.hint}
+          </span>
+        )}
+        <span className="backlog-group-count">{lane.items.length}</span>
+      </span>
     </Tag>
   )
 }
@@ -3062,19 +3156,18 @@ function DropGroup({
   onDropIssue: (key: string, values: LaneValue[]) => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const [over, setOver] = useState(false)
+  const { over, enter, leave, clear } = useDropHighlight()
   // A drop in a group nested inside this one never reaches this one, so its
   // highlight stayed on after the drop. Any drag ending clears it.
   useEffect(() => {
     if (!over) return
-    const clear = (): void => setOver(false)
     window.addEventListener('drop', clear, true)
     window.addEventListener('dragend', clear, true)
     return () => {
       window.removeEventListener('drop', clear, true)
       window.removeEventListener('dragend', clear, true)
     }
-  }, [over])
+  }, [over, clear])
   const base = nested ? 'backlog-subgroup' : 'backlog-group'
   return (
     <section
@@ -3086,15 +3179,15 @@ function DropGroup({
         e.stopPropagation()
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
-        if (!over) setOver(true)
+        enter()
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) leave()
       }}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        setOver(false)
+        clear()
         const key = e.dataTransfer.getData(DRAG_TYPE)
         if (key) onDropIssue(key, values)
       }}
@@ -3108,12 +3201,45 @@ function DropGroup({
 
 /** Where a dragged ticket can go that isn't on screen: empty groups, as chips. */
 function DragBar({
-  groups,
+  getGroups,
   onDropIssue
 }: {
-  groups: { by: GroupBy; lanes: Lane[] }[]
+  getGroups: () => { by: GroupBy; lanes: Lane[] }[]
   onDropIssue: (key: string, value: LaneValue) => void
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  // Its own state: starting a drag shows the bar without re-rendering the
+  // screen and every row on it (that was the pause as a drag began).
+  const [groups, setGroups] = useState<{ by: GroupBy; lanes: Lane[] }[]>([])
+  const latest = useRef(getGroups)
+  useEffect(() => {
+    latest.current = getGroups
+  })
+  useEffect(() => {
+    let timer = 0
+    // Not in the same tick: showing the bar changes the page, and Chromium
+    // cancels a drag whose page changes as it starts (dragstart, then
+    // dragend at once, and the ticket never moves). On the way out it waits
+    // until the drop has been handled, or a drop on a chip would be lost.
+    const start = (e: DragEvent): void => {
+      if (!(e.target as HTMLElement | null)?.dataset?.issue) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setGroups(latest.current()), 0)
+    }
+    const end = (): void => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setGroups((g) => (g.length ? [] : g)), 0)
+    }
+    window.addEventListener('dragstart', start)
+    window.addEventListener('dragend', end, true)
+    window.addEventListener('drop', end, true)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('dragstart', start)
+      window.removeEventListener('dragend', end, true)
+      window.removeEventListener('drop', end, true)
+    }
+  }, [])
+  if (groups.length === 0) return null
   return (
     <div className="backlog-drag-bar" role="group" aria-label="Drop into an empty group">
       {groups.map((g) => (
@@ -3135,7 +3261,7 @@ function DropChip({
   lane: Lane
   onDropIssue: (key: string, value: LaneValue) => void
 }): React.JSX.Element {
-  const [over, setOver] = useState(false)
+  const { over, enter, leave, clear } = useDropHighlight()
   return (
     <span
       className={over ? 'backlog-drop-chip backlog-drop-chip--over' : 'backlog-drop-chip'}
@@ -3145,13 +3271,13 @@ function DropChip({
         e.stopPropagation()
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
-        if (!over) setOver(true)
+        enter()
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={leave}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        setOver(false)
+        clear()
         const key = e.dataTransfer.getData(DRAG_TYPE)
         if (key) onDropIssue(key, lane.value)
       }}
@@ -3183,7 +3309,12 @@ function SessionChip({
         onOpenSession(first.session.key)
       }}
     >
-      <StatusDot status={first.session.status} size={8} />
+      <StatusDot
+        status={first.session.status}
+        size={8}
+        read={!first.session.unread}
+        aria-label={first.session.unread ? 'unread' : undefined}
+      />
       <span className="backlog-session-chip-word">{STATUS_WORDS[first.session.status]}</span>
       {others > 0 && <span className="backlog-session-chip-more">+{others}</span>}
     </button>
@@ -3355,6 +3486,7 @@ function IssuePills({
   showEpic,
   showCycle,
   compact = false,
+  cells = false,
   onEdit,
   onFilter
 }: {
@@ -3363,58 +3495,174 @@ function IssuePills({
   showEpic: boolean
   showCycle: boolean
   compact?: boolean
+  /** On a list row: each value sits in its own fixed column, empty when it has no value. */
+  cells?: boolean
   onEdit?: (field: EditField, anchor: HTMLElement) => void
   /** ⌥-click a chip: filter to its epic or cycle. */
   onFilter?: (f: { epic?: string; cycle?: CycleFilter }) => void
 }): React.JSX.Element {
   const edit = (field: EditField): ((a: HTMLElement) => void) | undefined =>
     onEdit ? (a) => onEdit(field, a) : undefined
+  const cell = (name: string, node: React.ReactNode): React.ReactNode =>
+    cells ? (
+      <span className={`backlog-cell backlog-cell--${name}`} data-cell={name}>
+        {node}
+      </span>
+    ) : (
+      node
+    )
   return (
     <div className="backlog-pills">
-      {showStatus && (
-        <Editable
-          label={`Status: ${issue.status}`}
-          className="backlog-pill backlog-pill--status"
-          onEdit={edit('status')}
-        >
-          <StatusGlyph name={issue.status} category={issue.statusCategory} size={12} />
-          {issue.status}
-        </Editable>
-      )}
-      {!compact && typeName(issue) && <Pill className="backlog-pill--type">{typeName(issue)}</Pill>}
-      {showEpic && issue.parent && (
-        <Editable
-          label={`Epic: ${issue.parent.summary} (${issue.parent.key})`}
-          className="backlog-pill backlog-pill--accent"
-          onEdit={edit('epic')}
-          onFilter={onFilter ? () => onFilter({ epic: issue.parent!.key }) : undefined}
-        >
-          <EpicMark />
-          <span className="backlog-pill-text">{issue.parent.summary}</span>
-        </Editable>
-      )}
-      {showCycle && issue.sprint?.state === 'active' && (
-        <Editable
-          label={`Cycle: ${issue.sprint.name}`}
-          className="backlog-pill"
-          onEdit={edit('cycle')}
-          onFilter={onFilter ? () => onFilter({ cycle: 'current' }) : undefined}
-        >
-          <Icon name="RefreshCw" size={12} />
-          {issue.sprint.name}
-        </Editable>
-      )}
-      {issue.estimate && (
-        <Editable
-          label={`Estimate: ${issue.estimate}`}
-          className="backlog-pill"
-          onEdit={edit('estimate')}
-        >
-          {issue.estimate}
-        </Editable>
-      )}
+      {showStatus &&
+        cell(
+          'status',
+          <Editable
+            label={`Status: ${issue.status}`}
+            className="backlog-pill backlog-pill--status"
+            onEdit={edit('status')}
+          >
+            <StatusGlyph name={issue.status} category={issue.statusCategory} size={12} />
+            {issue.status}
+          </Editable>
+        )}
+      {!compact &&
+        (cells || typeName(issue)) &&
+        cell(
+          'type',
+          typeName(issue) ? <Pill className="backlog-pill--type">{typeName(issue)}</Pill> : null
+        )}
+      {showEpic &&
+        (cells || issue.parent) &&
+        cell(
+          'epic',
+          issue.parent ? (
+            <Editable
+              label={`Epic: ${issue.parent.summary} (${issue.parent.key})`}
+              className="backlog-pill backlog-pill--accent"
+              onEdit={edit('epic')}
+              onFilter={onFilter ? () => onFilter({ epic: issue.parent!.key }) : undefined}
+            >
+              <EpicMark />
+              <span className="backlog-pill-text">{issue.parent.summary}</span>
+            </Editable>
+          ) : null
+        )}
+      {showCycle &&
+        (cells || issue.sprint?.state === 'active') &&
+        cell(
+          'cycle',
+          issue.sprint?.state === 'active' ? (
+            <Editable
+              label={`Cycle: ${issue.sprint.name}`}
+              className="backlog-pill"
+              onEdit={edit('cycle')}
+              onFilter={onFilter ? () => onFilter({ cycle: 'current' }) : undefined}
+            >
+              <Icon name="RefreshCw" size={12} />
+              {issue.sprint.name}
+            </Editable>
+          ) : null
+        )}
+      {(cells || issue.estimate) &&
+        cell(
+          'estimate',
+          issue.estimate ? (
+            <Editable
+              label={`Estimate: ${issue.estimate}`}
+              className="backlog-pill"
+              onEdit={edit('estimate')}
+            >
+              {issue.estimate}
+            </Editable>
+          ) : null
+        )}
     </div>
   )
+}
+
+const CATEGORY_PHRASE: Record<string, string> = {
+  new: 'to do',
+  indeterminate: 'in progress',
+  done: 'done'
+}
+
+/** The ring: fills over a week in the ticket's status, with the days beside it.
+ *  `long` spells out what the days count ("2d in In Review"), for the panel. */
+function AgeMark({ issue, long }: { issue: JiraIssue; long?: boolean }): React.JSX.Element {
+  const { since, exact } = ageSource(issue)
+  const [now] = useState(() => Date.now())
+  const age = ticketAge(since, now)
+  if (!age) return <span className="backlog-cell backlog-cell--age" data-cell="age" />
+  const r = 5
+  const c = 2 * Math.PI * r
+  return (
+    <span
+      className={`backlog-cell backlog-cell--age backlog-age backlog-age--${age.tone}`}
+      data-cell="age"
+      data-age-days={age.days}
+      title={
+        exact
+          ? `${age.days} days ${CATEGORY_PHRASE[issue.statusCategory] ?? 'in this status'}, since ${fullDate(since)}`
+          : `${age.days} days since the last update, ${fullDate(since)}`
+      }
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <circle className="backlog-age-track" cx="6" cy="6" r={r} />
+        <circle
+          className="backlog-age-fill"
+          cx="6"
+          cy="6"
+          r={r}
+          strokeDasharray={`${c * age.fill} ${c}`}
+          transform="rotate(-90 6 6)"
+        />
+      </svg>
+      <span className="backlog-age-days">
+        {age.days}d{long && (exact ? ` in ${issue.status}` : ' since the last update')}
+      </span>
+    </span>
+  )
+}
+
+/** Whether a row has something to show in one of its columns. */
+function rowHas(
+  col: RowCol,
+  issue: JiraIssue,
+  entries: SessionEntry[],
+  subtasks: number,
+  p: Pick<RowActions, 'showStatus' | 'showEpic' | 'showCycle'>,
+  quickEstimate: boolean
+): boolean {
+  switch (col) {
+    case 'status':
+      return p.showStatus
+    case 'type':
+      return Boolean(typeName(issue))
+    case 'epic':
+      return p.showEpic && Boolean(issue.parent)
+    case 'cycle':
+      return p.showCycle && issue.sprint?.state === 'active'
+    case 'estimate':
+      return Boolean(issue.estimate) || quickEstimate
+    case 'subtasks':
+      return subtasks > 0
+    case 'session':
+      return entries.length > 0
+    case 'pr':
+      return rowHasCode(issue, entries)
+    case 'slack':
+      return Boolean(slackLink(issue))
+    default:
+      // Age, last update and the avatar always show something.
+      return true
+  }
+}
+
+/** A session's branch or a linked pull request: what the code column draws. */
+function rowHasCode(issue: JiraIssue, entries: SessionEntry[]): boolean {
+  const record = entries.find((e) => e.session.record?.branch && !e.session.record.investigation)
+    ?.session.record
+  return Boolean(record) || Boolean(issue.pullRequests)
 }
 
 function IssueRow({
@@ -3440,6 +3688,9 @@ function IssueRow({
     .map((k) => p.byKey(k))
     .filter((i): i is JiraIssue => Boolean(i))
   const subtasksOpen = subtasks.length > 0 && p.expandedSubtasks.includes(issue.key)
+  const titleEnd = titleColumnEnd(p.columns, (c) =>
+    rowHas(c, issue, entries, subtasks.length, p, Boolean(onQuickEstimate))
+  )
   return (
     <>
       <div
@@ -3449,7 +3700,8 @@ function IssueRow({
           selected ? 'backlog-row--selected' : '',
           picked ? 'backlog-row--picked' : '',
           selecting ? 'backlog-row--picking' : '',
-          p.changed.has(issue.key) ? 'backlog-row--changed' : ''
+          p.changed.has(issue.key) ? 'backlog-row--changed' : '',
+          p.landed === issue.key ? 'backlog-row--landed' : ''
         ].join(' ')}
         data-issue={issue.key}
         data-nav-item=""
@@ -3478,7 +3730,11 @@ function IssueRow({
             Carries over
           </span>
         )}
-        <span className="backlog-row-summary" title={issue.summary}>
+        <span
+          className="backlog-row-summary"
+          title={issue.summary}
+          style={{ gridColumn: `${TITLE_COL} / ${titleEnd}` }}
+        >
           {issue.summary}
         </span>
         <div className="backlog-row-meta">
@@ -3487,6 +3743,7 @@ function IssueRow({
             showStatus={p.showStatus}
             showEpic={p.showEpic}
             showCycle={p.showCycle}
+            cells
             onEdit={selecting ? undefined : (field, anchor) => p.onEdit(field, issue, anchor)}
             onFilter={selecting ? undefined : p.onFilter}
           />
@@ -3514,37 +3771,52 @@ function IssueRow({
               }}
             />
           )}
-          {subtasks.length > 0 && (
-            <button
-              type="button"
-              className="backlog-subtask-count"
-              aria-expanded={subtasksOpen}
-              onClick={(e) => {
-                e.stopPropagation()
-                p.onToggleSubtasks(issue.key)
-              }}
-            >
-              <Icon name={subtasksOpen ? 'ChevronDown' : 'ChevronRight'} size={12} />
-              {subtasks.length}
-              <span className="backlog-subtask-count-word">
-                {' '}
-                sub-task{subtasks.length > 1 ? 's' : ''}
-              </span>
-            </button>
-          )}
-          <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
+          <span className="backlog-cell backlog-cell--subtasks" data-cell="subtasks">
+            {subtasks.length > 0 && (
+              <button
+                type="button"
+                className="backlog-subtask-count"
+                aria-expanded={subtasksOpen}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  p.onToggleSubtasks(issue.key)
+                }}
+              >
+                <Icon name={subtasksOpen ? 'ChevronDown' : 'ChevronRight'} size={12} />
+                {subtasks.length}
+                <span className="backlog-subtask-count-word">
+                  {' '}
+                  sub-task{subtasks.length > 1 ? 's' : ''}
+                </span>
+              </button>
+            )}
+          </span>
+          <span className="backlog-cell backlog-cell--session" data-cell="session">
+            <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
+          </span>
           <div className="backlog-row-end">
-            <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} />
-            <SlackButton issue={issue} />
-            <span className="backlog-row-updated" title={`Updated ${fullDate(issue.updated)}`}>
-              {issue.updated && ago(issue.updated)}
+            <span className="backlog-cell backlog-cell--pr" data-cell="pr">
+              <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} />
             </span>
-            <Editable
-              label={`Assignee: ${issue.assignee ?? 'unassigned'}`}
-              onEdit={edit('assignee')}
+            <span className="backlog-cell backlog-cell--slack" data-cell="slack">
+              <SlackButton issue={issue} />
+            </span>
+            <AgeMark issue={issue} />
+            <span
+              className="backlog-cell backlog-cell--updated backlog-row-updated"
+              data-cell="updated"
+              title={`Last updated ${fullDate(issue.updated)}`}
             >
-              <Avatar name={issue.assignee} />
-            </Editable>
+              {issue.updated && when(issue.updated)}
+            </span>
+            <span className="backlog-cell backlog-cell--avatar" data-cell="avatar">
+              <Editable
+                label={`Assignee: ${issue.assignee ?? 'unassigned'}`}
+                onEdit={edit('assignee')}
+              >
+                <Avatar name={issue.assignee} />
+              </Editable>
+            </span>
             {/* Its own slot, so it never covers anything; shown on hover or focus. */}
             <span className="backlog-row-start">
               {entries.length === 0 && (
@@ -3606,7 +3878,7 @@ function BoardColumn({
   /** Its tickets are hidden by the status filter; it's still a drop target. */
   filteredOut?: boolean
 } & RowActions): React.JSX.Element {
-  const [over, setOver] = useState(false)
+  const { over, enter, leave, clear } = useDropHighlight()
   return (
     <div
       className={[
@@ -3619,15 +3891,15 @@ function BoardColumn({
         if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'move'
-        if (!over) setOver(true)
+        enter()
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) leave()
       }}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        setOver(false)
+        clear()
         const key = e.dataTransfer.getData(DRAG_TYPE)
         if (key) onDropIssue(key)
       }}
@@ -3712,9 +3984,9 @@ function BoardColumn({
  * epics. Each cycle and epic is a filter to click and a place to drop a
  * ticket — onto an epic to set it, onto a cycle to move it in or out.
  *
- * Built from the Sessions rail's own parts (sidebar-column, projects-rail,
- * its rows and section titles) and shown/hidden by the same title-bar
- * button, so the two read as one app with different content.
+ * Built from the Sessions rail's own parts (projects-rail, its rows and
+ * section titles) and drawn into the same frame column App.tsx mounts beside
+ * the main panel (SidebarPortal), so the two read as one app.
  */
 function BacklogSidebar({
   board,
@@ -3731,10 +4003,7 @@ function BacklogSidebar({
   settleKey,
   onEpic,
   onDrop,
-  onPlanCycle,
-  width,
-  onResizeStart,
-  onResizeReset
+  onPlanCycle
 }: {
   board: JiraBoardData
   /** The tab the people filter sits on; null once it has moved off every tab. */
@@ -3756,9 +4025,6 @@ function BacklogSidebar({
   onDrop: (key: string, value: LaneValue) => void
   /** Opens the planning view for that cycle — the sidebar row's hover action. */
   onPlanCycle: (sprintId: number) => void
-  width: number
-  onResizeStart?: (e: React.PointerEvent<HTMLDivElement>) => void
-  onResizeReset?: () => void
 }): React.JSX.Element {
   const [showEmpty, setShowEmpty] = useState(false)
   const epics = new Map<string, string>()
@@ -3771,7 +4037,8 @@ function BacklogSidebar({
         key,
         summary,
         count: epicTickets.filter((i) => i.parent?.key === key).length,
-        done: mine.length ? mine.filter((i) => i.statusCategory === 'done').length / mine.length : 0
+        done: mine.filter((i) => i.statusCategory === 'done').length,
+        total: mine.length
       }
     })
     .sort((a, b) => b.count - a.count || a.summary.localeCompare(b.summary))
@@ -3788,170 +4055,160 @@ function BacklogSidebar({
   const empty = epicRows.filter((e) => !epicOrder.includes(e.key))
   const noEpic = epicTickets.filter((i) => !i.parent).length
   const inCycle = allTickets.filter((i) => i.sprint?.state === 'active')
+  const activeSprintFull = activeSprint
+    ? (board.sprints.find((sp) => sp.id === activeSprint.id) ?? activeSprint)
+    : null
+  const [now] = useState(() => Date.now())
   return (
-    <Card
-      level="floating"
-      className="sidebar-column backlog-sidebar"
-      style={{ flexBasis: `${width}px` }}
-    >
-      <nav className="projects-rail" aria-label="Tickets sidebar">
-        <div className="projects-rail-header">
-          <h2 className="projects-rail-title">Views</h2>
-        </div>
-        <div
-          className="projects-rail-items backlog-rail-items"
-          role="radiogroup"
-          aria-label="Whose tickets"
-        >
-          {(
-            [
-              ['all', 'Everyone', 'Users'],
-              ['mine', 'Mine', 'User'],
-              ['unassigned', 'Unassigned', 'UserX']
-            ] as const
-          ).map(([value, label, icon]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={who === value}
-              className={`projects-rail-item backlog-filter${who === value ? ' projects-rail-item-selected backlog-filter--selected' : ''}`}
-              onClick={() => onWho(value)}
-            >
-              <span className="projects-rail-label-wrapper">
-                <Icon name={icon} size={16} />
-                <span className="projects-rail-label backlog-rail-label">{label}</span>
-              </span>
-              <span className="projects-rail-count">{counts[value]}</span>
-            </button>
-          ))}
-          {views}
-        </div>
-
-        <div className="projects-rail-header backlog-rail-section">
-          <h2 className="projects-rail-title">Cycles</h2>
-        </div>
-        <div className="projects-rail-items backlog-rail-items">
-          <SidebarItem
-            label="All open"
-            icon={<Icon name="Layers" size={16} />}
-            active={cycle === 'all'}
-            onClick={() => onCycle('all')}
-          />
-          {activeSprint && (
-            <SidebarItem
-              label={activeSprint.name}
-              icon={<Icon name="RefreshCw" size={16} />}
-              active={cycle === 'current'}
-              onClick={() => onCycle('current')}
-              drop={{ kind: 'cycle', sprintId: activeSprint.id }}
-              onDrop={onDrop}
-              dataCycle="current"
-              onPlan={() => onPlanCycle(activeSprint.id)}
-            >
-              <CycleProgress sprint={activeSprint} issues={inCycle} compact />
-            </SidebarItem>
-          )}
-          {board.sprints
-            .filter((sp) => sp.state !== 'active')
-            .map((sp) => (
-              <SidebarItem
-                key={sp.id}
-                label={sp.name}
-                icon={<Icon name="CalendarClock" size={16} />}
-                active={cycle === `sprint:${sp.id}`}
-                onClick={() => onCycle(`sprint:${sp.id}`)}
-                drop={{ kind: 'cycle', sprintId: sp.id }}
-                onDrop={onDrop}
-                dataCycle={`sprint-${sp.id}`}
-                onPlan={() => onPlanCycle(sp.id)}
-              />
+    <SidebarPortal>
+      <nav className="projects-rail backlog-sidebar" aria-label="Tickets sidebar">
+        <SidebarSection id="views" title="Views" first>
+          <div
+            className="projects-rail-items backlog-rail-items"
+            role="radiogroup"
+            aria-label="Whose tickets"
+          >
+            {(
+              [
+                ['all', 'Everyone', 'Users'],
+                ['mine', 'Mine', 'User'],
+                ['unassigned', 'Unassigned', 'UserX']
+              ] as const
+            ).map(([value, label, icon]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={who === value}
+                className={`projects-rail-item backlog-filter${who === value ? ' projects-rail-item-selected backlog-filter--selected' : ''}`}
+                onClick={() => onWho(value)}
+              >
+                <span className="projects-rail-label-wrapper">
+                  <Icon name={icon} size={16} />
+                  <span className="projects-rail-label backlog-rail-label">{label}</span>
+                </span>
+                <span className="projects-rail-count">{counts[value]}</span>
+              </button>
             ))}
-          <SidebarItem
-            label="Backlog"
-            icon={<Icon name="Inbox" size={16} />}
-            active={cycle === 'backlog'}
-            onClick={() => onCycle('backlog')}
-            drop={{ kind: 'cycle', sprintId: null }}
-            onDrop={onDrop}
-            dataCycle="backlog"
-          />
-        </div>
+            {views}
+          </div>
+        </SidebarSection>
 
-        <div className="projects-rail-header backlog-rail-section">
-          <h2 className="projects-rail-title">Epics</h2>
-        </div>
-        <div className="projects-rail-items backlog-rail-items">
-          <SidebarItem
-            label="All epics"
-            icon={<Icon name="Diamond" size={16} />}
-            active={!epicFilter}
-            onClick={() => onEpic(null)}
-          />
-          {withTickets.map((e) => (
+        <SidebarSection id="cycles" title="Cycles">
+          <div className="projects-rail-items backlog-rail-items">
+            {activeSprintFull && (
+              <SidebarItem
+                label={activeSprintFull.name}
+                active={cycle === 'current'}
+                onClick={() => onCycle('current')}
+                drop={{ kind: 'cycle', sprintId: activeSprintFull.id }}
+                onDrop={onDrop}
+                dataCycle="current"
+                onPlan={() => onPlanCycle(activeSprintFull.id)}
+                card
+                icon={null}
+              >
+                <CycleCard sprint={activeSprintFull} issues={inCycle} now={now} />
+              </SidebarItem>
+            )}
             <SidebarItem
-              key={e.key}
-              label={e.summary}
-              title={e.key}
-              icon={<EpicMark />}
-              count={e.count}
-              progress={e.done}
-              active={epicFilter === e.key}
-              onClick={() => onEpic(epicFilter === e.key ? null : e.key)}
-              drop={{ kind: 'epic', key: e.key }}
-              onDrop={onDrop}
-              dataEpic={e.key}
+              label="All open"
+              icon={<Icon name="Layers" size={16} />}
+              count={allTickets.length}
+              active={cycle === 'all'}
+              onClick={() => onCycle('all')}
             />
-          ))}
-          <SidebarItem
-            label="No epic"
-            icon={<span className="backlog-epic-mark backlog-epic-mark--none" />}
-            count={noEpic}
-            active={epicFilter === NO_EPIC}
-            onClick={() => onEpic(epicFilter === NO_EPIC ? null : NO_EPIC)}
-            drop={{ kind: 'epic', key: null }}
-            onDrop={onDrop}
-            dataEpic="none"
-          />
-          {empty.length > 0 && (
-            <button
-              type="button"
-              className="projects-rail-item backlog-sidebar-more"
-              onClick={() => setShowEmpty((v) => !v)}
-            >
-              <span className="projects-rail-label backlog-rail-label">
-                {showEmpty ? 'Hide' : 'Show'} {empty.length} epics with nothing here
-              </span>
-            </button>
-          )}
-          {showEmpty &&
-            empty.map((e) => (
+            {board.sprints
+              .filter((sp) => sp.state !== 'active')
+              .map((sp) => (
+                <SidebarItem
+                  key={sp.id}
+                  label={sp.name}
+                  icon={<Icon name="CalendarClock" size={16} />}
+                  count={allTickets.filter((i) => i.sprint?.id === sp.id).length}
+                  active={cycle === `sprint:${sp.id}`}
+                  onClick={() => onCycle(`sprint:${sp.id}`)}
+                  drop={{ kind: 'cycle', sprintId: sp.id }}
+                  onDrop={onDrop}
+                  dataCycle={`sprint-${sp.id}`}
+                  onPlan={() => onPlanCycle(sp.id)}
+                />
+              ))}
+            <SidebarItem
+              label="Backlog"
+              icon={<Icon name="Inbox" size={16} />}
+              count={allTickets.filter((i) => !i.sprint).length}
+              active={cycle === 'backlog'}
+              onClick={() => onCycle('backlog')}
+              drop={{ kind: 'cycle', sprintId: null }}
+              onDrop={onDrop}
+              dataCycle="backlog"
+            />
+          </div>
+        </SidebarSection>
+
+        <SidebarSection id="epics" title="Epics">
+          <div className="projects-rail-items backlog-rail-items">
+            <SidebarItem
+              label="All epics"
+              icon={<Icon name="Diamond" size={16} />}
+              active={!epicFilter}
+              onClick={() => onEpic(null)}
+            />
+            {withTickets.map((e) => (
               <SidebarItem
                 key={e.key}
                 label={e.summary}
-                title={e.key}
-                icon={<EpicMark />}
-                count={0}
-                active={false}
-                onClick={() => onEpic(e.key)}
+                title={`${e.key}, ${e.done} of ${e.total} done`}
+                icon={<EpicRing done={e.done} total={e.total} />}
+                count={e.count}
+                active={epicFilter === e.key}
+                onClick={() => onEpic(epicFilter === e.key ? null : e.key)}
                 drop={{ kind: 'epic', key: e.key }}
                 onDrop={onDrop}
                 dataEpic={e.key}
               />
             ))}
-        </div>
+            <SidebarItem
+              label="No epic"
+              icon={<span className="backlog-epic-mark backlog-epic-mark--none" />}
+              count={noEpic}
+              active={epicFilter === NO_EPIC}
+              onClick={() => onEpic(epicFilter === NO_EPIC ? null : NO_EPIC)}
+              drop={{ kind: 'epic', key: null }}
+              onDrop={onDrop}
+              dataEpic="none"
+            />
+            {empty.length > 0 && (
+              <button
+                type="button"
+                className="projects-rail-item backlog-sidebar-more"
+                onClick={() => setShowEmpty((v) => !v)}
+              >
+                <span className="projects-rail-label backlog-rail-label">
+                  {showEmpty ? 'Hide' : 'Show'} {empty.length} epics with nothing here
+                </span>
+              </button>
+            )}
+            {showEmpty &&
+              empty.map((e) => (
+                <SidebarItem
+                  key={e.key}
+                  label={e.summary}
+                  title={`${e.key}, ${e.done} of ${e.total} done`}
+                  icon={<EpicRing done={e.done} total={e.total} />}
+                  count={0}
+                  active={false}
+                  onClick={() => onEpic(e.key)}
+                  drop={{ kind: 'epic', key: e.key }}
+                  onDrop={onDrop}
+                  dataEpic={e.key}
+                />
+              ))}
+          </div>
+        </SidebarSection>
       </nav>
-      {onResizeStart && (
-        <div
-          className="sidebar-resize-handle"
-          onPointerDown={onResizeStart}
-          onDoubleClick={onResizeReset}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize sidebar"
-        />
-      )}
-    </Card>
+    </SidebarPortal>
   )
 }
 
@@ -3960,7 +4217,6 @@ function SidebarItem({
   title,
   icon,
   count,
-  progress,
   active,
   onClick,
   drop,
@@ -3968,14 +4224,13 @@ function SidebarItem({
   dataEpic,
   dataCycle,
   onPlan,
+  card = false,
   children
 }: {
   label: string
   title?: string
   icon: React.ReactNode
   count?: number
-  /** Share of the epic's tickets that are done, for the thin bar. */
-  progress?: number
   active: boolean
   onClick: () => void
   drop?: LaneValue
@@ -3984,9 +4239,11 @@ function SidebarItem({
   dataCycle?: string
   /** A cycle row only: opens its planning view. Shows on hover/focus. */
   onPlan?: () => void
+  /** The row is a card: its children are the whole content, with no icon or label row. */
+  card?: boolean
   children?: React.ReactNode
 }): React.JSX.Element {
-  const [over, setOver] = useState(false)
+  const { over, enter, leave, clear } = useDropHighlight()
   return (
     <div
       className={[
@@ -4000,7 +4257,7 @@ function SidebarItem({
           'projects-rail-item',
           'backlog-sidebar-item',
           active ? 'projects-rail-item-selected' : '',
-          children ? 'backlog-sidebar-item--tall' : '',
+          card ? 'backlog-sidebar-item--card' : '',
           over ? 'backlog-sidebar-item--over' : ''
         ].join(' ')}
         aria-pressed={active}
@@ -4011,30 +4268,28 @@ function SidebarItem({
         onDragOver={(e) => {
           if (!drop || !e.dataTransfer.types.includes(DRAG_TYPE)) return
           e.preventDefault()
-          if (!over) setOver(true)
+          enter()
         }}
-        onDragLeave={() => setOver(false)}
+        onDragLeave={leave}
         onDrop={(e) => {
           if (!drop || !onDrop) return
           e.preventDefault()
-          setOver(false)
+          clear()
           const key = e.dataTransfer.getData(DRAG_TYPE)
           if (key) onDrop(key, drop)
         }}
       >
-        <span className="projects-rail-label-wrapper">
-          <span className="backlog-sidebar-icon">{icon}</span>
-          <span className="backlog-rail-text">
-            <span className="projects-rail-label backlog-rail-label">{label}</span>
-            {children}
-            {progress !== undefined && progress > 0 && (
-              <span className="backlog-sidebar-bar" aria-hidden="true">
-                <span style={{ width: `${Math.round(progress * 100)}%` }} />
-              </span>
-            )}
-          </span>
-        </span>
-        {count !== undefined && <span className="projects-rail-count">{count}</span>}
+        {card ? (
+          children
+        ) : (
+          <>
+            <span className="projects-rail-label-wrapper">
+              <span className="backlog-sidebar-icon">{icon}</span>
+              <span className="projects-rail-label backlog-rail-label">{label}</span>
+            </span>
+            {count !== undefined && <span className="projects-rail-count">{count}</span>}
+          </>
+        )}
       </button>
       {onPlan && (
         <IconButton
@@ -4051,6 +4306,149 @@ function SidebarItem({
         />
       )}
     </div>
+  )
+}
+
+/** A sidebar section: a small muted label that folds the section (remembered). */
+function SidebarSection({
+  id,
+  title,
+  first = false,
+  children
+}: {
+  id: string
+  title: string
+  first?: boolean
+  children: React.ReactNode
+}): React.JSX.Element {
+  const [folded, setFolded] = useStoredState<boolean>(`backlog-sidebar-fold-${id}`, false)
+  return (
+    <section className="backlog-sidebar-section" data-sidebar-section={id}>
+      <h2
+        className={`projects-rail-header backlog-rail-section${first ? ' backlog-rail-section--first' : ''}`}
+      >
+        <button
+          type="button"
+          className="backlog-sidebar-section-head"
+          aria-expanded={!folded}
+          onClick={() => setFolded(!folded)}
+        >
+          <span className="projects-rail-title">{title}</span>
+          <Icon name={folded ? 'ChevronRight' : 'ChevronDown'} size={12} />
+        </button>
+      </h2>
+      {!folded && children}
+    </section>
+  )
+}
+
+/** Done out of total, as a small ring before the epic's name. */
+function EpicRing({ done, total }: { done: number; total: number }): React.JSX.Element {
+  const r = 5
+  const c = 2 * Math.PI * r
+  const share = total > 0 ? done / total : 0
+  return (
+    <svg
+      className="backlog-epic-ring"
+      width={14}
+      height={14}
+      viewBox="0 0 14 14"
+      aria-hidden="true"
+      data-epic-ring={`${done}/${total}`}
+    >
+      <circle className="backlog-epic-ring-track" cx={7} cy={7} r={r} />
+      {share > 0 && (
+        <circle
+          className="backlog-epic-ring-done"
+          cx={7}
+          cy={7}
+          r={r}
+          strokeDasharray={`${(share * c).toFixed(2)} ${c.toFixed(2)}`}
+          transform="rotate(-90 7 7)"
+        />
+      )}
+    </svg>
+  )
+}
+
+/** The days left in a cycle, in words; null with no end date. */
+function daysLeftText(
+  endDate: string | undefined,
+  now: number
+): { text: string; soon: boolean } | null {
+  const end = endDate ? Date.parse(endDate) : NaN
+  if (!Number.isFinite(end)) return null
+  const days = Math.ceil((end - now) / 86_400_000)
+  return {
+    text:
+      days > 1
+        ? `${days} days left`
+        : days === 1
+          ? '1 day left'
+          : days === 0
+            ? 'Ends today'
+            : 'Ended',
+    soon: days <= 2
+  }
+}
+
+/** The current cycle in the sidebar: days left, a burn-up line, done out of total. */
+function CycleCard({
+  sprint,
+  issues,
+  now
+}: {
+  sprint: { name: string; startDate?: string; endDate?: string }
+  issues: JiraIssue[]
+  now: number
+}): React.JSX.Element {
+  const left = daysLeftText(sprint.endDate, now)
+  const end = sprint.endDate ? Date.parse(sprint.endDate) : NaN
+  const startParsed = sprint.startDate ? Date.parse(sprint.startDate) : NaN
+  const start = Number.isFinite(startParsed)
+    ? startParsed
+    : Number.isFinite(end)
+      ? end - 14 * 86_400_000
+      : NaN
+  const done = issues.filter((i) => i.statusCategory === 'done').length
+  const series =
+    Number.isFinite(start) && Number.isFinite(end) && issues.length > 0
+      ? burnup({ startMs: start, endMs: end, nowMs: now, issues })
+      : null
+  const W = 140
+  const H = 28
+  const line = series
+    ? (series.done.length === 1 ? `0,${H - 2} ` : '') + burnupPoints(series, W, H - 2)
+    : ''
+  return (
+    <span className="backlog-cycle-card">
+      <span className="backlog-cycle-card-top">
+        <span className="backlog-cycle-card-name">{sprint.name}</span>
+        {left && (
+          <span
+            className={
+              left.soon ? 'backlog-cycle-days backlog-cycle-days--soon' : 'backlog-cycle-days'
+            }
+          >
+            {left.text}
+          </span>
+        )}
+      </span>
+      {series && (
+        <svg
+          className="backlog-burnup"
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line className="backlog-burnup-scope" x1={0} y1={1} x2={W} y2={1} />
+          <polyline className="backlog-burnup-done" points={line} />
+        </svg>
+      )}
+      <span className="backlog-cycle-card-done">
+        {done} of {issues.length} done
+      </span>
+    </span>
   )
 }
 
@@ -4324,15 +4722,25 @@ const GROUP_LABELS: Record<GroupBy, string> = { status: 'Status', epic: 'Epic', 
  * How the list is laid out: group by one thing or two (the second splits
  * each group; numbers show the order), fold every group, set up columns.
  */
+type SortBy = 'default' | 'stuck'
+const SORT_OPTIONS: [SortBy, string][] = [
+  ['default', 'Recently updated'],
+  ['stuck', 'Stuck longest']
+]
+
 function DisplayMenu({
   grouping,
   onGrouping,
+  sort,
+  onSort,
   onCollapseAll,
   anyCollapsed,
   onColumns
 }: {
   grouping: GroupBy[]
   onGrouping: (next: GroupBy[]) => void
+  sort: SortBy
+  onSort: (next: SortBy) => void
   onCollapseAll: (collapse: boolean) => void
   anyCollapsed: boolean
   onColumns: () => void
@@ -4397,6 +4805,22 @@ function DisplayMenu({
             </button>
           )
         })}
+        <div className="backlog-menu-separator" role="separator" />
+        <div className="backlog-menu-heading">Order within a group</div>
+        {SORT_OPTIONS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="menuitemradio"
+            aria-checked={sort === value}
+            className="cr-popover-item backlog-menu-item"
+            data-sort={value}
+            onClick={() => onSort(value)}
+          >
+            <span>{label}</span>
+            {sort === value && <Icon name="Check" size={14} />}
+          </button>
+        ))}
         <div className="backlog-menu-separator" role="separator" />
         <button
           type="button"
@@ -4534,13 +4958,17 @@ function IssueMenu({
         aria-label={`${issue.key} actions`}
       >
         <div className="backlog-menu-heading">{issue.key}</div>
-        {item('Open', onOpen, <kbd>↵</kbd>)}
+        {item('Open', onOpen, <KeyChips keys="↵" />)}
         {sessions[0]
-          ? item('Open session', () => onOpenSession(sessions[0].session.key), <kbd>O</kbd>)
-          : item('Start session', onStartSession, <kbd>O</kbd>)}
+          ? item(
+              'Open session',
+              () => onOpenSession(sessions[0].session.key),
+              <KeyChips keys="O" />
+            )
+          : item('Start session', onStartSession, <KeyChips keys="O" />)}
         <div className="backlog-menu-separator" role="separator" />
         <div className="backlog-menu-heading">
-          Status <kbd>S</kbd>
+          Status <KeyChips keys="S" />
         </div>
         {statuses.map((s) => (
           <button
@@ -4565,15 +4993,15 @@ function IssueMenu({
         {item(
           issue.assignedToMe ? 'Unassign me' : 'Assign to me',
           () => void actions.assign(issue),
-          <kbd>A</kbd>
+          <KeyChips keys="A" />
         )}
         {activeSprint &&
           (inCurrent
-            ? item('Move to backlog', () => void actions.cycle(issue, null), <kbd>M</kbd>)
+            ? item('Move to backlog', () => void actions.cycle(issue, null), <KeyChips keys="M" />)
             : item(
                 'Move to current cycle',
                 () => void actions.cycle(issue, activeSprint.id),
-                <kbd>M</kbd>
+                <KeyChips keys="M" />
               ))}
         {upcoming
           .filter((sp) => issue.sprint?.id !== sp.id)
@@ -4726,6 +5154,7 @@ function IssueDrawer({
   // long description. Kept while you step from ticket to ticket (each one
   // remounts the panel); the app starts with the panel every time.
   const [wide, setWide] = useState(() => panelWide)
+  const docked = useTicketDocked(wide)
   const toggleWide = (): void => {
     panelWide = !wide
     setWide(panelWide)
@@ -4747,15 +5176,56 @@ function IssueDrawer({
     }
   }, [issue.key])
 
+  // The timeline follows the ticket: when a status, assignee or the like
+  // changes here, ask Jira for the history again.
+  const seen = useRef<string | null>(null)
+  const changeMark = [
+    issue.key,
+    issue.status,
+    issue.assignee,
+    issue.priority,
+    issue.sprint?.id,
+    issue.parent?.key
+  ].join('|')
+  useEffect(() => {
+    const first = seen.current === null || seen.current.split('|')[0] !== issue.key
+    seen.current = changeMark
+    if (first) return
+    let cancelled = false
+    void loadJiraDetail(issue.key).then((r) => {
+      if (!cancelled && r.ok) setDetail((d) => (d ? { ...d, activity: r.value.activity } : d))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [changeMark, issue.key])
+
+  const activity: ActivityLine[] = [
+    ...(detail?.activity ?? []),
+    ...linkedSessions.flatMap(({ session }) =>
+      session.record
+        ? [
+            {
+              id: `session-${session.key}`,
+              at: new Date(session.record.createdAt).toISOString(),
+              text: `Session linked: ${session.record.title}`
+            }
+          ]
+        : []
+    )
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+
   // Escape leaves a field first (dropping a half-edited summary), and only
   // closes the panel from outside one — so a half-typed comment survives a
   // stray press. Anything stacked above (a menu) takes the press before this.
   useDismissible(true, 'overlay', () => {
     const active = document.activeElement as HTMLElement | null
+    // In the filter chip, Escape is the chip's: it clears the filter.
+    if (inFilterChip()) return false
     if (
       active &&
       panel.current?.contains(active) &&
-      /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)
+      (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))
     ) {
       if (editingSummary) {
         dropSummary.current = true
@@ -4864,7 +5334,7 @@ function IssueDrawer({
     : [...(issue.priority ? [issue.priority] : []), ...board.priorities]
 
   return (
-    <>
+    <TicketDock floating={wide}>
       {wide && (
         // Click outside the expanded view to go back to the panel.
         <div className="backlog-drawer-scrim" aria-hidden="true" onClick={toggleWide} />
@@ -4873,7 +5343,13 @@ function IssueDrawer({
         level="floating"
         as="aside"
         ref={panel}
-        className={wide ? 'backlog-drawer backlog-drawer--wide' : 'backlog-drawer'}
+        className={
+          wide
+            ? 'backlog-drawer backlog-drawer--wide'
+            : docked
+              ? 'backlog-drawer backlog-drawer--docked'
+              : 'backlog-drawer'
+        }
         role="dialog"
         aria-label={`${issue.key} ${issue.summary}`}
       >
@@ -4901,42 +5377,6 @@ function IssueDrawer({
                 />
               </>
             )}
-            {/* Where it sits: its epic, its parent ticket for a sub-task, then
-              its own key. */}
-            {(() => {
-              const parentIssue = issue.isSubtask
-                ? board.issues.find((i) => i.key === issue.parent?.key)
-                : null
-              const epic = issue.isSubtask ? parentIssue?.parent : issue.parent
-              return (
-                <span className="backlog-drawer-crumbs">
-                  {epic && (
-                    <span className="backlog-drawer-crumb" title={`Epic ${epic.key}`}>
-                      <EpicMark />
-                      <span className="backlog-drawer-crumb-text">{epic.summary}</span>
-                    </span>
-                  )}
-                  {issue.isSubtask && issue.parent && (
-                    <button
-                      type="button"
-                      className="backlog-drawer-crumb backlog-drawer-crumb--link"
-                      title={issue.parent.summary}
-                      onClick={() => onOpenKey(issue.parent!.key)}
-                    >
-                      {issue.parent.key}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="backlog-drawer-key"
-                    title="Copy key"
-                    onClick={() => copy(issue.key, issue.key)}
-                  >
-                    {issue.key}
-                  </button>
-                </span>
-              )
-            })()}
           </div>
           <div className="backlog-drawer-header-actions">
             <IconButton
@@ -5015,6 +5455,46 @@ function IssueDrawer({
           </div>
         </div>
 
+        {/* Where it sits: its epic, its parent ticket for a sub-task, then
+          its own key. */}
+        {(() => {
+          const parentIssue = issue.isSubtask
+            ? board.issues.find((i) => i.key === issue.parent?.key)
+            : null
+          const epic = issue.isSubtask ? parentIssue?.parent : issue.parent
+          return (
+            <span className="backlog-drawer-crumbs">
+              {epic && (
+                <span className="backlog-drawer-crumb" title={`Epic ${epic.key}`}>
+                  <EpicMark />
+                  <span className="backlog-drawer-crumb-text">{epic.summary}</span>
+                </span>
+              )}
+              {issue.isSubtask && issue.parent && (
+                <button
+                  type="button"
+                  className="backlog-drawer-crumb backlog-drawer-crumb--link"
+                  title={issue.parent.summary}
+                  onClick={() => onOpenKey(issue.parent!.key)}
+                >
+                  {issue.parent.key}
+                </button>
+              )}
+              <button
+                type="button"
+                className="backlog-drawer-key"
+                title="Copy key"
+                onClick={() => copy(issue.key, issue.key)}
+              >
+                {issue.key}
+              </button>
+            </span>
+          )
+        })()}
+
+        <LinkedSession entries={linkedSessions} onOpenSession={onOpenSession} />
+        <NoteMentions targets={[issue.key]} sessions={sessions} onOpenSession={onOpenSession} />
+
         {editingSummary ? (
           <form
             className="backlog-drawer-summary-form"
@@ -5072,6 +5552,7 @@ function IssueDrawer({
           {issue.updated && (
             <span title={fullDate(issue.updated)}>Updated {when(issue.updated)}</span>
           )}
+          <AgeMark issue={issue} long />
         </p>
 
         {/* The ticket's fields as a ruled grid, label over value, each cell as wide
@@ -5085,6 +5566,12 @@ function IssueDrawer({
               <Select
                 aria-label="Status"
                 className="backlog-select"
+                icons={Object.fromEntries(
+                  statuses.map((s) => [
+                    s.name,
+                    <StatusGlyph key={s.name} name={s.name} category={s.category} size={12} />
+                  ])
+                )}
                 value={issue.status}
                 onChange={(e) => {
                   const s = statuses.find((x) => x.name === e.target.value)
@@ -5106,6 +5593,9 @@ function IssueDrawer({
               <Select
                 aria-label="Priority"
                 className="backlog-select"
+                icons={Object.fromEntries(
+                  priorities.map((p) => [p, <PriorityGlyph key={p} priority={p} />])
+                )}
                 value={issue.priority ?? ''}
                 onChange={(e) => void actions.priority(issue, e.target.value)}
               >
@@ -5131,7 +5621,19 @@ function IssueDrawer({
               {people.length > 0 ? (
                 <Select
                   aria-label="Assignee"
+                  title="Assign to"
                   className="backlog-select"
+                  icons={{
+                    none: <Avatar name={null} size={16} />,
+                    me: <Avatar name={myName} size={16} />,
+                    other: <Avatar name={issue.assignee} size={16} />,
+                    ...Object.fromEntries(
+                      people.map((p) => [
+                        p.accountId,
+                        <Avatar key={p.accountId} name={p.name} size={16} />
+                      ])
+                    )
+                  }}
                   value={
                     issue.assignedToMe
                       ? 'me'
@@ -5193,6 +5695,13 @@ function IssueDrawer({
                 <Select
                   aria-label="Cycle"
                   className="backlog-select"
+                  icons={Object.fromEntries([
+                    ['', <Icon key="b" name="Inbox" size={14} />],
+                    ...board.sprints.map((sp) => [
+                      String(sp.id),
+                      <Icon key={sp.id} name="RefreshCw" size={14} />
+                    ])
+                  ])}
                   value={issue.sprint ? String(issue.sprint.id) : ''}
                   disabled={board.sprints.length === 0}
                   onChange={(e) =>
@@ -5250,7 +5759,11 @@ function IssueDrawer({
                 {issue.parent ? <EpicMark /> : <span className="backlog-drawer-field-blank" />}
                 <Select
                   aria-label="Parent"
+                  title="Epic"
                   className="backlog-select"
+                  icons={Object.fromEntries(
+                    board.epics.map((ep) => [ep.key, <EpicMark key={ep.key} />])
+                  )}
                   value={issue.parent?.key ?? ''}
                   onChange={(e) => void actions.parent(issue, e.target.value || null)}
                 >
@@ -5287,27 +5800,16 @@ function IssueDrawer({
             {detail &&
               (editingDescription ? (
                 <>
-                  <Textarea
-                    aria-label="Description"
-                    className="backlog-drawer-textarea"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.metaKey) {
-                        e.preventDefault()
-                        ;(
-                          e.currentTarget
-                            .closest('.backlog-prop')
-                            ?.querySelector('[data-save]') as HTMLButtonElement | null
-                        )?.click()
-                      }
-                    }}
-                    rows={10}
+                  <WikiEditor
+                    wiki={detail.descriptionWiki}
+                    people={detail.people}
+                    onChange={setDescription}
+                    onSubmit={() =>
+                      (
+                        panel.current?.querySelector('[data-save]') as HTMLButtonElement | null
+                      )?.click()
+                    }
                   />
-                  <p className="backlog-note">
-                    Jira formatting: <code>*bold*</code> <code>_italic_</code>{' '}
-                    <code>h3. Heading</code> <code>* list</code> <code>[text|https://…]</code>
-                  </p>
                   <div className="backlog-drawer-buttons">
                     <Button
                       variant="ghost"
@@ -5330,7 +5832,7 @@ function IssueDrawer({
                             updateJiraText(issue.key, { descriptionWiki: description })
                           )
                           if (ok) {
-                            setDetail({ ...detail, descriptionWiki: description })
+                            setDetail((d) => (d ? { ...d, descriptionWiki: description } : d))
                             setEditingDescription(false)
                           }
                           return ok
@@ -5463,7 +5965,12 @@ function IssueDrawer({
                       className="backlog-work-open"
                       onClick={() => onOpenSession(session.key)}
                     >
-                      <StatusDot status={session.status} size={8} />
+                      <StatusDot
+                        status={session.status}
+                        size={8}
+                        read={!session.unread}
+                        aria-label={session.unread ? 'unread' : undefined}
+                      />
                       <span className="backlog-work-title">{session.record?.title}</span>
                       <span className="backlog-state-chip">{STATUS_WORDS[session.status]}</span>
                     </button>
@@ -5814,8 +6321,10 @@ function IssueDrawer({
             </div>
           ))}
         </section>
+
+        <ActivityTimeline lines={activity} when={when} fullDate={fullDate} />
       </Card>
-    </>
+    </TicketDock>
   )
 }
 
@@ -6169,63 +6678,10 @@ function BranchCopy({
   )
 }
 
-/** Where the current cycle stands: done out of total, and the days left. */
-function CycleProgress({
-  sprint,
-  issues,
-  compact = false
-}: {
-  sprint: { name: string; endDate?: string }
-  issues: JiraIssue[]
-  /** In the sidebar: just the bar and the numbers, under the cycle's name. */
-  compact?: boolean
-}): React.JSX.Element | null {
-  const [now] = useState(() => Date.now())
-  const inCycle = issues.filter((i) => i.sprint?.state === 'active')
-  if (inCycle.length === 0) return null
-  const done = inCycle.filter((i) => i.statusCategory === 'done').length
-  const end = sprint.endDate ? Date.parse(sprint.endDate) : NaN
-  const days = Number.isFinite(end) ? Math.ceil((end - now) / 86_400_000) : null
-  return (
-    <div
-      className={`backlog-cycle${compact ? ' backlog-cycle--compact' : ''}`}
-      aria-label={`Current cycle ${sprint.name}`}
-    >
-      {!compact && <Icon name="RefreshCw" size={12} />}
-      {!compact && <span className="backlog-cycle-name">{sprint.name}</span>}
-      <ProgressBar
-        value={done / inCycle.length}
-        tone={days !== null && days <= 2 ? 'var(--status-attention)' : 'var(--status-done)'}
-        height={4}
-        className="backlog-cycle-bar"
-      />
-      <span>
-        {done} of {inCycle.length} done
-      </span>
-      {days !== null && (
-        <span
-          className={
-            days !== null && days <= 2
-              ? 'backlog-cycle-days backlog-cycle-days--soon'
-              : 'backlog-cycle-days'
-          }
-        >
-          {days > 1
-            ? `${days} days left`
-            : days === 1
-              ? '1 day left'
-              : days === 0
-                ? 'Ends today'
-                : 'Ended'}
-        </span>
-      )}
-    </div>
-  )
-}
-
 /** Saved views as tabs beside Everyone / Mine / Unassigned; ⌥1–9 to jump. */
 function SavedViews({
   views,
+  countFor,
   activeId,
   changed,
   onApply,
@@ -6234,6 +6690,8 @@ function SavedViews({
   onDelete
 }: {
   views: SavedView[]
+  /** In the sidebar: each view gets an icon and its ticket count. */
+  countFor?: (v: SavedView) => number
   activeId: string | null
   /** The view you're in has been changed since it was opened. */
   changed: boolean
@@ -6261,7 +6719,12 @@ function SavedViews({
             aria-pressed={v.id === activeId}
             onClick={() => onApply(v)}
           >
-            {v.name}
+            {countFor && (
+              <span className="backlog-sidebar-icon">
+                <Icon name="ListFilter" size={16} />
+              </span>
+            )}
+            {countFor ? <span className="backlog-view-name">{v.name}</span> : v.name}
             {v.id === activeId && changed && (
               <span
                 className="backlog-view-tab-changed"
@@ -6269,6 +6732,7 @@ function SavedViews({
                 title="Changed since you opened it"
               />
             )}
+            {countFor && <span className="projects-rail-count">{countFor(v)}</span>}
           </button>
           {v.id === activeId && changed && (
             <>

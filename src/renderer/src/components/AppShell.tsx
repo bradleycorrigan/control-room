@@ -1,6 +1,25 @@
 import { useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
+import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
 import { SegmentedControl, IconButton, Icon, Popover, Tooltip } from './primitives'
+import { isLiveStatus } from '../lib/gridLayout'
+
+const comboOf = (id: KeyboardActionId): string | undefined =>
+  KEYBOARD_MAP.find((e) => e.id === id)?.combo
+
+/**
+ * A count beside an icon. Always drawn, so its width never changes; at zero it
+ * is transparent. Keeps the last non-zero number while it fades out.
+ */
+function CountSlot({ value }: { value: number }): React.JSX.Element {
+  const [shown, setShown] = useState(value)
+  if (value > 0 && value !== shown) setShown(value)
+  return (
+    <span className="app-titlebar-icon-count" data-visible={value > 0} aria-hidden={value === 0}>
+      {shown || ''}
+    </span>
+  )
+}
 
 export type MainView = 'home' | 'projects' | 'sessions' | 'backlog' | 'artifacts'
 // 'gallery' is a dev-only route (the primitives gallery, plan 3 milestone
@@ -14,6 +33,11 @@ interface Props {
   view: AppView
   onSelectView: (view: MainView) => void
   sessions: LiveSession[]
+  /** Inbox rows not yet read: the count beside the Inbox button. */
+  inboxUnread: number
+  /** The Inbox tray is open. */
+  inboxOpen: boolean
+  onToggleInbox: () => void
   // Which breakpoint (plan 3, 1.5) the shell currently sits in, computed by a
   // ResizeObserver on the shell in App.tsx — never a viewport media query.
   size: ShellSize
@@ -22,9 +46,6 @@ interface Props {
   onOpenDataFolder: () => void
   onNewSession: () => void
   onViewSessions: () => void
-  /** Show only the sessions waiting on the user. */
-  /** The bell: open the list with Unread only on. */
-  onShowUnread: () => void
   onToggleSidebar: () => void
   sidebarHidden: boolean
   /** The rail only exists on the Sessions view, so the toggle only exists there. */
@@ -38,13 +59,15 @@ export default function AppShell({
   view,
   onSelectView,
   sessions,
+  inboxUnread,
+  inboxOpen,
+  onToggleInbox,
   size, // Kept for Props compatibility (B6 doesn't use responsive sizing)
   onOpenPalette,
   onOpenSettings,
   onOpenDataFolder,
   onNewSession,
   onViewSessions,
-  onShowUnread,
   onToggleSidebar,
   sidebarHidden,
   sidebarAvailable,
@@ -57,14 +80,12 @@ export default function AppShell({
   const overflowAnchor = useRef<HTMLDivElement>(null)
 
   // Count active sessions (working status)
-  const activeCount = sessions.filter((s) => s.status === 'working').length
-  // Sessions waiting on the user. This is the one number that means "do
-  // something", so it gets its own control, coloured like the status it counts,
-  // and it takes the place in-app notifications used to occupy: the app stopped
-  // shouting each event and shows the standing total instead.
-  // Unread — the same count as the house tab's badge. The bell used to count
-  // "needs you" while the house counted unread: two numbers that nearly agreed.
-  const unreadCount = sessions.filter((s) => s.unread).length
+  // Running sessions: everything with a live agent, not only those mid-turn.
+  // Counting 'working' alone said "No active sessions" whenever every agent
+  // was waiting on you, which is most of the time.
+  const running = sessions.filter((s) => isLiveStatus(s.status) && s.status !== 'shell')
+  const activeCount = running.length
+  const workingCount = running.filter((s) => s.status === 'working').length
 
   return (
     <div className="app-titlebar">
@@ -88,7 +109,7 @@ export default function AppShell({
               <IconButton
                 icon={sidebarHidden ? 'PanelLeftOpen' : 'PanelLeftClose'}
                 label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
-                tooltip={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (⌘B)`}
+                keys="⌘B"
                 size={36}
                 variant="ghost"
                 aria-pressed={!sidebarHidden}
@@ -149,59 +170,46 @@ export default function AppShell({
           variant="filled"
           className="app-titlebar-no-drag"
           title="Create new session"
+          keys="⌘N"
           onClick={onNewSession}
         />
 
-        {unreadCount > 0 && (
-          <div className="app-titlebar-icon-group app-titlebar-no-drag app-titlebar-attention">
-            <IconButton
-              icon="BellRing"
-              label="Unread sessions"
-              size={36}
-              variant="ghost"
-              tooltip={`${unreadCount} unread session${unreadCount === 1 ? '' : 's'}`}
-              onClick={onShowUnread}
-            />
-            <span className="app-titlebar-icon-count">{unreadCount}</span>
-          </div>
-        )}
+        {/* Both count controls are always here, so the bar never shifts when a
+            count appears or goes: the number fades in beside the icon, in a
+            slot that already has room for it. */}
+        <div
+          className={`app-titlebar-icon-group app-titlebar-no-drag${inboxUnread > 0 ? ' app-titlebar-attention' : ''}`}
+          data-titlebar-count="inbox"
+        >
+          <IconButton
+            icon="Inbox"
+            label="Inbox"
+            size={36}
+            variant="ghost"
+            keys="⌘⇧I"
+            tooltip={inboxUnread > 0 ? `${inboxUnread} new in your inbox` : 'Inbox is clear'}
+            aria-pressed={inboxOpen}
+            aria-expanded={inboxOpen}
+            onClick={onToggleInbox}
+          />
+          <CountSlot value={inboxUnread} />
+        </div>
 
-        {activeCount > 0 && (
-          <div className="app-titlebar-icon-group app-titlebar-no-drag">
-            <IconButton
-              icon="Boxes"
-              label="Active"
-              size={36}
-              variant="ghost"
-              tooltip={`${activeCount} active`}
-              onClick={onViewSessions}
-            />
-            <span className="app-titlebar-icon-count">{activeCount}</span>
-          </div>
-        )}
-
-        <IconButton
-          icon="LayoutGrid"
-          label="Grid view"
-          size={36}
-          variant="ghost"
-          className="app-titlebar-no-drag"
-          title="Grid view"
-          onClick={onToggleGridView}
-          style={{
-            background: gridViewActive ? 'var(--surface-raised)' : 'transparent'
-          }}
-        />
-
-        <IconButton
-          icon="HelpCircle"
-          label="Help"
-          size={36}
-          variant="ghost"
-          className="app-titlebar-no-drag"
-          title="Help"
-          onClick={onOpenKeyboardHelp}
-        />
+        <div className="app-titlebar-icon-group app-titlebar-no-drag" data-titlebar-count="active">
+          <IconButton
+            icon="Boxes"
+            label="Running sessions"
+            size={36}
+            variant="ghost"
+            tooltip={
+              activeCount === 0
+                ? 'No sessions running'
+                : `${activeCount} running${workingCount > 0 ? `, ${workingCount} working now` : ''}`
+            }
+            onClick={onViewSessions}
+          />
+          <CountSlot value={activeCount} />
+        </div>
 
         <div className="app-titlebar-menu app-titlebar-no-drag" ref={overflowAnchor}>
           <Tooltip label="More options">
@@ -229,10 +237,35 @@ export default function AppShell({
               className="app-titlebar-menu-item"
               onClick={() => {
                 setOverflowOpen(false)
+                onToggleGridView()
+              }}
+            >
+              <span>{gridViewActive ? 'Hide grid' : 'Show grid'}</span>
+              <kbd className="app-titlebar-menu-kbd">{comboOf('grid')}</kbd>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="app-titlebar-menu-item"
+              onClick={() => {
+                setOverflowOpen(false)
+                onOpenKeyboardHelp()
+              }}
+            >
+              <span>Keyboard shortcuts</span>
+              <kbd className="app-titlebar-menu-kbd">{comboOf('help')}</kbd>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="app-titlebar-menu-item"
+              onClick={() => {
+                setOverflowOpen(false)
                 onOpenSettings()
               }}
             >
-              Settings
+              <span>Settings</span>
+              <kbd className="app-titlebar-menu-kbd">{comboOf('settings')}</kbd>
             </button>
             <button
               type="button"
@@ -243,7 +276,7 @@ export default function AppShell({
                 onOpenDataFolder()
               }}
             >
-              Open data folder
+              <span>Open data folder</span>
             </button>
           </Popover>
         </div>

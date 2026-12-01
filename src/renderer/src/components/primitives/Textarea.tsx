@@ -1,6 +1,8 @@
 import './primitives.css'
 
-export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {}
+export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  ref?: React.Ref<HTMLTextAreaElement>
+}
 
 /**
  * Textarea component (plan 7, stage A2).

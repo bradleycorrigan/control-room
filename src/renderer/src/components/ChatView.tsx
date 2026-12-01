@@ -1,6 +1,23 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import type { ChatEntry, QueuedMessage } from '../../../main/exec/chatTranscript'
 import { AttachMenu } from './AttachMenu'
+import { PromptMenu } from './PromptMenu'
+import { SnippetPicker } from './SnippetPicker'
+import { revealWords } from '../lib/revealWords'
+import { useSnippetPicker } from './useSnippetPicker'
+import { insertAtCaret } from '../lib/promptLibrary'
+import { usePromptLibrary } from '../state/usePromptLibrary'
 import { useStickToBottom } from '../lib/useStickToBottom'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
 import MarkdownText from './MarkdownText'
@@ -8,6 +25,10 @@ import { Button, EmptyState, Icon, IconButton, Modal } from './primitives'
 import CopyButton from './CopyButton'
 import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
+import CodeEditor from './CodeEditor'
+import ToolGlyph from './ToolGlyph'
+import { getSessionDiff, readFile } from '../api'
+import { editRows, lineOfSnippet, relativeTo, tallyCounts, toolKind } from '../lib/chatTools'
 import './chat-view.css'
 
 /**
@@ -19,8 +40,33 @@ interface Props {
   claudeSessionId: string | null
   paneId: string | null
   working: boolean
+  /**
+   * What the session was started with. Shown at once while Claude starts up,
+   * until the transcript has it, instead of an empty "No messages yet".
+   */
+  startPrompt?: string | null
   /** Forks the session from one of Claude's replies (its transcript uuid). Left out where it can't fork. */
   onFork?: (at: string) => void
+  /** Switches to the Terminal view, for a choice that is easier to answer there. */
+  onShowTerminal?: () => void
+  /**
+   * Where a file path in a tool row can go. Left out where there is no
+   * worktree to read from, and then paths are plain text.
+   */
+  files?: {
+    sessionId: string
+    projectId: string
+    worktreePath: string
+    /** Opens a file of the session's diff in the diff view's editor. */
+    openInDiff: (focus: FileFocus) => void
+  }
+}
+
+/** A file to open, and where: a line, or text to find the line of (an edit's new text). */
+export interface FileFocus {
+  path: string
+  line: number | null
+  find: string | null
 }
 
 /**
@@ -56,9 +102,9 @@ type Row = Item | { kind: 'day'; id: string; label: string }
 /**
  * A message you sent that the transcript hasn't caught up with. It shows the
  * moment you press Send, looking sent: the terminal takes it in well under a
- * second, and waiting on that made every message seem stuck. "Queued" only
- * when Claude was busy, so it really is waiting its turn; "failed" only if
- * the send itself came back with an error.
+ * second, and waiting on that made every message seem stuck. "Queued" is for
+ * a message Claude Code already holds (it shows from the transcript);
+ * "failed" only if the send itself came back with an error.
  */
 interface Outgoing {
   id: string
@@ -127,7 +173,10 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
       out.push(...turn)
     } else {
       const live = last && working
-      const steps = (live ? turn : turn.slice(0, lastTool + 1)) as (Said | Tools)[]
+      // Words after the last tool call show as a reply even while Claude
+      // works. Folding them into the live work line made the finished reply
+      // jump out of it when the turn ended: the "clips and then comes in".
+      const steps = turn.slice(0, lastTool + 1) as (Said | Tools)[]
       const times = steps
         .flatMap((s) => (s.kind === 'tools' ? s.tools.map((t) => t.at) : [s.at]))
         .filter((t): t is string => !!t)
@@ -139,7 +188,7 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
         to: times[times.length - 1] ?? null,
         live
       })
-      if (!live) out.push(...turn.slice(lastTool + 1))
+      out.push(...turn.slice(lastTool + 1))
     }
     turn = []
   }
@@ -159,11 +208,35 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
   return out
 }
 
+/**
+ * A message you wrote while Claude was working. The app holds it, so you can
+ * still change or drop it, and sends it once Claude has finished. Held per
+ * terminal, outside the view: switching to the Terminal and back keeps them.
+ */
+interface Held {
+  id: string
+  text: string
+  paths: string[]
+}
+const heldStore = new Map<string, Held[]>()
+
+/** Claude has to stay idle this long before held messages go, so a pause between steps doesn't release them. */
+const IDLE_BEFORE_SEND_MS = 1500
+
+/** What a tool row needs from the view around it: whether its file can open, and opening it. */
+const ToolContext = createContext<{
+  canOpen: (file: string) => boolean
+  open: (t: ToolEntry) => void
+} | null>(null)
+
 export default function ChatView({
   claudeSessionId,
   paneId,
   working,
-  onFork
+  startPrompt,
+  onFork,
+  onShowTerminal,
+  files
 }: Props): React.JSX.Element {
   // One stable function for every reply, so a re-render above never redraws
   // a reply's markdown; it reads the latest onFork when clicked.
@@ -230,8 +303,7 @@ export default function ChatView({
     () => prompts.filter((p) => !!claudeSessionId && p.claudeSessionId === claudeSessionId),
     [prompts, claudeSessionId]
   )
-  const items = useMemo(() => fold(group(entries ?? []), working), [entries, working])
-  const rows = useMemo(() => withDays(items), [items])
+  const choice = useTerminalChoice(paneId)
   const yours = useMemo(
     () => (entries ?? []).filter((e) => e.kind === 'user').map((e) => e.text),
     [entries]
@@ -254,8 +326,16 @@ export default function ChatView({
     )
   }
   const waiting = sent.filter((m) => m.state === 'failed' || !landed(m))
-  const deliver = (m: Outgoing): void => {
-    void window.api
+  // A message you just sent starts a new turn. Until the transcript records
+  // it, Claude's last turn must stay closed: treating it as the live one
+  // folded its finished reply into the work line for a second after Send.
+  const sendingNow = waiting.some((m) => m.state === 'sent')
+  // No manual useMemo: the React Compiler memoizes these, and a manual one
+  // around values derived from `landed` stops it compiling the component.
+  const items = fold(group(entries ?? []), working && !sendingNow)
+  const rows = withDays(items)
+  const deliver = (m: Outgoing): Promise<void> =>
+    window.api
       .invoke<{ ok: boolean; error: string | null }>('chat:send', paneId, m.text, m.paths)
       .then((r) => {
         if (!r.ok)
@@ -263,113 +343,400 @@ export default function ChatView({
             all.map((x) => (x.id === m.id ? { ...x, state: 'failed', error: r.error } : x))
           )
       })
-  }
+
   // Follows the conversation while you're at the bottom, as it grows (a long
   // reply, a picture loading); leaves you be once you scroll up to read.
   const scrollToEnd = follow.scrollToBottom
 
+  // The queue: messages written while Claude works, held here until it stops.
+  const [, bumpHeld] = useState(0)
+  const held = paneId ? (heldStore.get(paneId) ?? []) : []
+  const changeHeld = (change: (all: Held[]) => Held[]): void => {
+    if (!paneId) return
+    heldStore.set(paneId, change(heldStore.get(paneId) ?? []))
+    bumpHeld((n) => n + 1)
+  }
+  // The message being edited: held messages wait while you change one.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const releaseHeld = (): void => {
+    const batch = paneId ? (heldStore.get(paneId) ?? []) : []
+    if (batch.length === 0) return
+    changeHeld(() => [])
+    const out = batch.map<Outgoing>((m) => ({
+      id: m.id,
+      text: m.text,
+      paths: m.paths,
+      sentAt: Date.now(),
+      state: 'sent'
+    }))
+    setSent((s) => [...s, ...out])
+    scrollToEnd()
+    // One after another, so they reach the terminal in the order you wrote them.
+    void out.reduce((chain, m) => chain.then(() => deliver(m)), Promise.resolve())
+  }
+  const heldCount = held.length
+  useEffect(() => {
+    if (working || heldCount === 0 || editingId) return
+    const t = setTimeout(releaseHeld, IDLE_BEFORE_SEND_MS)
+    return () => clearTimeout(t)
+    // releaseHeld reads the store, not state: only these decide when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working, heldCount, editingId, paneId])
+
+  // A file path in a tool row: in the session's diff it opens in the diff's
+  // editor, otherwise read-only in a viewer here.
+  const [viewing, setViewing] = useState<FileFocus | null>(null)
+  // Read at click time from a ref, so the context value never changes and
+  // tool rows don't redraw with every render of the view.
+  const filesRef = useRef(files)
+  useEffect(() => {
+    filesRef.current = files
+  }, [files])
+  const [toolContext] = useState(() => ({
+    canOpen: (file: string): boolean => {
+      const f = filesRef.current
+      return !!f && relativeTo(f.worktreePath, file) !== null
+    },
+    open: (t: ToolEntry): void => {
+      const f = filesRef.current
+      const path = f && t.file ? relativeTo(f.worktreePath, t.file) : null
+      if (!f || !path) return
+      const focus: FileFocus = {
+        path,
+        line: t.line,
+        find: t.name === 'Read' ? null : (t.edits?.[0]?.new ?? null)
+      }
+      void getSessionDiff(f.sessionId).then((d) => {
+        const inDiff =
+          d.files.some((x) => x.path === path && x.status !== 'deleted') ||
+          d.untracked.includes(path)
+        if (inDiff) f.openInDiff(focus)
+        else setViewing(focus)
+      })
+    }
+  }))
+
   return (
-    <div className="cr-chat" data-chat-view>
-      <FindBar scrollRef={scrollRef} />
-      {/* Each message is a direct child of the scroller: that is what lets
+    <ToolContext.Provider value={toolContext}>
+      <div className="cr-chat" data-chat-view>
+        <FindBar scrollRef={scrollRef} />
+        {/* Each message is a direct child of the scroller: that is what lets
           useStickToBottom hold the one you're reading still while content
           above it changes size. */}
-      <div className="cr-chat-scroll" ref={scrollRef} data-at-bottom={follow.atBottom || undefined}>
-        {entries === undefined ? null : items.length === 0 ? (
-          <EmptyState
-            className="cr-chat-empty"
-            icon="MessageSquare"
-            title="No messages yet"
-            body="Ask Claude something below. What you send goes to the session's terminal, as if you'd typed it there."
-          />
-        ) : (
-          rows.map((item) =>
-            item.kind === 'day' ? (
-              <div key={item.id} className="cr-chat-day" role="separator">
-                <span>{item.label}</span>
-              </div>
-            ) : item.kind === 'user' ? (
-              <YouMessage
-                key={item.id}
-                text={item.text}
-                at={item.at}
-                images={item.images}
-                claudeSessionId={claudeSessionId}
-                isNew={isNew(item.id)}
-              />
-            ) : item.kind === 'assistant' ? (
-              <ClaudeMessage
-                key={item.id}
-                text={item.text}
-                at={item.at}
-                isNew={isNew(item.id)}
-                forkFrom={onFork ? replyUuid(item.id) : null}
-                onFork={forkAt}
-              />
-            ) : item.kind === 'work' ? (
-              <WorkBlock key={item.id} work={item} isNew={isNew(item.id)} />
-            ) : (
-              <ToolGroup key={item.id} tools={item.tools} isNew={isNew(item.id)} />
+        <div
+          className="cr-chat-scroll"
+          ref={scrollRef}
+          data-at-bottom={follow.atBottom || undefined}
+        >
+          {entries === undefined && !startPrompt ? null : items.length === 0 && startPrompt ? (
+            <div data-chat-outgoing="sent" data-chat-start>
+              <YouMessage text={startPrompt} at={null} images={[]} claudeSessionId={null} />
+            </div>
+          ) : entries === undefined ? null : items.length === 0 ? (
+            <EmptyState
+              className="cr-chat-empty"
+              icon="MessageSquare"
+              title="No messages yet"
+              body="Ask Claude something below. What you send goes to the session's terminal, as if you'd typed it there."
+            />
+          ) : (
+            rows.map((item) =>
+              item.kind === 'day' ? (
+                <div key={item.id} className="cr-chat-day" role="separator">
+                  <span>{item.label}</span>
+                </div>
+              ) : item.kind === 'user' ? (
+                <YouMessage
+                  key={item.id}
+                  text={item.text}
+                  at={item.at}
+                  images={item.images}
+                  claudeSessionId={claudeSessionId}
+                  isNew={isNew(item.id)}
+                />
+              ) : item.kind === 'assistant' ? (
+                <ClaudeMessage
+                  key={item.id}
+                  text={item.text}
+                  at={item.at}
+                  isNew={isNew(item.id)}
+                  forkFrom={onFork ? replyUuid(item.id) : null}
+                  onFork={forkAt}
+                />
+              ) : item.kind === 'work' ? (
+                <WorkBlock key={item.id} work={item} isNew={isNew(item.id)} />
+              ) : (
+                <ToolGroup key={item.id} tools={item.tools} isNew={isNew(item.id)} />
+              )
             )
-          )
+          )}
+          {queued.map((q, i) => (
+            <OutgoingMessage
+              key={`q${i}:${q.at}`}
+              message={{ id: '', text: q.text, paths: [], sentAt: 0, state: 'queued' }}
+              onRetry={() => {}}
+            />
+          ))}
+          {waiting.map((m) => (
+            <OutgoingMessage
+              key={m.id}
+              message={m}
+              onRetry={() => {
+                const again: Outgoing = {
+                  ...m,
+                  sentAt: Date.now(),
+                  state: working ? 'queued' : 'sent',
+                  error: null
+                }
+                setSent((all) => all.map((x) => (x.id === m.id ? again : x)))
+                deliver(again)
+              }}
+            />
+          ))}
+          {mine.map((p) => (
+            <PromptCard key={p.id} prompt={p} />
+          ))}
+          {mine.length === 0 && choice.choice && paneId && (
+            <TerminalChoiceCard
+              paneId={paneId}
+              choice={choice.choice}
+              onShowTerminal={onShowTerminal}
+              onAnswered={choice.answered}
+            />
+          )}
+          {working && mine.length === 0 && !choice.choice && <Working paneId={paneId} />}
+        </div>
+        {!follow.atBottom && items.length > 0 && (
+          <button
+            type="button"
+            className="cr-chat-jump"
+            data-unseen={follow.unseen || undefined}
+            onClick={scrollToEnd}
+          >
+            <Icon name="ArrowDown" size={14} />
+            {follow.unseen ? 'New messages' : 'Latest'}
+          </button>
         )}
-        {queued.map((q, i) => (
-          <OutgoingMessage
-            key={`q${i}:${q.at}`}
-            message={{ id: '', text: q.text, paths: [], sentAt: 0, state: 'queued' }}
-            onRetry={() => {}}
-          />
-        ))}
-        {waiting.map((m) => (
-          <OutgoingMessage
-            key={m.id}
-            message={m}
-            onRetry={() => {
-              const again: Outgoing = {
-                ...m,
-                sentAt: Date.now(),
-                state: working ? 'queued' : 'sent',
-                error: null
-              }
-              setSent((all) => all.map((x) => (x.id === m.id ? again : x)))
-              deliver(again)
+        {held.length > 0 && (
+          <QueuePanel
+            items={held}
+            editingId={editingId}
+            onEdit={setEditingId}
+            onSave={(id, text) => {
+              setEditingId(null)
+              changeHeld((all) =>
+                text.trim()
+                  ? all.map((m) => (m.id === id ? { ...m, text: text.trim() } : m))
+                  : all.filter((m) => m.id !== id)
+              )
+            }}
+            onRemove={(id) => changeHeld((all) => all.filter((m) => m.id !== id))}
+            onSendNow={(id) => {
+              const m = held.find((x) => x.id === id)
+              if (!m) return
+              changeHeld((all) => all.filter((x) => x.id !== id))
+              const out: Outgoing = { ...m, sentAt: Date.now(), state: 'sent' }
+              setSent((s) => [...s, out])
+              scrollToEnd()
+              void deliver(out)
             }}
           />
-        ))}
-        {mine.map((p) => (
-          <PromptCard key={p.id} prompt={p} />
-        ))}
-        {working && mine.length === 0 && <Working paneId={paneId} />}
+        )}
+        <Composer
+          paneId={paneId}
+          working={working}
+          lastSent={yours[yours.length - 1] ?? null}
+          onSend={(text, paths) => {
+            // While Claude works the message joins the queue; otherwise it goes.
+            if (working) {
+              changeHeld((all) => [...all, { id: crypto.randomUUID(), text, paths }])
+              return
+            }
+            const m: Outgoing = {
+              id: crypto.randomUUID(),
+              text,
+              paths,
+              sentAt: Date.now(),
+              state: 'sent'
+            }
+            setSent((s) => [...s, m])
+            scrollToEnd()
+            void deliver(m)
+          }}
+        />
+        {viewing && files && (
+          <FileViewer
+            focus={viewing}
+            projectId={files.projectId}
+            sessionId={files.sessionId}
+            onClose={() => setViewing(null)}
+          />
+        )}
       </div>
-      {!follow.atBottom && items.length > 0 && (
-        <button
-          type="button"
-          className="cr-chat-jump"
-          data-unseen={follow.unseen || undefined}
-          onClick={scrollToEnd}
-        >
-          <Icon name="ArrowDown" size={14} />
-          {follow.unseen ? 'New messages' : 'Latest'}
-        </button>
-      )}
-      <Composer
-        paneId={paneId}
-        working={working}
-        lastSent={yours[yours.length - 1] ?? null}
-        onSend={(text, paths) => {
-          const m: Outgoing = {
-            id: crypto.randomUUID(),
-            text,
-            paths,
-            sentAt: Date.now(),
-            state: working ? 'queued' : 'sent'
-          }
-          setSent((s) => [...s, m])
-          scrollToEnd()
-          deliver(m)
-        }}
-      />
+    </ToolContext.Provider>
+  )
+}
+
+/** The queue above the message box: each held message can be changed or dropped until it goes. */
+function QueuePanel({
+  items,
+  editingId,
+  onEdit,
+  onSave,
+  onRemove,
+  onSendNow
+}: {
+  items: Held[]
+  editingId: string | null
+  onEdit: (id: string | null) => void
+  onSave: (id: string, text: string) => void
+  onRemove: (id: string) => void
+  onSendNow: (id: string) => void
+}): React.JSX.Element {
+  return (
+    <div className="cr-chat-queue" data-chat-queue role="list" aria-label="Queued messages">
+      <div className="cr-chat-queue-head">
+        <span>{items.length} queued</span>
+        <span className="cr-chat-queue-note">Sent when Claude finishes</span>
+      </div>
+      {items.map((m) => (
+        <div key={m.id} className="cr-chat-queue-item" data-chat-queued-item role="listitem">
+          {editingId === m.id ? (
+            <QueueEditor
+              text={m.text}
+              onSave={(t) => onSave(m.id, t)}
+              onCancel={() => onEdit(null)}
+            />
+          ) : (
+            <>
+              <button
+                type="button"
+                className="cr-chat-queue-text"
+                title="Edit this message"
+                onClick={() => onEdit(m.id)}
+              >
+                {m.text}
+              </button>
+              {m.paths.length > 0 && (
+                <span className="cr-chat-queue-files">
+                  {plural(m.paths.length, 'file', 'files')}
+                </span>
+              )}
+              <button type="button" className="cr-chat-queue-now" onClick={() => onSendNow(m.id)}>
+                Send now
+              </button>
+              <IconButton
+                icon="X"
+                label="Remove from queue"
+                size={28}
+                variant="ghost"
+                data-chat-queue-remove
+                onClick={() => onRemove(m.id)}
+              />
+            </>
+          )}
+        </div>
+      ))}
     </div>
+  )
+}
+
+/** A queued message as a box to change: Enter saves, Shift+Enter is a new line, Esc leaves it as it was. */
+function QueueEditor({
+  text,
+  onSave,
+  onCancel
+}: {
+  text: string
+  onSave: (text: string) => void
+  onCancel: () => void
+}): React.JSX.Element {
+  const [value, setValue] = useState(text)
+  const done = useRef(false)
+  const finish = (save: boolean): void => {
+    if (done.current) return
+    done.current = true
+    if (save) onSave(value)
+    else onCancel()
+  }
+  return (
+    <textarea
+      className="cr-chat-queue-edit"
+      aria-label="Edit queued message"
+      value={value}
+      autoFocus
+      rows={Math.min(6, Math.max(1, value.split('\n').length))}
+      onChange={(e) => setValue(e.target.value)}
+      onFocus={(e) => e.currentTarget.setSelectionRange(value.length, value.length)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          finish(true)
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          finish(false)
+        }
+      }}
+    />
+  )
+}
+
+/** A file from a tool row, read-only, at the line Claude was on. */
+function FileViewer({
+  focus,
+  projectId,
+  sessionId,
+  onClose
+}: {
+  focus: FileFocus
+  projectId: string
+  sessionId: string
+  onClose: () => void
+}): React.JSX.Element {
+  const [state, setState] = useState<
+    { ok: true; content: string } | { ok: false; error: string } | null
+  >(null)
+  useEffect(() => {
+    let alive = true
+    void readFile(projectId, focus.path, sessionId).then((r) => {
+      if (alive) setState(r.ok ? { ok: true, content: r.content } : { ok: false, error: r.error })
+    })
+    return () => {
+      alive = false
+    }
+  }, [projectId, sessionId, focus.path])
+  const line =
+    focus.line ?? (state?.ok && focus.find ? lineOfSnippet(state.content, focus.find) : null)
+  return (
+    <Modal
+      title={focus.path}
+      icon="FileText"
+      width={900}
+      onClose={onClose}
+      className="cr-chat-viewer"
+    >
+      {state === null ? (
+        <p className="cr-chat-viewer-note">Loading…</p>
+      ) : state.ok ? (
+        <CodeEditor
+          path={focus.path}
+          value={state.content}
+          original={null}
+          readOnly
+          line={line ?? undefined}
+          dirty={false}
+          onChange={() => {}}
+          onSave={() => {}}
+          onCancel={onClose}
+        />
+      ) : (
+        <p className="cr-chat-viewer-note" role="alert">
+          {state.error}
+        </p>
+      )}
+    </Modal>
   )
 }
 
@@ -632,9 +999,24 @@ const ClaudeMessage = memo(function ClaudeMessage({
   forkFrom?: string | null
   onFork?: (at: string) => void
 }): React.JSX.Element {
+  // A reply that arrives while you watch phases in word by word; replies
+  // already there when the chat opens show as they are.
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const md = body.current?.querySelector<HTMLElement>('.md-text')
+    if (isNew && md) revealWords(md)
+    // Once, on mount: the reveal is for the reply's arrival only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
-    <div className="cr-chat-claude" data-chat-claude data-new={isNew}>
-      <MarkdownText text={text} copyable />
+    <div
+      className="cr-chat-claude"
+      data-chat-claude
+      data-new={isNew}
+      data-reveal={isNew}
+      ref={body}
+    >
+      <MarkdownText text={text} copyable pathActions />
       <div className="cr-chat-claude-tools">
         {at && <MessageTime at={at} />}
         <CopyButton text={text} label="Copy message" />
@@ -800,23 +1182,22 @@ function took(from: string | null, to: string | null): string | null {
   return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 60)}h`
 }
 
-/** "3 commands, 1 edit, 4 other steps". */
-function tally(tools: ToolEntry[]): string {
-  const commands = tools.filter((t) => t.name === 'Bash').length
-  const edits = tools.filter((t) => ['Edit', 'MultiEdit', 'Write'].includes(t.name)).length
-  const other = tools.length - commands - edits
-  return [
-    commands && plural(commands, 'command', 'commands'),
-    edits && plural(edits, 'edit', 'edits'),
-    other &&
-      plural(
-        other,
-        commands || edits ? 'other step' : 'step',
-        commands || edits ? 'other steps' : 'steps'
-      )
-  ]
-    .filter(Boolean)
-    .join(', ')
+/** "3 read · 2 edited · 1 ran", each kind with its glyph. */
+function Tally({ tools }: { tools: ToolEntry[] }): React.JSX.Element {
+  const parts = tallyCounts(tools.map((t) => t.name))
+  return (
+    <span className="cr-chat-work-tally" data-chat-tally>
+      {parts.map((p, i) => (
+        <Fragment key={p.kind}>
+          {i > 0 && ' · '}
+          <span className="cr-chat-tally-part">
+            <ToolGlyph kind={p.kind} size={12} />
+            {p.count} {p.word}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  )
 }
 
 /**
@@ -850,7 +1231,7 @@ const WorkBlock = memo(function WorkBlock({
       >
         <Icon name="ChevronRight" size={14} className="cr-chat-work-chevron" />
         <span className="cr-chat-work-headline">{headline}</span>
-        {tools.length > 0 && <span className="cr-chat-work-tally">{tally(tools)}</span>}
+        {tools.length > 0 && <Tally tools={tools} />}
         {failed > 0 && <span className="cr-chat-tool-failed">{failed} failed</span>}
       </button>
       {open && (
@@ -868,37 +1249,119 @@ const WorkBlock = memo(function WorkBlock({
   )
 })
 
-/** One tool call. Opens in place to show the whole command or path behind it. */
+const DIFF_SHOWN = 6
+
+/**
+ * An edit as a small diff under its row: removed lines tinted with the error
+ * colour, added with the done colour, the first six lines and a way to the rest.
+ */
+function ToolDiff({
+  edits,
+  cut
+}: {
+  edits: { old: string; new: string }[]
+  cut: boolean
+}): React.JSX.Element | null {
+  const rows = useMemo(() => editRows(edits), [edits])
+  const [all, setAll] = useState(false)
+  if (rows.length === 0) return null
+  const shown = all ? rows : rows.slice(0, DIFF_SHOWN)
+  return (
+    <div className="cr-chat-diff" data-chat-diff>
+      <div className="cr-chat-diff-lines">
+        {shown.map((r, i) => (
+          <div key={i} className="cr-chat-diff-line" data-diff={r.kind}>
+            <span className="cr-chat-diff-mark" aria-hidden="true">
+              {r.kind === 'add' ? '+' : r.kind === 'del' ? '−' : ''}
+            </span>
+            <span className="cr-chat-diff-text">{r.text || ' '}</span>
+          </div>
+        ))}
+      </div>
+      {rows.length > DIFF_SHOWN && (
+        <button type="button" className="cr-chat-diff-more" onClick={() => setAll((a) => !a)}>
+          {all ? 'Show less' : `Show all ${rows.length} lines`}
+        </button>
+      )}
+      {cut && all && (
+        <span className="cr-chat-diff-cut">Cut here: the edit was too long to keep whole.</span>
+      )}
+    </div>
+  )
+}
+
+/**
+ * One tool call: its glyph, what it did, and for a file its path as a link
+ * that opens the file. An edit has its diff under it. A long command opens in
+ * place to show the whole of it.
+ */
 function ToolRow({ tool: t }: { tool: ToolEntry }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const long = t.detail.length > 60 || Boolean(t.full)
-  const body = (
+  const ctx = useContext(ToolContext)
+  const kind = toolKind(t.name)
+  const linked = !!ctx && !!t.file && (kind === 'read' || kind === 'edit') && ctx.canOpen(t.file)
+  const long = !linked && (t.detail.length > 60 || Boolean(t.full))
+  const counts = (
     <>
-      {t.label && <span className="cr-chat-tool-label">{t.label}</span>}
-      {t.detail && <span className="cr-chat-tool-detail">{t.detail}</span>}
       {t.added !== null && t.added > 0 && <span className="cr-chat-tool-added">+{t.added}</span>}
       {t.removed !== null && t.removed > 0 && (
         <span className="cr-chat-tool-removed">−{t.removed}</span>
       )}
       {t.failed && <span className="cr-chat-tool-failed">failed</span>}
+    </>
+  )
+  const diff = t.edits ? <ToolDiff edits={t.edits} cut={t.cut} /> : null
+  if (linked)
+    return (
+      <>
+        <div className="cr-chat-tool" data-failed={t.failed || undefined} data-tool-kind={kind}>
+          <ToolGlyph kind={kind} />
+          {t.label && <span className="cr-chat-tool-label">{t.label}</span>}
+          <button
+            type="button"
+            className="cr-chat-tool-link"
+            data-chat-file-link
+            title={t.file ?? undefined}
+            onClick={() => ctx.open(t)}
+          >
+            {t.detail}
+            {t.line ? `:${t.line}` : ''}
+          </button>
+          {counts}
+        </div>
+        {diff}
+      </>
+    )
+  const body = (
+    <>
+      <ToolGlyph kind={kind} />
+      {t.label && <span className="cr-chat-tool-label">{t.label}</span>}
+      {t.detail && <span className="cr-chat-tool-detail">{t.detail}</span>}
+      {counts}
       {open && t.full && <code className="cr-chat-tool-full">{t.full}</code>}
     </>
   )
-  return long ? (
-    <button
-      type="button"
-      className="cr-chat-tool cr-chat-tool--long"
-      data-failed={t.failed || undefined}
-      data-open={open || undefined}
-      aria-expanded={open}
-      onClick={() => setOpen((o) => !o)}
-    >
-      {body}
-    </button>
-  ) : (
-    <div className="cr-chat-tool" data-failed={t.failed || undefined}>
-      {body}
-    </div>
+  return (
+    <>
+      {long ? (
+        <button
+          type="button"
+          className="cr-chat-tool cr-chat-tool--long"
+          data-failed={t.failed || undefined}
+          data-open={open || undefined}
+          data-tool-kind={kind}
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="cr-chat-tool" data-failed={t.failed || undefined} data-tool-kind={kind}>
+          {body}
+        </div>
+      )}
+      {diff}
+    </>
   )
 }
 
@@ -925,6 +1388,104 @@ function useAnswer(id: string): {
         })
     }
   }
+}
+
+interface TerminalChoice {
+  question: string
+  options: string[]
+  selected: number
+}
+
+/**
+ * A choice Claude Code draws itself, such as a tool's "Permanently delete…?",
+ * fires no hook. Read off the pane every 1.5s, whatever the status says.
+ * `answered` marks that keys were sent, so the card waits for the next read.
+ */
+function useTerminalChoice(paneId: string | null): {
+  choice: TerminalChoice | null
+  answered: () => void
+} {
+  const [choice, setChoice] = useState<TerminalChoice | null>(null)
+  useEffect(() => {
+    if (!paneId) return
+    let alive = true
+    const tick = (): void => {
+      void window.api.invoke<TerminalChoice | null>('chat:choice', paneId).then((c) => {
+        if (alive) setChoice(c)
+      })
+    }
+    tick()
+    const t = setInterval(tick, 1500)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [paneId])
+  return { choice: paneId ? choice : null, answered: () => setChoice(null) }
+}
+
+function TerminalChoiceCard({
+  paneId,
+  choice,
+  onShowTerminal,
+  onAnswered
+}: {
+  paneId: string
+  choice: TerminalChoice
+  onShowTerminal?: () => void
+  onAnswered: () => void
+}): React.JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const choose = (index: number): void => {
+    setBusy(true)
+    setError(null)
+    void window.api
+      .invoke<{ ok: boolean; error: string | null }>('chat:choose', paneId, choice.selected, index)
+      .then((r) => {
+        setBusy(false)
+        if (r.ok) onAnswered()
+        else setError(r.error)
+      })
+  }
+  return (
+    <section className="cr-chat-prompt" data-prompt="terminal" aria-label="Claude is asking">
+      <header className="cr-chat-prompt-head">
+        <span className="cr-chat-prompt-dot" aria-hidden="true" />
+        <span className="cr-chat-prompt-word">Needs an answer</span>
+        <span className="cr-chat-prompt-title">{choice.question}</span>
+      </header>
+      <div className="cr-chat-prompt-actions">
+        {choice.options.map((option, i) => (
+          <Button
+            key={i}
+            variant={i === choice.selected ? 'filled' : 'outlined'}
+            size="compact"
+            disabled={busy}
+            aria-current={i === choice.selected ? 'true' : undefined}
+            onClick={() => choose(i)}
+          >
+            {option}
+          </Button>
+        ))}
+        {error ? (
+          <span className="cr-chat-prompt-error" role="alert">
+            {error}
+          </span>
+        ) : (
+          onShowTerminal && (
+            <button
+              type="button"
+              className="cr-chat-prompt-note cr-chat-prompt-link"
+              onClick={onShowTerminal}
+            >
+              Answer in terminal
+            </button>
+          )
+        )}
+      </div>
+    </section>
+  )
 }
 
 function PromptCard({ prompt }: { prompt: PendingPrompt }): React.JSX.Element {
@@ -1219,6 +1780,13 @@ function Composer({
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const slash = useSlashMenu(text)
+  const library = usePromptLibrary()
+  const snippets = useSnippetPicker({
+    entries: library.entries,
+    text,
+    setText,
+    inputRef
+  })
   const [pick, setPick] = useState(0)
   const choose = (name: string): void => {
     setText(`/${name} `)
@@ -1287,12 +1855,15 @@ function Composer({
           onChange={(e) => {
             setText(e.target.value)
             setPick(0)
+            snippets.onCaret(e.target)
           }}
+          onSelect={(e) => snippets.onCaret(e.currentTarget)}
           onPaste={attach.onPaste}
           aria-autocomplete="list"
-          aria-expanded={slash.open}
+          aria-expanded={slash.open || snippets.open}
           aria-controls={slash.open ? 'cr-chat-slash' : undefined}
           onKeyDown={(e) => {
+            if (snippets.onKeyDown(e)) return
             if (slash.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
               e.preventDefault()
               const n = slash.items.length
@@ -1336,12 +1907,35 @@ function Composer({
             ))}
           </div>
         )}
+        {snippets.open && (
+          <SnippetPicker
+            float
+            items={snippets.items}
+            pick={snippets.pick}
+            onPick={snippets.choose}
+            onHover={snippets.setPick}
+          />
+        )}
         <AttachmentChips attachments={attach} />
         <div className="cr-chat-composer-foot">
           <AttachMenu
             disabled={!paneId}
             onFiles={() => void attach.pick()}
             onArtifact={attach.addArtifact}
+          />
+          <PromptMenu
+            disabled={!paneId}
+            draft={{ text }}
+            onInsert={(snippet) => {
+              const el = inputRef.current
+              const at = el?.selectionStart ?? text.length
+              const next = insertAtCaret(text, at, snippet)
+              setText(next.text)
+              requestAnimationFrame(() => {
+                el?.focus()
+                el?.setSelectionRange(next.caret, next.caret)
+              })
+            }}
           />
           {error ? (
             <span className="cr-chat-prompt-error" role="alert">

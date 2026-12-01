@@ -1,0 +1,158 @@
+/* The sidebar's Open page (OpenTabsList.tsx): open sessions as vertical tabs. */
+
+.open-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.open-tab,
+.open-tabs-home {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-size);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast) var(--motion-easing);
+}
+
+.open-tab:hover,
+.open-tabs-home:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.open-tab--active,
+.open-tab--active:hover,
+.open-tabs-home--active,
+.open-tabs-home--active:hover {
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  color: var(--text);
+  font-weight: var(--text-label-weight);
+}
+
+.open-tab--unread {
+  color: var(--text);
+}
+
+.open-tab:focus-visible,
+.open-tabs-home:focus-visible,
+.open-tabs-group-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.open-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-tab-status {
+  flex: none;
+  font-size: var(--text-caption-size);
+  color: var(--text-faint);
+  font-weight: var(--text-body-weight);
+}
+
+/* The × takes the status word's place while you point at the tab; the dot
+   still says the status in colour, and the word is back when you move off. */
+.open-tab-close {
+  display: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.open-tab:hover .open-tab-close,
+.open-tab:focus-within .open-tab-close {
+  display: inline-flex;
+}
+
+.open-tab:hover .open-tab-status,
+.open-tab:focus-within .open-tab-status {
+  display: none;
+}
+
+.open-tab-close:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* A group: one tinted container in the group's colour holding its head and
+   its tabs. The tab you are on is a raised row inside it. */
+.open-tabs-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tab-colour) 9%, transparent);
+}
+
+.open-tabs-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  text-align: left;
+}
+
+.open-tabs-group-head:hover {
+  background: color-mix(in srgb, var(--tab-colour) 14%, transparent);
+  color: var(--text-muted);
+}
+
+.open-tabs-group-head:hover .cr-tab-group-pill {
+  background: color-mix(in srgb, var(--tab-colour) 34%, transparent);
+}
+
+.open-tabs-group-count {
+  margin-left: auto;
+  font-size: var(--text-caption-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.open-tabs-group .open-tab:hover {
+  background: color-mix(in srgb, var(--tab-colour) 16%, transparent);
+}
+
+.open-tabs-group .open-tab--active,
+.open-tabs-group .open-tab--active:hover {
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.open-tabs-empty {
+  margin: var(--space-8);
+  color: var(--text-faint);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}

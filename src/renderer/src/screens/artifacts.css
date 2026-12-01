@@ -136,11 +136,6 @@
   gap: var(--space-8);
 }
 
-/* No pick check on these rows, so no room kept for one. */
-.artifacts-row {
-  padding-left: var(--space-16);
-}
-
 .artifacts-row .artifacts-description {
   -webkit-line-clamp: 1;
   padding-left: calc(14px + var(--space-8));
@@ -222,6 +217,21 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--space-12) var(--space-16);
+}
+
+.artifacts-preview-facts > div {
+  /* Grid cells shrink to their column; long values cut short instead of
+     running into the next column. */
+  min-width: 0;
+}
+
+/* The session it came from is a long line: give it two columns. */
+.artifacts-preview-facts > div:has([data-artifact-made-in]) {
+  grid-column: span 2;
+}
+
+.artifacts-preview-facts dd > * {
+  max-width: 100%;
 }
 
 .artifacts-preview-facts dt {
@@ -639,4 +649,142 @@
   .artifacts-thumb img {
     animation: none;
   }
+}
+
+/* ---- picking several ---- */
+
+/* On a card the shared check sits on the cover's top left corner: shown on
+   hover or focus, and on every card once anything is picked. */
+.artifacts-card-pick {
+  position: absolute;
+  top: var(--space-8);
+  left: var(--space-8);
+  opacity: 0;
+}
+/* Only the empty box gets a backing over the cover. This rule used to set the
+   background on every state and, loading after the shared check, painted
+   over a ticked box's fill, so the white tick vanished. */
+.artifacts-card-pick:not(.cr-pick-check--on) {
+  background: var(--surface);
+}
+
+.artifacts-card:hover .artifacts-card-pick,
+.artifacts-card:focus-visible .artifacts-card-pick,
+.artifacts-card-pick:focus-visible,
+.artifacts-card--picking .artifacts-card-pick,
+.artifacts-card--picked .artifacts-card-pick {
+  opacity: 1;
+}
+
+.artifacts-card--picked,
+.artifacts-card--picked:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+/* ---- gallery: big covers, two or three to a row ---- */
+
+.artifacts-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-16);
+  align-items: stretch;
+}
+
+.artifacts-card--gallery .artifacts-cover {
+  height: auto;
+  aspect-ratio: 16 / 10;
+}
+
+.artifacts-card--gallery .artifacts-sheet {
+  top: 8%;
+}
+
+.artifacts-card--gallery .artifacts-card-body {
+  flex: 1;
+  padding: var(--space-16);
+}
+
+.artifacts-card-owner {
+  font-size: var(--text-label-size);
+  line-height: var(--text-body-line);
+  color: var(--text-muted);
+}
+
+/* Equal heights: the footer line sits at the bottom whatever is above it. */
+/* The folder and tag chips sit above it, so the line itself is always last. */
+.artifacts-card--gallery .artifacts-card-meta {
+  order: 2;
+  margin-top: auto;
+}
+
+.artifacts-session-status {
+  color: var(--text-muted);
+}
+
+/* ---- inside a folder: its subfolders as small pills, a line, then only
+   what is filed here ---- */
+.artifacts-subfolders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  /* Room under the folder's title, the same as the line below gets. */
+  margin-top: var(--space-16);
+  padding-bottom: var(--space-16);
+  margin-bottom: var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+.artifacts-subfolders .cr-pill {
+  gap: var(--space-4);
+}
+.artifacts-subfolder-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- pinned: one line above the rest, then a divider ---- */
+.artifacts-pinned {
+  margin-bottom: var(--space-12);
+}
+.artifacts-pinned-label {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+/* One row that scrolls sideways when there are more than fit. The padding
+   keeps a card's focus ring and lift from being cut off by the scroll box. */
+.artifacts-pinned-line {
+  display: flex;
+  gap: var(--space-12);
+  overflow-x: auto;
+  padding: var(--space-4);
+  margin: calc(var(--space-4) * -1);
+}
+.artifacts-pinned-line > .artifacts-card {
+  flex: 0 0 220px;
+}
+.artifacts-pinned-line--gallery {
+  gap: var(--space-16);
+}
+.artifacts-pinned-line--gallery > .artifacts-card {
+  flex: 0 0 340px;
+}
+.artifacts-pinned-divider {
+  margin: var(--space-12) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A chip's text shortens with an ellipsis; its icon never shrinks. (Ellipsis
+   needs a block of its own: on the inline-flex chip it just clipped.) */
+.artifacts-chip > svg {
+  flex: none;
+}
+.artifacts-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

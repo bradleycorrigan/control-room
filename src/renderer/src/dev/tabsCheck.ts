@@ -172,7 +172,9 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   await wait(2500)
   await check(
     'Mark as unread from the tab menu marks the tab',
-    tabs()[0]?.classList.contains('cr-tab--unread') ?? false,
+    (tabs()[0]?.classList.contains('cr-tab--unread') ?? false) &&
+      tabs()[0]?.querySelector('svg.status-dot')?.getAttribute('data-read') === 'false' &&
+      !document.querySelector('.cr-tab-unread'),
     before
   )
 
@@ -356,13 +358,13 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
     const t = target?.querySelector('.cr-tab-title')
     if (t) t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await wait(200)
-    const input = document.querySelector<HTMLInputElement>('.cr-tab-rename')
+    const input = document.querySelector<HTMLInputElement>('.inline-rename-field')
     await check('double-clicking a tab title offers a rename field', Boolean(input))
     if (input) {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       await wait(200)
     }
-    await check('Escape cancels the rename', !document.querySelector('.cr-tab-rename'))
+    await check('Escape cancels the rename', !document.querySelector('.inline-rename-field'))
 
     await ctx.goToSessionsList()
     await wait(400)
@@ -392,7 +394,7 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
     await wait(500)
     const n = tabs().length
     const closing = title(tabs()[activeIndex()])
-    const x = document.querySelector<HTMLElement>('[aria-label="Close tab (⌘W)"]')
+    const x = document.querySelector<HTMLElement>('[aria-label="Close tab"]')
     await click(x)
     await wait(400)
     await ctx.goToSessionsList()
@@ -501,6 +503,14 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
       `label=${groupLabel()?.textContent}`
     )
 
+    const pill = groupLabel()?.querySelector<HTMLElement>('.cr-tab-group-pill')
+    await check(
+      'the group’s name is a coloured pill, shorter than a tab, so it doesn’t read as one',
+      Boolean(pill) &&
+        (pill?.offsetHeight ?? 99) < tabs()[0].offsetHeight - 6 &&
+        getComputedStyle(pill as HTMLElement).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      `pill=${pill?.offsetHeight} tab=${tabs()[0]?.offsetHeight}`
+    )
     // Fold it away from the pinned tab, so the grouped one isn't the tab you're on.
     await click(tabs()[0])
     await click(groupLabel())
@@ -514,7 +524,7 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
       'a folded group says what its hidden tabs are doing',
       /folded: 1 (working|needs an answer|your turn|done|errored|stopped|shell|missing|unknown|another terminal)/.test(
         foldedLabel
-      ) && Boolean(groupLabel()?.querySelector('.cr-tab-group-folded')),
+      ),
       foldedLabel
     )
     // It slides shut rather than vanishing: still drawn, no width, out of reach.
@@ -531,6 +541,68 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
     await click(tabs()[0])
     await click(groupLabel())
     await check('clicking it again shows them', tabs().length === 2, `tabs=${tabs().length}`)
+    // Folding from inside: the tab you're on folds away too, the session stays
+    // on screen, and the pill says it's in there.
+    await click(tabs()[1])
+    await click(groupLabel())
+    await wait(400)
+    await check(
+      'a group folds from inside one of its tabs, and its pill marks the session on screen',
+      tabs().length === 1 &&
+        !onList() &&
+        Boolean(groupLabel()?.querySelector('.cr-tab-group-pill--current')) &&
+        /holds the session on screen/.test(groupLabel()?.getAttribute('aria-label') ?? ''),
+      `tabs=${tabs().length} onList=${onList()} label=${groupLabel()?.getAttribute('aria-label')}`
+    )
+    await click(groupLabel())
+    await check('and opens again', tabs().length === 2, `tabs=${tabs().length}`)
+
+    // Holding ⌘ on its own shows each tab's number; letting go hides them.
+    const seenKeys: string[] = []
+    const seeKey = (e: KeyboardEvent): void => void seenKeys.push(`${e.type}:${e.key}`)
+    window.addEventListener('keydown', seeKey, true)
+    window.addEventListener('keyup', seeKey, true)
+    await input({ type: 'keyDown', keyCode: 'Meta', modifiers: ['meta'] })
+    await until(() => document.querySelectorAll('.cr-tabs [data-kbd-hint]').length > 0, 300)
+    const hints = (): string[] =>
+      [...document.querySelectorAll('.cr-tabs [data-kbd-hint]')].map((e) => e.textContent ?? '')
+    await check(
+      'holding ⌘ shows each tab’s number straight away, in order',
+      hints().length === tabs().length && hints().every((h, i) => h === String(i + 1)),
+      `hints=${hints().join(',')} keys=${seenKeys.join(' ')}`
+    )
+    await input({ type: 'keyUp', keyCode: 'Meta' })
+    await wait(200)
+    await check('and letting go hides them', hints().length === 0, hints().join(','))
+    window.removeEventListener('keydown', seeKey, true)
+    window.removeEventListener('keyup', seeKey, true)
+    await click(tabs()[0])
+    // Opened again, the label and every tab sit side by side: none drawn over another,
+    // even when the strip is too narrow for them all and has to scroll.
+    const stripEl = document.querySelector<HTMLElement>('.cr-tabs')
+    if (stripEl) stripEl.style.maxWidth = '260px'
+    await wait(600)
+    const strip = [
+      groupLabel(),
+      ...document.querySelectorAll<HTMLElement>('.cr-tab-group .cr-tab')
+    ].filter((e): e is HTMLElement => Boolean(e))
+    const rects = strip.map((e) => e.getBoundingClientRect())
+    const titles = [...document.querySelectorAll<HTMLElement>('.cr-tab-group .cr-tab-title')]
+    await check(
+      'an unfolded group lays its tabs out side by side, titles clipped to their tab',
+      strip.every((e) => getComputedStyle(e).transform === 'none') &&
+        rects.every((r, i) => i === 0 || r.left >= rects[i - 1].right - 1) &&
+        rects.slice(1).every((r) => r.width >= 100) &&
+        titles.every((t) => {
+          const tab = t.closest('.cr-tab')?.getBoundingClientRect()
+          const r = t.getBoundingClientRect()
+          return tab !== undefined && r.right <= tab.right + 1
+        }),
+      rects.map((r) => `${Math.round(r.left)}-${Math.round(r.right)}`).join(' ') +
+        ' | ' +
+        strip.map((e) => `${getComputedStyle(e).opacity}/${getComputedStyle(e).maxWidth}`).join(' ')
+    )
+    if (stripEl) stripEl.style.maxWidth = ''
 
     // Several tabs at once: shift-click two, colour them, then group them.
     await click(tabs()[0], 'left', ['shift'])

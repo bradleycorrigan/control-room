@@ -122,6 +122,23 @@ export async function newWindow(
   return { windowId, paneId }
 }
 
+/**
+ * A new window in the named session, making the session first when it has
+ * gone: the tmux server can stop (and take every session with it) while the
+ * app's records still point at it. Resume and Start again used to fail with
+ * "failed to create a tmux window" until someone recreated it by hand.
+ */
+export async function newWindowOrSession(
+  sessionName: string,
+  windowName: string,
+  dir: string
+): Promise<TmuxCreated | null> {
+  const created = await newWindow(sessionName, windowName, dir)
+  if (created) return created
+  const { exists } = await hasSession(sessionName)
+  return exists ? null : newSession(sessionName, windowName, dir)
+}
+
 /** `-l` (literal) is mandatory — without it, text containing "Enter" or "C-" is read as keys. */
 /**
  * Types `text` into a pane and presses Enter. `-l` (literal) is mandatory —
@@ -154,6 +171,23 @@ export async function interruptPane(
   return res.code === 0
     ? { ok: true, error: null }
     : { ok: false, error: res.stderr.trim() || `tmux send-keys Escape exited ${res.code}` }
+}
+
+/**
+ * Answers a choice Claude Code draws in its pane: moves the ❯ from one
+ * option to another with Up or Down, then Enter.
+ */
+export async function chooseOption(
+  paneId: string,
+  from: number,
+  to: number
+): Promise<{ ok: boolean; error: string | null }> {
+  const key = to >= from ? 'Down' : 'Up'
+  const keys = [...Array<string>(Math.abs(to - from)).fill(key), 'Enter']
+  const res = await runTmux(['send-keys', '-t', paneId, ...keys])
+  return res.code === 0
+    ? { ok: true, error: null }
+    : { ok: false, error: res.stderr.trim() || `tmux send-keys exited ${res.code}` }
 }
 
 export async function sendKeys(paneId: string, text: string): Promise<boolean> {

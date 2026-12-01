@@ -1,57 +1,67 @@
-/* The Ship panel — a window over the app, same family as the diff overlay:
+/* The PR panel: a Modal (Escape, focus trap, the shared close button) holding
    review, PR, Jira and Slack in one place instead of four different screens. */
 
-.ship-panel-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-32);
-  z-index: var(--layer-modal-backdrop);
+.ship-panel .cr-modal-content {
+  padding: var(--space-8) var(--space-24) var(--space-24);
 }
 
-.ship-panel {
-  width: min(560px, 100%);
-  max-height: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-2xl);
-  box-shadow: var(--shadow-popover);
+.ship-panel-main {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  z-index: var(--layer-modal);
 }
 
-.ship-panel-header {
+/* GitHub's word on the PR now: small chips, a dot and its word each. */
+.ship-panel-strip {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-16);
-  padding: var(--space-16) var(--space-16) var(--space-16) var(--space-24);
-  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-8) 0 var(--space-4);
+  list-style: none;
 }
 
-.ship-panel-title {
-  display: flex;
+.ship-panel-chip {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-8);
+  height: 24px;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-caption-size);
+  color: var(--text);
+  white-space: nowrap;
 }
 
-.ship-panel-title h2 {
-  margin: 0;
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  font-weight: var(--text-title-weight);
+.ship-panel-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
 }
 
-.ship-panel-body {
-  overflow-y: auto;
-  padding: var(--space-16) var(--space-24) var(--space-24);
+.ship-panel-chip-dot--ok {
+  background: var(--status-done);
+}
+
+.ship-panel-chip-dot--pending {
+  background: var(--status-working);
+}
+
+.ship-panel-chip-dot--bad {
+  background: var(--status-error);
+}
+
+/* Placeholders shaped like the rows they stand in for. */
+.ship-panel-skeleton {
   display: flex;
   flex-direction: column;
+  gap: var(--space-8);
+  align-self: stretch;
+}
+
+.ship-panel-skeleton .cr-skeleton {
+  max-width: 100%;
 }
 
 /* The four steps as one ruled list, the ticket panel's grid language: a
@@ -116,7 +126,7 @@
 }
 
 /* Every step shown is done: the header says so, with one soft fade. */
-.ship-panel-title--shipped {
+.ship-panel--shipped .cr-modal-title-group {
   animation: ship-panel-shipped-in 400ms ease-out;
 }
 
@@ -135,7 +145,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ship-panel-step--done,
-  .ship-panel-title--shipped {
+  .ship-panel--shipped .cr-modal-title-group {
     animation: none;
   }
 }

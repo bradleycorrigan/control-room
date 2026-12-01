@@ -9,6 +9,7 @@ import {
   Input,
   Row,
   SegmentedControl,
+  Switch,
   useConfirm
 } from '../components/primitives'
 import GitTab from './tabs/GitTab'
@@ -16,6 +17,7 @@ import FilesTab from './tabs/FilesTab'
 import SkillsTab from './tabs/SkillsTab'
 import RulesTab from './tabs/RulesTab'
 import HistoryPanel from './HistoryPanel'
+import { buildWorktreeSteps, type WorktreeStep } from '../lib/worktreeSteps'
 import HomeScreen from './HomeScreen'
 import { useDevContainer } from '../state/useDevContainer'
 import { SessionCard } from './SessionsScreen'
@@ -28,7 +30,16 @@ import { useWorktreeChoice } from '../state/useWorktreeChoice'
 import { useHomeDir } from '../state/useHomeDir'
 import { useTicketKeys } from '../state/useTicketKeys'
 import { formatHomePath } from '../lib/format-path'
-import { revealProjectInFinder, wrapUpWorktree } from '../api-projects'
+import { relativeTime } from '../lib/format-time'
+import {
+  getProjectDefaultBranch,
+  revealProjectInFinder,
+  undoWorktreeTidy,
+  wrapUpWorktree
+} from '../api-projects'
+import ProjectOverviewHeader from '../components/ProjectOverviewHeader'
+import ProjectNotes from '../components/ProjectNotes'
+import { useWorktreeSizes } from '../state/useWorktreeSizes'
 import {
   createSession,
   listAllWorktrees,
@@ -166,11 +177,14 @@ export default function ProjectDetail({
             pushToast={pushToast}
             onOpenTicket={onOpenTicket}
             initialHistoryTab={initialHistoryTab}
+            onOpenTab={setActiveTab}
           />
         )}
         {activeTab === 'git' && (
           <GitTab
             projectId={project.id}
+            pushToast={pushToast}
+            onOpenSession={(id) => onOpenSession(`record:${id}`)}
             // Every session of this project that has a branch of its own —
             // which is every one started on a worktree.
             worktrees={sessions
@@ -198,7 +212,8 @@ function OverviewTab({
   onOpenSession,
   pushToast,
   onOpenTicket,
-  initialHistoryTab
+  initialHistoryTab,
+  onOpenTab
 }: {
   project: Project
   sessions: LiveSession[]
@@ -208,6 +223,7 @@ function OverviewTab({
   pushToast: PushToast
   onOpenTicket?: (key: string, list?: string[]) => void
   initialHistoryTab?: 'recent' | 'cli'
+  onOpenTab: (id: 'git' | 'files' | 'skills' | 'rules') => void
 }): React.JSX.Element {
   const worktreeHomeDir = useHomeDir()
   const [confirmNode, confirm] = useConfirm()
@@ -226,11 +242,15 @@ function OverviewTab({
   // What each worktree is attached to beyond its session: the branch's pull
   // request, and the Jira ticket it's for. Both load after the cards.
   const [worktreePrs, setWorktreePrs] = useState<Record<string, WorktreePullRequest>>({})
+  const [prsLoaded, setPrsLoaded] = useState(false)
   const ticketKey = useTicketKeys()
 
   const refreshWorktrees = (): void => {
     listAllWorktrees(project.id).then((all) => setWorktrees(all.filter((w) => !w.isMainCheckout)))
-    void listWorktreePullRequests(project.id).then(setWorktreePrs)
+    void listWorktreePullRequests(project.id).then((prs) => {
+      setWorktreePrs(prs)
+      setPrsLoaded(true)
+    })
   }
 
   // The Claude running in a worktree: its own session's, else any alive one
@@ -278,6 +298,28 @@ function OverviewTab({
     refreshRecords()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id])
+
+  const [defaultBranch, setDefaultBranch] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let cancelled = false
+    void getProjectDefaultBranch(project.id)
+      .then((b) => {
+        if (!cancelled) setDefaultBranch(b)
+      })
+      .catch(() => {
+        if (!cancelled) setDefaultBranch(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project.id])
+
+  // Disk size per worktree, measured once the list is open and its cards exist.
+  const worktreeSizes = useWorktreeSizes(
+    project.id,
+    worktrees.map((w) => w.path),
+    worktreesOpen
+  )
 
   // Only the empty path remains here — the composer above owns the rest.
   // "Quick empty session" is the one creation that has no prompt to type.
@@ -392,11 +434,35 @@ function OverviewTab({
   // was a readout rather than something you could arrange.
   const activeSessions = projectSessions.filter((s) => isLive(s.status) && !s.record?.archivedAt)
 
+  // The latest thing that happened here: an agent finishing a turn, or a
+  // session starting.
+  const lastActivityAt = [
+    ...projectSessions.map((s) => s.activityAt),
+    ...records.map((r) => r.createdAt)
+  ].reduce<number | null>(
+    (latest, t) => (t !== null && (latest === null || t > latest) ? t : latest),
+    null
+  )
+
   const findLiveKey = (recordId: string): string | null =>
     sessions.find((s) => s.record?.id === recordId)?.key ?? null
 
   return (
     <div className="overview-tab">
+      <ProjectOverviewHeader
+        defaultBranch={defaultBranch}
+        openPrs={
+          prsLoaded
+            ? Object.values(worktreePrs).filter((p) => p.state === 'OPEN').length
+            : undefined
+        }
+        running={
+          projectSessions.filter((s) => s.alive && s.status !== 'shell' && isLive(s.status)).length
+        }
+        lastActivityAt={lastActivityAt}
+        onOpenTab={onOpenTab}
+      />
+
       {/* The same composer as Home and the New session sheet, locked to this
           project. This screen had its own, which meant starting a session from
           a project page silently gave you the default model, no plan mode, no
@@ -439,6 +505,14 @@ function OverviewTab({
       </section>
 
       {confirmNode}
+
+      <ProjectNotes
+        projectId={project.id}
+        notes={project.notes ?? ''}
+        pinnedLinks={project.pinnedLinks ?? []}
+        onChanged={onProjectsChanged}
+        pushToast={pushToast}
+      />
 
       <section className="overview-section">
         {(() => {
@@ -510,6 +584,7 @@ function OverviewTab({
                           sessionTitle={sessionTitle}
                           claude={claude}
                           pr={pr}
+                          sizeKb={worktreeSizes[w.path]}
                           ticket={ticketFor(w, branch)}
                           onOpen={() => setOpenWorktree(w.path)}
                           onOpenTicket={
@@ -521,31 +596,9 @@ function OverviewTab({
                           onWrapUp={(n) => handleWrapUp(w.path, n, sessionTitle ?? undefined)}
                         />
                       ))}
-                    {g.id === 'idle' && (
-                      <button
-                        type="button"
-                        className="cr-worktree-card cr-worktree-card--new"
-                        onClick={handleStartEmpty}
-                        disabled={busy}
-                      >
-                        ＋ New
-                      </button>
-                    )}
                   </div>
                 </div>
               ))}
-              {counts.idle === 0 && (
-                <div className="cr-worktree-grid">
-                  <button
-                    type="button"
-                    className="cr-worktree-card cr-worktree-card--new"
-                    onClick={handleStartEmpty}
-                    disabled={busy}
-                  >
-                    ＋ New
-                  </button>
-                </div>
-              )}
             </Disclosure>
           )
         })()}
@@ -641,6 +694,11 @@ function OverviewTab({
         project={project}
         onProjectsChanged={onProjectsChanged}
         pushToast={pushToast}
+        onWorktreesRestored={() => {
+          refreshWorktrees()
+          refreshRecords()
+          onSessionsChanged()
+        }}
       />
 
       <HistoryPanel
@@ -672,10 +730,12 @@ function OverviewTab({
 function WorktreeSettingsSection({
   project,
   onProjectsChanged,
+  onWorktreesRestored,
   pushToast
 }: {
   project: Project
   onProjectsChanged: () => void
+  onWorktreesRestored: () => void
   pushToast: PushToast
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -738,6 +798,35 @@ function WorktreeSettingsSection({
     }
   }
 
+  const handleAutoTidy = async (on: boolean): Promise<void> => {
+    const result = await updateWorktreeDefaults(project.id, { autoTidyMerged: on })
+    if (!result.ok) {
+      setError(result.error ?? 'failed to save worktree settings')
+      return
+    }
+    setError(null)
+    onProjectsChanged()
+    pushToast(on ? 'Merged worktrees will be tidied after 7 days.' : 'Auto-tidy is off.')
+  }
+
+  // Tidy keeps the removals for 24 hours so they can be undone from here too,
+  // once the toast that offered it is gone.
+  const [tidyNow] = useState(() => Date.now())
+  const undoable =
+    project.tidyUndo && tidyNow - project.tidyUndo.at < 24 * 60 * 60 * 1000
+      ? project.tidyUndo
+      : null
+  const handleUndo = async (): Promise<void> => {
+    const r = await undoWorktreeTidy(project.id)
+    pushToast(
+      r.failed > 0
+        ? `Restored ${r.restored}, ${r.failed} could not be restored`
+        : `Restored ${r.restored} worktree${r.restored === 1 ? '' : 's'}`
+    )
+    onProjectsChanged()
+    onWorktreesRestored()
+  }
+
   return (
     <section className="overview-section">
       <Disclosure
@@ -747,6 +836,16 @@ function WorktreeSettingsSection({
         onToggle={setOpen}
       >
         <div className="cr-worktree-settings">
+          <WorktreePreview
+            steps={buildWorktreeSteps({
+              fetchBeforeCreate,
+              baseBranch,
+              sparseDirectories,
+              ignoredFilesMode,
+              setupCommand: postCheckoutCommand
+            })}
+          />
+
           <label className="cr-worktree-settings-field">
             Start from branch
             <Input
@@ -819,6 +918,35 @@ function WorktreeSettingsSection({
             </div>
           </Disclosure>
 
+          {/* Takes effect the moment it flips, like any switch, so it sits
+              apart from the fields that wait for Save. */}
+          <div className="cr-worktree-settings-tidy">
+            <label className="cr-worktree-settings-switch">
+              <Switch
+                checked={project.autoTidyMerged === true}
+                aria-label="Remove merged worktrees after 7 days"
+                onChange={(e) => void handleAutoTidy(e.target.checked)}
+              />
+              <span>
+                Remove merged worktrees after 7 days
+                <span className="cr-worktree-settings-switch-hint">
+                  Only when the pull request merged, nothing is uncommitted, no agent is open and
+                  nothing has been committed for 7 days. Branches are kept. Runs the cleanup command
+                  first.
+                </span>
+              </span>
+            </label>
+            {undoable && (
+              <div className="cr-worktree-settings-undo">
+                Last tidy removed {undoable.items.length} worktree
+                {undoable.items.length === 1 ? '' : 's'}, {relativeTime(undoable.at)}.
+                <Button variant="ghost" size="compact" onClick={() => void handleUndo()}>
+                  Undo
+                </Button>
+              </div>
+            )}
+          </div>
+
           {error && <p className="settings-error">{error}</p>}
 
           <div className="settings-actions">
@@ -831,6 +959,29 @@ function WorktreeSettingsSection({
         </div>
       </Disclosure>
     </section>
+  )
+}
+
+/** What a new worktree does with the values as typed, in the order it does them. */
+function WorktreePreview({ steps }: { steps: WorktreeStep[] }): React.JSX.Element {
+  return (
+    <div className="cr-worktree-preview" aria-label="What a new worktree does">
+      <span className="cr-worktree-preview-label">A new worktree will</span>
+      <ol className="cr-worktree-preview-steps">
+        {steps.map((step, i) => (
+          <li key={step.kind} data-step={step.kind}>
+            {i > 0 && (
+              <span className="cr-worktree-preview-arrow" aria-hidden>
+                →
+              </span>
+            )}
+            <code className="cr-worktree-preview-chip" title={step.title}>
+              {step.label}
+            </code>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 

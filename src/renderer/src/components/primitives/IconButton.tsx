@@ -1,4 +1,6 @@
 import Icon, { type IconName } from './Icon'
+import HintChip from './HintChip'
+import { ariaKeys } from './keyCombo'
 import Tooltip from './Tooltip'
 
 export type IconButtonVariant = 'ghost' | 'filled'
@@ -29,6 +31,11 @@ export interface IconButtonProps extends Omit<
    */
   size?: IconButtonSize
   variant?: IconButtonVariant
+  /**
+   * The shortcut that does the same: "⌘B". Shown as chips in the tooltip, and
+   * over the button while ⌘ is held.
+   */
+  keys?: string
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -43,6 +50,7 @@ export default function IconButton({
   icon,
   label,
   tooltip,
+  keys,
   title,
   size = 36,
   variant = 'ghost',
@@ -55,13 +63,15 @@ export default function IconButton({
   // `title` is swallowed deliberately: forwarding it to the <button> would put
   // the OS's own tooltip on top of ours.
   return (
-    <Tooltip label={tooltip ?? title ?? label}>
+    <Tooltip label={tooltip ?? title ?? label} keys={keys}>
       <button
         className={`cr-icon-button ${sizeClass} ${variantClass} ${className}`}
         aria-label={label}
+        aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
         {...rest}
       >
         <Icon name={icon} size={16} />
+        {keys && <HintChip keys={keys} />}
       </button>
     </Tooltip>
   )

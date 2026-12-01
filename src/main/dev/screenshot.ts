@@ -9,6 +9,14 @@ import { log } from '../log'
 // source. Never runs in a packaged build.
 export const isScreenshotMode = !app.isPackaged && process.env.CR_SHOT === '1'
 
+// CR_BACKGROUND=1 (set by gate.mjs for every run that doesn't read window
+// focus): the window is never shown or focused and the app stays out of the
+// Dock, so a gate run doesn't pop up over whatever the person is doing. The
+// window is still created at its usual size and still paints, so layout
+// checks, input events and failure screenshots work. `npm run gate:focus`
+// leaves it off and keeps a visible, focused window.
+export const isBackgroundRun = isScreenshotMode && process.env.CR_BACKGROUND === '1'
+
 // The fixture's tmux session. Each checkout has its own name (scripts/fixtures/
 // fixture-name.ts); the gate passes it in. Falls back to the old shared name
 // for anyone who runs the app by hand without it.
@@ -31,6 +39,9 @@ function exitWithCode(code: number): void {
   })
   app.quit()
 }
+
+/** Fixture transcripts moved aside by dev:hide-transcript, by session id. */
+const hiddenTranscripts = new Map<string, string>()
 
 export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
   const outDir = process.env.CR_SHOT_OUT_DIR ?? join(process.cwd(), '.dev', 'shots')
@@ -100,6 +111,15 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     const { fixtureSprintPatch } = await import('../exec/jira')
     return fixtureSprintPatch(id, patch)
   })
+  // A row (or several) in the Inbox, and when you "left", for the digest.
+  ipcMain.handle('dev:inbox-seed', async (_evt, items: unknown, awaySince: unknown) => {
+    const { seedForCheck } = await import('../engine/inbox')
+    seedForCheck(
+      Array.isArray(items) ? (items as Parameters<typeof seedForCheck>[0]) : [],
+      typeof awaySince === 'number' ? awaySince : null
+    )
+    return true
+  })
   ipcMain.handle('dev:jira-filler', async (_evt, count: number) => {
     const { fixtureFiller } = await import('../exec/jira')
     return fixtureFiller(Number(count) || 0)
@@ -119,9 +139,57 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     const { lastSeededReply } = await import('../engine/prompts')
     return lastSeededReply()
   })
-  ipcMain.handle('dev:pages-sections', () => process.env.CR_PAGES_SECTIONS ?? '')
+  // A session that has just started: Claude Code hasn't written its
+  // transcript yet. Moves a fixture transcript aside, and back.
+  ipcMain.handle('dev:hide-transcript', async (_evt, sessionId: string, hide: boolean) => {
+    if (!process.env.CR_SESSIONS_DIR) return false
+    const { findSessionTranscriptPath } = await import('../exec/transcripts')
+    const { renameSync, existsSync } = await import('node:fs')
+    const path = hide ? findSessionTranscriptPath(sessionId) : hiddenTranscripts.get(sessionId)
+    if (!path) return false
+    if (hide) {
+      renameSync(path, `${path}.hidden`)
+      hiddenTranscripts.set(sessionId, path)
+    } else if (existsSync(`${path}.hidden`)) {
+      renameSync(`${path}.hidden`, path)
+      hiddenTranscripts.delete(sessionId)
+    }
+    return true
+  })
+  // A reply arriving while the chat is open, as Claude Code would write it:
+  // one assistant line appended to the session's transcript.
+  ipcMain.handle('dev:chat-reply', async (_evt, sessionId: string, text: string) => {
+    const { findSessionTranscriptPath } = await import('../exec/transcripts')
+    const { appendFileSync } = await import('node:fs')
+    const path = findSessionTranscriptPath(sessionId)
+    if (!path) return false
+    const line = {
+      type: 'assistant',
+      uuid: `dev-reply-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      message: { role: 'assistant', content: [{ type: 'text', text }] }
+    }
+    // The fixture's transcripts may not end in a newline, as Claude Code's
+    // do; joined onto the last line, the new one would not parse.
+    const { readFileSync } = await import('node:fs')
+    const lead = readFileSync(path, 'utf8').endsWith('\n') ? '' : '\n'
+    appendFileSync(path, `${lead}${JSON.stringify(line)}\n`)
+    return true
+  })
+  // Reveal in Finder / Open are recorded, not run, while the gate runs. Also
+  // gives a file that exists, inside the fixture folder.
+  ipcMain.handle('dev:path-actions', async () => {
+    const { lastPathAction } = await import('../exec/pathActions')
+    return {
+      last: lastPathAction(),
+      sample: join(process.env.CR_SESSIONS_DIR ?? '', 'waiting.json')
+    }
+  })
+  ipcMain.handle('dev:pages-sections',() => process.env.CR_PAGES_SECTIONS ?? '')
   // Minimise/restore, for checks of what a window looks like coming back.
   ipcMain.handle('dev:window', async (_evt, action: 'minimize' | 'restore') => {
+    // A background run never touches the window's state or focus.
+    if (isBackgroundRun) return
     if (action === 'minimize') win.minimize()
     else {
       win.restore()

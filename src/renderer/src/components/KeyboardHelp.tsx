@@ -1,45 +1,50 @@
-import { KEYBOARD_MAP } from '../keyboard'
-import { Modal } from './primitives'
+import { useMemo, useState } from 'react'
+import { KEYBOARD_MAP, KEYBOARD_SCOPES } from '../keyboard'
+import { Input, KeyChips, Modal } from './primitives'
 
 interface Props {
   onClose: () => void
 }
 
-// Backlog shortcuts, on the focused ticket row or the ticket open in the
-// panel. They live here rather than in keyboard.ts, which is a shared,
-// screen-agnostic map.
-const BACKLOG_SHORTCUTS = [
-  { id: 'backlog-open-session', combo: 'O', description: 'Open its session, or start one' }
-]
-
-// Reopen closed tab lives in App.tsx, not keyboard.ts, so it isn't a fixed
-// entry in the shared map. ⌘⇧T has one meaning app-wide: it does nothing
-// when there's no closed tab to bring back.
-const SESSION_TAB_SHORTCUTS = [
-  { id: 'reopen-closed-tab', combo: '⌘⇧T', description: 'Reopen closed tab' }
-]
+/** Lower-case text the filter looks in: the words, the scope and the keys. */
+function haystack(entry: (typeof KEYBOARD_MAP)[number]): string {
+  return `${entry.description} ${entry.scope} ${entry.combo}`.toLowerCase()
+}
 
 export default function KeyboardHelp({ onClose }: Props): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  const groups = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const shown = KEYBOARD_MAP.filter((e) => words.every((w) => haystack(e).includes(w)))
+    return KEYBOARD_SCOPES.map((scope) => ({
+      scope,
+      entries: shown.filter((e) => e.scope === scope)
+    })).filter((g) => g.entries.length > 0)
+  }, [query])
+
   return (
-    <Modal title="Keyboard shortcuts" icon="Keyboard" width={420} onClose={onClose}>
+    <Modal title="Keyboard shortcuts" icon="Keyboard" width={440} onClose={onClose}>
+      <Input
+        className="keyboard-help-filter"
+        type="search"
+        placeholder="Filter shortcuts"
+        aria-label="Filter shortcuts"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        autoFocus
+      />
       <div className="keyboard-help-list">
-        {KEYBOARD_MAP.map((entry) => (
-          <div key={entry.id} className="keyboard-help-row">
-            <span className="keyboard-help-combo">{entry.combo}</span>
-            <span className="keyboard-help-description">{entry.description}</span>
-          </div>
-        ))}
-        {SESSION_TAB_SHORTCUTS.map((entry) => (
-          <div key={entry.id} className="keyboard-help-row">
-            <span className="keyboard-help-combo">{entry.combo}</span>
-            <span className="keyboard-help-description">{entry.description}</span>
-          </div>
-        ))}
-        {BACKLOG_SHORTCUTS.map((entry) => (
-          <div key={entry.id} className="keyboard-help-row">
-            <span className="keyboard-help-combo">{entry.combo}</span>
-            <span className="keyboard-help-description">{entry.description}</span>
-          </div>
+        {groups.length === 0 && <p className="keyboard-help-empty">No shortcut matches.</p>}
+        {groups.map((g) => (
+          <section key={g.scope} className="keyboard-help-group" aria-label={g.scope}>
+            <h3 className="keyboard-help-heading">{g.scope}</h3>
+            {g.entries.map((entry) => (
+              <div key={entry.id} className="keyboard-help-row" data-shortcut={entry.id}>
+                <span className="keyboard-help-description">{entry.description}</span>
+                <KeyChips keys={entry.combo} />
+              </div>
+            ))}
+          </section>
         ))}
       </div>
     </Modal>

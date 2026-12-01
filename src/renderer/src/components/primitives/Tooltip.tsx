@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import KeyChips from './KeyChips'
 import './primitives.css'
 
 const OPEN_DELAY_MS = 400
@@ -15,6 +16,8 @@ let warmUntil = 0
 export interface TooltipProps {
   /** What the control does. Kept short — this is a label, not documentation. */
   label: string
+  /** The control's shortcut, drawn as key chips after the label: "⌘W". */
+  keys?: string
   children: React.ReactNode
   /** Preferred side; flips automatically when there is no room. */
   side?: 'top' | 'bottom'
@@ -31,6 +34,7 @@ export interface TooltipProps {
  */
 export default function Tooltip({
   label,
+  keys,
   children,
   side = 'top'
 }: TooltipProps): React.JSX.Element {
@@ -43,6 +47,9 @@ export default function Tooltip({
     left: number
     placed: 'top' | 'bottom'
     instant?: boolean
+    /** The trigger's top and bottom, to flip once the tooltip's height is known. */
+    anchorTop: number
+    anchorBottom: number
   } | null>(null)
 
   const clear = useCallback(() => {
@@ -54,8 +61,13 @@ export default function Tooltip({
 
   const place = useCallback(
     (instant?: boolean): void => {
-      const el = wrapRef.current
-      if (!el) return
+      const wrap = wrapRef.current
+      if (!wrap) return
+      // Measure the control itself, not the wrapper: a trigger that is
+      // positioned (absolute, or shown on hover in a corner) sits somewhere
+      // other than the wrapper's own inline box, and the tooltip appeared
+      // far from it.
+      const el = (wrap.firstElementChild as HTMLElement | null) ?? wrap
       const r = el.getBoundingClientRect()
       // Flip to the other side when the preferred one would go off-screen.
       const wantsTop = side === 'top'
@@ -65,7 +77,9 @@ export default function Tooltip({
         top: placed === 'top' ? r.top - GAP : r.bottom + GAP,
         left: r.left + r.width / 2,
         placed,
-        instant
+        instant,
+        anchorTop: r.top,
+        anchorBottom: r.bottom
       })
     },
     [side]
@@ -120,6 +134,12 @@ export default function Tooltip({
     const minLeft = half + EDGE_MARGIN
     const maxLeft = window.innerWidth - half - EDGE_MARGIN
     if (maxLeft > minLeft) tip.style.left = `${Math.min(Math.max(pos.left, minLeft), maxLeft)}px`
+    // A tall tooltip (several lines) over a control near the top of the
+    // window ran off the screen: the 40px guess above only fits one line.
+    // Now its real height is known, flip it below when it doesn't fit.
+    if (pos.placed === 'top' && pos.anchorTop - GAP - tip.offsetHeight < EDGE_MARGIN) {
+      setPos({ ...pos, placed: 'bottom', top: pos.anchorBottom + GAP })
+    }
   }, [pos])
 
   useEffect(() => {
@@ -155,6 +175,7 @@ export default function Tooltip({
             style={{ top: pos.top, left: pos.left }}
           >
             {label}
+            {keys && <KeyChips keys={keys} />}
           </span>,
           document.body
         )}

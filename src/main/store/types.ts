@@ -40,6 +40,22 @@ export interface Project {
   // Sparse-checkout directories applied right after worktree creation.
   // Unset/empty = full checkout, today's behaviour.
   worktreeSparseDirectories?: string[]
+  // The project's Markdown note, shown on its Overview. migrate() fills ''.
+  notes?: string
+  // Links worth keeping at hand, in the order the person arranged them.
+  pinnedLinks?: PinnedLink[]
+  // Opt-in: the poller removes worktrees whose pull request merged, with
+  // nothing uncommitted, after a week untouched (engine/tidy.ts). Default off.
+  autoTidyMerged?: boolean
+  // The last tidy's removals, kept 24 hours so Undo can put each worktree
+  // back on its branch. Tidy never deletes branches, so they are all still there.
+  tidyUndo?: { at: number; items: { path: string; branch: string }[] }
+}
+
+export interface PinnedLink {
+  id: string
+  title: string
+  url: string
 }
 
 // How the process currently behind this session came to exist — plan 4 Part 3,
@@ -89,6 +105,8 @@ export interface SessionRecord {
    */
   worktreeRemovedAt?: number | null
   lastPrompt: string | null
+  /** The person's own Markdown notes on this session (⌘J). Saved with the record. */
+  notes?: string
   // Resuming can mint Claude Code a new session id while the old transcript
   // stays filed under the first one — this keeps that first id so the
   // session's whole history is traceable across however many resumes
@@ -131,6 +149,23 @@ export interface SessionRecord {
   devContainer?: boolean
 }
 
+/**
+ * Text you reuse, saved by you. A snippet is a piece of text you drop into a
+ * message (type ; and its name). A template is a starting point for a new
+ * session: the prompt plus the model, thinking level and plan mode to start
+ * it with. A template's options are each optional; unset leaves the
+ * composer's own choice alone.
+ */
+export interface PromptEntry {
+  id: string
+  kind: 'snippet' | 'template'
+  name: string
+  text: string
+  model?: 'opus' | 'sonnet' | 'haiku'
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  planMode?: boolean
+}
+
 export interface AppSettings {
   hookPort: number // default 47821
   pollIntervalMs: number // default 2000
@@ -160,6 +195,9 @@ export interface AppSettings {
   // it for the moment; this is where each one starts.
   sessionsView: 'list' | 'grid' // default 'list'
   ticketsView: 'list' | 'board' // default 'list'
+  // Where the open sessions' tabs go: a strip along the top of the session,
+  // or down the sidebar's Open page with no strip (fully vertical).
+  sessionTabsPlace: 'top' | 'sidebar' // default 'top'
   // Dev containers (exec/devcontainer.ts). The option to start a session in
   // one only shows when it can work: the commands' programs are found, and,
   // unless devContainerNeedsConfig is off, the project has a devcontainer.json.
@@ -187,6 +225,8 @@ export interface AppSettings {
   editorCommand: string
   /** When the setup dialog was finished or closed. Null shows it on launch. */
   setupCompletedAt: number | null
+  /** Saved snippets and templates (Settings › Prompts). */
+  promptLibrary: PromptEntry[]
 }
 
 export interface StateFile {

@@ -6,6 +6,7 @@ import icon from '../../resources/icon.png?asset'
 import { load as loadStore, flushPendingSave, getState } from './store/store'
 import { registerIpcHandlers } from './ipc'
 import { startPoller, stopPoller, triggerImmediateTick } from './engine/poller'
+import { startInbox } from './engine/inbox'
 import {
   startHooksEngine,
   stopHooksServer,
@@ -16,7 +17,7 @@ import { checkRequiredBinaries } from './exec/run'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
-import { isScreenshotMode, runScreenshotFlow } from './dev/screenshot'
+import { isBackgroundRun, isScreenshotMode, runScreenshotFlow } from './dev/screenshot'
 import { wireUiZoom } from './uiZoom'
 
 // Must run before app is ready — pins the data dir to the name in the plan
@@ -44,6 +45,9 @@ app.setPath(
 // Same reason as backgroundThrottling below: a check run behind other windows
 // must keep its pace. Chromium also slows a renderer it thinks is hidden or
 // covered, separately from the per-window setting.
+// No Dock icon (so nothing bounces) for a gate run that doesn't need focus.
+if (isBackgroundRun) app.dock?.hide()
+
 if (isScreenshotMode) {
   app.commandLine.appendSwitch('disable-background-timer-throttling')
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -59,6 +63,8 @@ function createWindow(): BrowserWindow {
     width: (!app.isPackaged && Number(process.env.CR_WINDOW_WIDTH)) || 1200,
     height: (!app.isPackaged && Number(process.env.CR_WINDOW_HEIGHT)) || 800,
     show: false,
+    // A background gate run never shows the window, but it must still paint.
+    ...(isBackgroundRun ? { paintWhenInitiallyHidden: true } : {}),
     autoHideMenuBar: true,
     // Traffic lights sit in our own custom title bar (AppShell) rather than
     // a native one — see plan section 2.0.
@@ -104,7 +110,7 @@ function createWindow(): BrowserWindow {
   wireUiZoom(mainWindow, !isScreenshotMode)
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    if (!isBackgroundRun) mainWindow.show()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -205,6 +211,7 @@ if (!gotSingleInstanceLock) {
     log.info(hookPort ? 'hooks: engine started' : 'hooks: degraded to polling-only', { hookPort })
 
     startPoller()
+    startInbox()
 
     const mainWindow = createWindow()
 

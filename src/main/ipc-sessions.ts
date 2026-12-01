@@ -1,21 +1,24 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import { log } from './log'
-import { getState } from './store/store'
+import { getState, mutate } from './store/store'
 import type { SessionRecord } from './store/types'
 import {
   pullRequestFor,
   linkedPullRequests,
   isPullRequestUrl,
-  forgetPullRequestDetails
+  forgetPullRequestDetails,
+  pullRequestDiff
 } from './exec/pullRequests'
 import { listTranscriptPrLinks, listTranscriptArtifacts, listUserPrompts } from './exec/transcripts'
 import { resolveClaudeBinary } from './exec/claude'
+import { readSessionActivity } from './exec/sessionActivity'
 import {
   addArtifact,
   createArtifactFolder,
   deleteArtifactFolder,
   fileArtifacts,
   hideArtifact,
+  pinArtifact,
   listArtifactFolders,
   listArtifacts,
   moveArtifactFolder,
@@ -26,6 +29,14 @@ import {
 } from './exec/artifacts'
 import { artifactPreview } from './exec/artifactPreview'
 import { run } from './exec/run'
+import { listRules } from './exec/rules'
+import {
+  buildRuleSuggestPrompt,
+  parseRuleSuggestions,
+  ruleSuggestArgs,
+  type RuleSuggestResult
+} from './exec/ruleSuggest'
+import { readFileSync } from 'node:fs'
 import {
   buildTicketDraftPrompt,
   parseTicketDraft,
@@ -56,8 +67,8 @@ import {
   type MergeMethod
 } from './exec/prActions'
 import { currentBranch } from './engine/sessionBranch'
-import { capturePane, deliverPrompt, interruptPane } from './exec/tmux'
-import { parseActivity, readChat, readChatImage } from './exec/chatTranscript'
+import { capturePane, chooseOption, deliverPrompt, interruptPane } from './exec/tmux'
+import { parseActivity, parseTerminalChoice, readChat, readChatImage } from './exec/chatTranscript'
 import { validateAttachmentPath } from './exec/attachments'
 import { withAttachments } from './engine/sessions'
 import {
@@ -106,10 +117,27 @@ export function registerSessionsIpc(): void {
       git,
       prUrl: pr?.url ?? null,
       lastMessage: lastAssistantMessage(record.claudeSessionId),
+      notes: record.notes,
       investigation: record.investigation
     })
 
     return { note, branch: branch ?? record.branch }
+  })
+
+  // A session's own Markdown notes. The renderer sends the id and the text;
+  // main finds the record, so nothing here acts on a path the renderer chose.
+  ipcMain.handle('sessions:setNotes', (_evt, id: string, notes: string) => {
+    if (typeof notes !== 'string') return { ok: false, error: 'notes must be text' }
+    if (!getState().sessions.some((s) => s.id === id))
+      return { ok: false, error: 'session not found' }
+    mutate((draft) => {
+      const target = draft.sessions.find((s) => s.id === id)
+      if (target) {
+        if (notes.trim() === '') delete target.notes
+        else target.notes = notes.slice(0, 200_000)
+      }
+    })
+    return { ok: true }
   })
 
   // Ship flow (plan 7 step 3), step 1 — commits + diffstat since the base
@@ -160,6 +188,9 @@ export function registerSessionsIpc(): void {
   ipcMain.handle('artifacts:hide', (_evt, url: unknown, hide: unknown) => {
     if (str(url)) hideArtifact(url, hide !== false)
   })
+  ipcMain.handle('artifacts:pin', (_evt, url: unknown, pin: unknown) => {
+    if (str(url)) pinArtifact(url, pin !== false)
+  })
   ipcMain.handle('artifacts:folder:create', (_evt, name: unknown, parent: unknown) =>
     str(name) ? createArtifactFolder(name, str(parent) ? parent : null) : null
   )
@@ -200,6 +231,24 @@ export function registerSessionsIpc(): void {
     if (!record) return []
     return linkedPullRequests(prLinksOf(record))
   })
+  // A pull request's diff for the Diff window. Only a PR this session knows
+  // about (one the agent opened, or its branch's own) is fetched: the renderer
+  // names a PR by address, and an address from anywhere else is refused.
+  ipcMain.handle('sessions:prDiff', async (_evt, id: unknown, url: unknown) => {
+    if (typeof id !== 'string' || !isPullRequestUrl(url)) {
+      return { ok: false, error: 'bad request' }
+    }
+    const record = getState().sessions.find((s) => s.id === id)
+    if (!record) return { ok: false, error: 'Session not found.' }
+    let known = prLinksOf(record).some((l) => l.url === url)
+    if (!known && !record.investigation) {
+      const branch = await currentBranch(record)
+      const own = branch ? await pullRequestFor(record.id, record.worktreePath, branch) : null
+      known = own?.url === url
+    }
+    if (!known) return { ok: false, error: 'That pull request is not linked to this session.' }
+    return pullRequestDiff(url)
+  })
   // The same for every session at once, for the Sessions list's cards and
   // rows. Transcripts are scanned incrementally and gh answers are cached, so
   // a refresh only reads what's new.
@@ -221,6 +270,19 @@ export function registerSessionsIpc(): void {
     [record.originalClaudeSessionId, record.claudeSessionId].filter(
       (x, i, all): x is string => typeof x === 'string' && x.length > 0 && all.indexOf(x) === i
     )
+
+  // The sidebar's hover peek: the session's latest reply, read from the tail
+  // of its transcript. null when there's no transcript yet.
+  ipcMain.handle('sessions:lastReply', (_evt, id: string): string | null => {
+    const record = getState().sessions.find((s) => s.id === id)
+    return record ? lastAssistantMessage(record.claudeSessionId) : null
+  })
+
+  // The grid's Activity lanes: marks from the last hour for each session,
+  // read from the tail of its transcript. One call for every visible session.
+  ipcMain.handle('sessions:activity', (_evt, claudeSessionIds: string[]) =>
+    readSessionActivity(Array.isArray(claudeSessionIds) ? claudeSessionIds : [])
+  )
 
   // Suggest a title: what the session asked and its latest reply, no git or
   // gh, so it answers in a few seconds.
@@ -247,6 +309,56 @@ export function registerSessionsIpc(): void {
         : parseSessionTitle(res.stdout)
     log[result.ok ? 'info' : 'warn']('title suggestion', {
       ms: Date.now() - started,
+      promptChars: prompt.length,
+      ...(result.ok ? {} : { error: result.error })
+    })
+    return result
+  })
+
+  // Suggest rules: Haiku reads the user prompts from this project's sessions
+  // of the last 14 days (newest 40) and proposes lasting rules the user kept
+  // repeating, minus what the project's own rule files already say.
+  ipcMain.handle('rules:suggest', async (_evt, projectId: string): Promise<RuleSuggestResult> => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    if (!project) return { ok: false, error: 'Project not found.' }
+    const bin = await haikuBin()
+    if (!bin) return { ok: false, error: 'Claude Code was not found.' }
+    const since = Date.now() - 14 * 24 * 60 * 60 * 1000
+    const recent = getState()
+      .sessions.filter((s) => s.projectId === projectId && s.createdAt >= since)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 40)
+    const sessions = recent
+      .map((r) => sessionIds(r).flatMap((sid) => listUserPrompts(sid)))
+      .filter((prompts) => prompts.length > 0)
+    if (sessions.length === 0) return { ok: true, suggestions: [], sessionsRead: 0 }
+    const existingRules = (await listRules(project.repoPath))
+      .filter((r) => r.scope === 'project' && r.exists)
+      .map((r) => {
+        try {
+          return readFileSync(r.path, 'utf8')
+        } catch {
+          return ''
+        }
+      })
+      .join('\n\n')
+    const prompt = buildRuleSuggestPrompt({
+      projectName: project.name,
+      sessions,
+      existingRules
+    })
+    const started = Date.now()
+    const res = await run(bin, ruleSuggestArgs(prompt), { cwd: tmpdir(), timeoutMs: 90_000 })
+    const result: RuleSuggestResult =
+      res.code !== 0 && !res.stdout.trim()
+        ? {
+            ok: false,
+            error: res.stderr.trim().split('\n').pop() || 'Claude stopped without an answer.'
+          }
+        : parseRuleSuggestions(res.stdout, sessions.length, existingRules)
+    log[result.ok ? 'info' : 'warn']('rule suggestions', {
+      ms: Date.now() - started,
+      sessions: sessions.length,
       promptChars: prompt.length,
       ...(result.ok ? {} : { error: result.error })
     })
@@ -416,6 +528,19 @@ export function registerSessionsIpc(): void {
       ? parseActivity(await capturePane(paneId, 0))
       : null
   )
+  // A choice Claude Code draws itself (no hook fires for it), read off the pane.
+  ipcMain.handle('chat:choice', async (_evt, paneId: unknown) =>
+    typeof paneId === 'string' && PANE_ID.test(paneId)
+      ? parseTerminalChoice(await capturePane(paneId, 0))
+      : null
+  )
+  ipcMain.handle('chat:choose', async (_evt, paneId: unknown, from: unknown, to: unknown) => {
+    const small = (n: unknown): n is number =>
+      Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 20
+    return typeof paneId === 'string' && PANE_ID.test(paneId) && small(from) && small(to)
+      ? chooseOption(paneId, from, to)
+      : { ok: false, error: 'No terminal.' }
+  })
   ipcMain.handle('prompts:list', () => listPrompts())
   ipcMain.handle('prompts:answer', (_evt, id: unknown, answer: unknown) => {
     const a = (answer ?? {}) as Record<string, unknown>

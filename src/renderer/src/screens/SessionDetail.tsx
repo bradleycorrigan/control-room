@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { ContextWindowUsage } from '../../../main/exec/transcripts'
 import TerminalFrame from '../components/TerminalFrame'
-import ChatView from '../components/ChatView'
+import ChatView, { type FileFocus } from '../components/ChatView'
 import DiffOverlay from '../components/DiffOverlay'
 import ShipPanel from '../components/ShipPanel'
 import ContextWindowPanel from '../components/ContextWindowPanel'
+import SessionNotes from '../components/SessionNotes'
 import { startFork, useSessionActions } from '../components/useSessionActions'
-import DeleteSessionDialog from '../components/DeleteSessionDialog'
+import InlineRename from '../components/InlineRename'
 import {
   Button,
   Icon,
@@ -22,7 +23,6 @@ import './session-detail.css'
 import { accentByCursorThemeName, themes } from '../theme/themes'
 import {
   acknowledgeSession,
-  renameSession,
   resumeSession,
   openSessionInIde,
   relaunchSession,
@@ -65,25 +65,40 @@ import type { PrPanelTarget } from '../components/prPanelTarget'
 // investigate-mode session, which has no worktree to diff.
 import { useDismissible } from '../keyboard'
 import { CreateTicket } from './backlog/CreateTicket'
-import { useTitleSuggestion } from '../components/useTitleSuggestion'
-import { MenuItems } from '../components/MenuItems'
+import { MenuItems, type MenuItem } from '../components/MenuItems'
 import { Picker, type PickerOption } from './backlog/Picker'
 import { useEditorName } from '../state/useEditorName'
 import type { PushToast } from '../state/useToasts'
+import { isLiveStatus } from '../lib/gridLayout'
+import { statusWord } from '../lib/statusWords'
+import StatusDot from '../components/primitives/StatusDot'
 
 interface Props {
   session: LiveSession
   onClose: () => void
-  onDeleted: () => void
   // Rename/Archive/Resume change a SessionRecord in main's state without
   // necessarily ending the detail view — App.tsx's sessions list needs a
-  // refresh to pick that up, same as onDeleted but without navigating away.
+  // refresh to pick that up, without navigating away.
   onSessionUpdated?: () => void
   pushToast?: PushToast
   /** The project it belongs to, by name — from App, which has the projects. */
   projectName: string | null
   /** Opens this ticket's panel on Backlog. */
   onOpenTicket?: (key: string) => void
+  /**
+   * Opens a ticket's panel and leaves it open. The header pill toggles (a
+   * second click closes it); a [[PROJ-101]] link in notes must not, or a
+   * panel already open closed when you clicked a link to it.
+   */
+  onShowTicket?: (key: string) => void
+  /** Every session, for the breadcrumb's menus: the others in this project or ticket. */
+  sessions?: LiveSession[]
+  /** The project's id, when it has one. */
+  projectId?: string | null
+  /** Opens another session as a tab, as the sidebar does. */
+  onOpenSession?: (liveKey: string) => void
+  /** Opens the project's own page. */
+  onOpenProject?: (projectId: string) => void
   /** A pull request panel to open straight away: a PR chip clicked on a list. */
   openPrPanel?: PrPanelTarget | null
   /** Called once that panel is open, so it doesn't open again. */
@@ -181,17 +196,24 @@ function useTicketKey(
 export default function SessionDetail({
   session,
   onClose,
-  onDeleted,
   onSessionUpdated,
   pushToast,
   projectName,
   onOpenTicket,
+  onShowTicket,
+  sessions,
+  projectId,
+  onOpenSession,
+  onOpenProject,
   openPrPanel,
   onPrPanelOpened
 }: Props): React.JSX.Element {
   const [maximized, setMaximized] = useState(false)
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [diffOpen, setDiffOpen] = useState(false)
+  // A file the chat sent to the diff's editor, and where in it.
+  const [diffFocus, setDiffFocus] = useState<FileFocus | null>(null)
+  // The pull request the diff opens on, when it was opened from that PR's panel.
+  const [diffPrUrl, setDiffPrUrl] = useState<string | null>(null)
   // The pull request panel: which PR it's about. `branch` is this session's
   // own branch (its PR, or the form to open one); `linked` is a PR the agent
   // opened elsewhere. Null when closed.
@@ -213,28 +235,7 @@ export default function SessionDetail({
   const shipReopenAfterDiff = useRef(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameBusy, setRenameBusy] = useState(false)
   const [renameError, setRenameError] = useState<string | null>(null)
-  const renameField = useRef<HTMLInputElement>(null)
-  // A suggested title lands selected, so Enter keeps it and typing replaces
-  // it. Selected once React has put it in the field: selecting on the next
-  // frame instead raced the commit in a busy window, and the text arrived
-  // after the select, with the cursor at its end.
-  const selectSuggestion = useRef(false)
-  const titleSuggestion = useTitleSuggestion(
-    renaming ? (session.record?.id ?? null) : null,
-    (t) => {
-      selectSuggestion.current = true
-      setRenameValue(t)
-    }
-  )
-  useLayoutEffect(() => {
-    if (!selectSuggestion.current) return
-    selectSuggestion.current = false
-    renameField.current?.focus()
-    renameField.current?.select()
-  }, [renameValue])
   const [resuming, setResuming] = useState(false)
   // Plan 4 Part 7.4 — context window panel. `undefined` = not yet fetched
   // (button not shown), `null` = fetched but no transcript data available
@@ -459,6 +460,16 @@ export default function SessionDetail({
     }
   })
 
+  // The same pull requests, as the Diff window's picker lists them.
+  const diffPrs = allPrs.map((p) => ({
+    number: p.pr.number,
+    url: p.pr.url,
+    title: p.pr.title ?? null,
+    repository:
+      p.repository || /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(p.pr.url)?.[1] || '',
+    word: p.word
+  }))
+
   // Opening a session marks it read (and decays M5's 'done'). Again whenever
   // its status changes while it is open: a turn that finishes in front of you
   // is not unread. Not on `unread` itself, or "Mark as unread" from this
@@ -507,9 +518,23 @@ export default function SessionDetail({
     return () => window.removeEventListener('keydown', handleKey)
   }, [])
 
+  // ⌘J: the session's notes pane, on or off.
+  const [notesOpen, setNotesOpen] = useState(false)
+  const hasRecord = Boolean(session.record && !session.record.deletedAt)
+  useEffect(() => {
+    if (!hasRecord) return undefined
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        setNotesOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hasRecord])
+
   const startRename = (): void => {
     setMenuOpen(false)
-    setRenameValue(session.record?.title ?? title)
     setRenameError(null)
     setRenaming(true)
   }
@@ -517,31 +542,6 @@ export default function SessionDetail({
   const cancelRename = (): void => {
     setRenaming(false)
     setRenameError(null)
-  }
-
-  const submitRename = async (): Promise<void> => {
-    if (!session.record) return
-    const trimmed = renameValue.trim()
-    if (!trimmed) {
-      setRenameError('name cannot be empty')
-      return
-    }
-    setRenameBusy(true)
-    setRenameError(null)
-    try {
-      const result = await renameSession(session.record.id, trimmed)
-      if (!result.ok) {
-        setRenameError(result.error ?? 'failed to rename session')
-        return
-      }
-      setRenaming(false)
-      pushToast?.('Session renamed.')
-      onSessionUpdated?.()
-    } catch {
-      setRenameError('failed to rename session')
-    } finally {
-      setRenameBusy(false)
-    }
   }
 
   // Resume relaunches a tmux window running `claude --resume <id>` (Part 3).
@@ -585,6 +585,47 @@ export default function SessionDetail({
   const title = session.record?.title ?? session.agentName ?? session.cwd
   const [ticketRefresh, setTicketRefresh] = useState(0)
   const { key: ticketKey, jiraReady, jiraProjects } = useTicketKey(session, ticketRefresh)
+  // The breadcrumb's project menu: the project's other running sessions and
+  // a way to open the project itself.
+  const [crumbMenu, setCrumbMenu] = useState<'project' | null>(null)
+  const projectCrumbRef = useRef<HTMLButtonElement>(null)
+  const siblingItems = (
+    match: (s: LiveSession) => boolean,
+    open: { label: string; onClick: () => void } | null
+  ): MenuItem[] => [
+    ...(sessions ?? [])
+      .filter(
+        (s) =>
+          s.key !== session.key &&
+          s.record &&
+          !s.record.archivedAt &&
+          isLiveStatus(s.status) &&
+          match(s)
+      )
+      .map((s) => ({
+        label: s.record?.title ?? s.agentName ?? s.cwd,
+        lead: (
+          <span className="session-crumb-status">
+            <StatusDot
+              status={s.status}
+              size={8}
+              read={!s.unread}
+              aria-label={s.unread ? 'unread' : undefined}
+            />
+            {statusWord(s.status)}
+          </span>
+        ),
+        group: 'sessions',
+        onClick: () => onOpenSession?.(s.key)
+      })),
+    ...(open ? [{ ...open, group: 'open' }] : [])
+  ]
+  const projectItems = siblingItems(
+    (s) => Boolean(projectId) && s.record?.projectId === projectId,
+    projectId && onOpenProject
+      ? { label: 'Open project', onClick: () => onOpenProject(projectId) }
+      : null
+  )
   // Create or link ticket: the board (tickets to link; epics, priorities and
   // cycle for the form), loaded once asked.
   const [ticketBoard, setTicketBoard] = useState<JiraBoardData | 'loading' | null>(null)
@@ -710,45 +751,57 @@ export default function SessionDetail({
           <div className="session-detail-breadcrumb">
             {/* The project's own name. This used to be guessed from the path —
                 a General session came out as "Users" or "github". */}
-            <span className="session-detail-breadcrumb-project">{projectName ?? 'No project'}</span>
-            <span className="session-detail-breadcrumb-sep">/</span>
-            {renaming ? (
-              <form
-                className="session-detail-rename-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void submitRename()
-                }}
+            {projectItems.length > 0 ? (
+              <button
+                type="button"
+                ref={projectCrumbRef}
+                className="session-detail-crumb"
+                aria-haspopup="menu"
+                aria-expanded={crumbMenu === 'project'}
+                aria-label={`${projectName ?? 'No project'}: other sessions and project`}
+                onClick={() => setCrumbMenu(crumbMenu === 'project' ? null : 'project')}
               >
-                <input
-                  ref={renameField}
-                  autoFocus
-                  value={renameValue}
-                  onChange={(e) => setRenameValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') cancelRename()
-                  }}
-                  disabled={renameBusy}
-                />
-                <button
-                  type="button"
-                  onClick={titleSuggestion.suggest}
-                  disabled={renameBusy || titleSuggestion.state === 'waiting'}
-                  title={titleSuggestion.error ?? 'A name from what this session asked and did'}
-                >
-                  {titleSuggestion.state === 'waiting'
-                    ? 'Suggesting…'
-                    : titleSuggestion.state === 'error'
-                      ? 'Try again'
-                      : 'Suggest'}
-                </button>
-                <button type="submit" disabled={renameBusy}>
-                  {renameBusy ? 'Saving…' : 'Save'}
-                </button>
-                <button type="button" onClick={cancelRename} disabled={renameBusy}>
-                  Cancel
-                </button>
-              </form>
+                {projectName ?? 'No project'}
+                <Icon name="ChevronDown" size={12} />
+              </button>
+            ) : (
+              <span className="session-detail-breadcrumb-project">
+                {projectName ?? 'No project'}
+              </span>
+            )}
+            <span className="session-detail-breadcrumb-sep">/</span>
+            {/* The ticket step is the ticket pill that used to sit in the
+                status row: one click opens the ticket in Tickets. */}
+            {ticketKey && (
+              <>
+                {onOpenTicket ? (
+                  <button
+                    type="button"
+                    className="session-detail-ticket"
+                    title={`Open ${ticketKey} in Tickets`}
+                    onClick={() => onOpenTicket(ticketKey)}
+                  >
+                    {ticketKey}
+                  </button>
+                ) : (
+                  <span className="session-detail-ticket">{ticketKey}</span>
+                )}
+                <span className="session-detail-breadcrumb-sep">/</span>
+              </>
+            )}
+            {renaming ? (
+              <InlineRename
+                recordId={session.record?.id ?? ''}
+                title={session.record?.title ?? title}
+                className="session-detail-rename-form"
+                onRenamed={() => {
+                  setRenaming(false)
+                  pushToast?.('Session renamed.')
+                  onSessionUpdated?.()
+                }}
+                onCancel={cancelRename}
+                onError={setRenameError}
+              />
             ) : (
               // Double-click renames in place, as a tab's title does. The
               // menu's Rename stays for anyone who looks there first.
@@ -766,17 +819,7 @@ export default function SessionDetail({
             )}
           </div>
           <div className="session-detail-status-row">
-            <Badge status={session.status} variant="bare" />
-            {ticketKey && onOpenTicket && (
-              <button
-                type="button"
-                className="session-detail-ticket"
-                title={`Open ${ticketKey} in Tickets`}
-                onClick={() => onOpenTicket(ticketKey)}
-              >
-                {ticketKey}
-              </button>
-            )}
+            <Badge status={session.status} variant="bare" read={!session.unread} />
             {!ticketKey && jiraReady && session.record && (
               <button
                 type="button"
@@ -879,6 +922,18 @@ export default function SessionDetail({
                 onClick={() => setDiffOpen(true)}
               />
             )}
+            {hasRecord && (
+              <IconButton
+                icon="StickyNote"
+                label={notesOpen ? 'Hide notes' : 'Notes'}
+                keys="⌘J"
+                size={28}
+                variant="ghost"
+                aria-pressed={notesOpen}
+                data-session-notes-toggle
+                onClick={() => setNotesOpen((o) => !o)}
+              />
+            )}
             {canResume && (
               <IconButton
                 icon="RotateCw"
@@ -904,13 +959,24 @@ export default function SessionDetail({
                 More actions menu. */}
             <IconButton
               icon="X"
-              label="Close tab (⌘W)"
+              label="Close tab"
+              keys="⌘W"
               size={28}
               variant="ghost"
               onClick={onClose}
             />
           </div>
         </div>
+        <Popover
+          open={crumbMenu === 'project'}
+          onClose={() => setCrumbMenu(null)}
+          anchorRef={projectCrumbRef}
+          placement="bottom-start"
+          className="session-detail-crumb-menu"
+          aria-label="Project sessions"
+        >
+          <MenuItems items={projectItems} onPicked={() => setCrumbMenu(null)} />
+        </Popover>
         <Popover
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
@@ -927,7 +993,9 @@ export default function SessionDetail({
               here — there is a title on screen to turn into a field. */}
           <MenuItems
             items={[
-              ...sessionActions(session).filter((a) => a.group !== 'end'),
+              ...sessionActions(session)
+                .filter((a) => a.group !== 'end')
+                .map((a) => (a.label.startsWith('Open in ') ? { ...a, shortcut: '⌘⇧O' } : a)),
               ...askPrItem,
               // Lived in the header as a "claude ▾" pill: a lot of room for a
               // panel you open now and then. Sits above End and Delete, which
@@ -940,15 +1008,15 @@ export default function SessionDetail({
         </Popover>
       </div>
 
-      {confirmingDelete && session.record && (
-        <DeleteSessionDialog
+      {notesOpen && session.record && !session.record.deletedAt && (
+        <SessionNotes
           record={session.record}
-          branch={branch}
-          onCancel={() => setConfirmingDelete(false)}
-          onDeleted={() => {
-            onDeleted()
-            onClose()
-          }}
+          sessions={sessions ?? []}
+          onSaved={() => onSessionUpdated?.()}
+          onClose={() => setNotesOpen(false)}
+          onOpenTicket={onShowTicket ?? onOpenTicket}
+          onOpenSession={onOpenSession}
+          pushToast={pushToast ?? (() => undefined)}
         />
       )}
 
@@ -988,6 +1056,21 @@ export default function SessionDetail({
           claudeSessionId={session.claudeSessionId}
           paneId={paneId}
           working={session.status === 'working'}
+          onShowTerminal={() => choosePaneView('terminal')}
+          startPrompt={session.record?.lastPrompt ?? null}
+          files={
+            session.record && !session.record.deletedAt
+              ? {
+                  sessionId: session.record.id,
+                  projectId: session.record.projectId,
+                  worktreePath: session.record.worktreePath,
+                  openInDiff: (focus) => {
+                    setDiffFocus(focus)
+                    setDiffOpen(true)
+                  }
+                }
+              : undefined
+          }
           onFork={
             session.record && !session.record.deletedAt
               ? (at) => startFork(session.record!, pushToast, () => onSessionUpdated?.(), at)
@@ -1046,8 +1129,14 @@ export default function SessionDetail({
           sessionId={session.record.id}
           projectId={session.record.projectId}
           open={diffOpen}
+          focus={diffFocus}
+          prs={diffPrs}
+          initialPrUrl={diffPrUrl}
+          ownPrUrl={branchPr && hasCommitsAhead ? branchPr.url : null}
           onClose={() => {
             setDiffOpen(false)
+            setDiffFocus(null)
+            setDiffPrUrl(null)
             setShipCheck((n) => n + 1)
             // "View diff" from the PR panel hides the panel to show the
             // diff on top of it (neither uses a portal, so they'd otherwise
@@ -1083,6 +1172,7 @@ export default function SessionDetail({
             setShipCheck((n) => n + 1)
           }}
           onOpenDiff={() => {
+            setDiffPrUrl(shipTarget.kind === 'linked' ? shipTarget.pr.url : (branchPr?.url ?? null))
             shipReopenAfterDiff.current = true
             setShipTarget(null)
             setDiffOpen(true)

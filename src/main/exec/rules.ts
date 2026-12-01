@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs'
+import { existsSync, statSync, readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, basename } from 'node:path'
 import { run } from './run'
@@ -19,6 +19,23 @@ export interface RuleInfo {
   // editor. Undefined for 'global', which sits outside every registered
   // project and has no such path.
   relPath?: string
+  // For an existing file: how many lines it has and when it last changed
+  // (epoch ms). Undefined when the file doesn't exist or can't be read.
+  lines?: number
+  mtimeMs?: number
+}
+
+/** Line count and mtime of a file, or nothing when it can't be read. */
+function fileStats(path: string): { lines?: number; mtimeMs?: number } {
+  try {
+    const stat = statSync(path)
+    if (!stat.isFile()) return {}
+    const text = readFileSync(path, 'utf8')
+    const lines = text === '' ? 0 : text.replace(/\n$/, '').split('\n').length
+    return { lines, mtimeMs: stat.mtimeMs }
+  } catch {
+    return {}
+  }
 }
 
 // Directories a nested scan never descends into, named explicitly rather
@@ -93,7 +110,8 @@ function resolveProjectRuleEntry(repoPath: string, relPath: string, dir: string)
     path: real ?? joined,
     exists: real !== null,
     dir,
-    relPath
+    relPath,
+    ...(real !== null ? fileStats(real) : {})
   }
 }
 
@@ -106,7 +124,15 @@ function resolveProjectRuleEntry(repoPath: string, relPath: string, dir: string)
 // in the editor.
 export async function listRules(repoPath: string | null): Promise<RuleInfo[]> {
   const globalPath = join(homedir(), '.claude', 'CLAUDE.md')
-  const rules: RuleInfo[] = [{ scope: 'global', path: globalPath, exists: existsSync(globalPath) }]
+  const globalExists = existsSync(globalPath)
+  const rules: RuleInfo[] = [
+    {
+      scope: 'global',
+      path: globalPath,
+      exists: globalExists,
+      ...(globalExists ? fileStats(globalPath) : {})
+    }
+  ]
 
   if (repoPath) {
     // Always present, existent or not — preserves the "not created" card

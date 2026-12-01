@@ -5,6 +5,7 @@ import type { Artifact, ArtifactFolder } from '../api'
 export type Place =
   | { type: 'all' }
   | { type: 'unfiled' }
+  | { type: 'pinned' }
   | { type: 'hidden' }
   | { type: 'folder'; id: string }
   | { type: 'tag'; tag: string }
@@ -26,6 +27,7 @@ export interface Library {
   /** "Clients / Acme": a folder's name with the folders above it. */
   pathOf: (id: string) => string
   hide: (url: string, hide: boolean) => Promise<void>
+  pin: (url: string, pin: boolean) => Promise<void>
   file: (urls: string[], folder: string | null) => Promise<void>
   setTags: (url: string, tags: string[]) => Promise<void>
   createFolder: (name: string, parent: string | null) => Promise<ArtifactFolder | null>
@@ -43,11 +45,14 @@ export function useArtifactLibrary(): Library {
 }
 
 /** Whether an artifact belongs in the place you're looking at. */
-export function inPlace(a: Artifact, place: Place, within: (id: string) => Set<string>): boolean {
+/** A folder shows only what is filed in it directly; its subfolders appear
+ *  as pills above the list, each opening its own contents. */
+export function inPlace(a: Artifact, place: Place): boolean {
   if (place.type === 'hidden') return a.hidden
   if (a.hidden) return false
+  if (place.type === 'pinned') return !!a.pinnedAt
   if (place.type === 'unfiled') return !a.folder
-  if (place.type === 'folder') return !!a.folder && within(place.id).has(a.folder)
+  if (place.type === 'folder') return a.folder === place.id
   if (place.type === 'tag') return a.tags.includes(place.tag)
   return true
 }

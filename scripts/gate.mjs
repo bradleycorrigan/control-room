@@ -33,6 +33,63 @@ import {
   runDropsKeepCopies,
   runNoEmDashCopy
 } from './gate-checks.mjs'
+// Tests get a tmux server of their own (see scripts/test-tmux.ts for why).
+// One test tmux server per checkout, so parallel gates in different
+// worktrees can't kill each other's sessions on exit.
+const TEST_TMUX_DIR = join(
+  homedir(),
+  '.cache',
+  'control-room',
+  'tmux-test',
+  createHash('sha1').update(process.cwd()).digest('hex').slice(0, 8)
+)
+mkdirSync(TEST_TMUX_DIR, { recursive: true })
+process.env.TMUX_TMPDIR = TEST_TMUX_DIR
+delete process.env.TMUX
+delete process.env.TMUX_PANE
+// The test tmux server goes when the gate does, with every fixture session
+// and shell in it, so nothing piles up between runs. Runs queue on the gate
+// lock, so no other gate is using it at this point.
+process.on('exit', () => {
+  spawnSync('tmux', ['kill-server'], { stdio: 'ignore' })
+  endOrphanShells(process.cwd())
+})
+
+/**
+ * Shells the run left behind: killing the tmux server (and quitting the
+ * shard apps) didn't end every shell they had started. On 30 Nov 413 idle
+ * zsh processes, all with a folder in this checkout and no parent left, held
+ * 458 of the Mac's 511 terminals, and new sessions failed with "failed to
+ * create tmux session/window". This ends idle shells whose parent is gone
+ * and whose folder is inside this checkout; nothing of the user's matches.
+ */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+function endOrphanShells(checkout) {
+  const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout ?? ''
+  const orphans = new Set()
+  const parents = new Set()
+  for (const line of ps.split('\n')) {
+    const [pid, ppid, comm] = line.trim().split(/\s+/)
+    if (ppid) parents.add(ppid)
+    if (ppid === '1' && /zsh$/.test(comm ?? '')) orphans.add(pid)
+  }
+  if (orphans.size === 0) return
+  const lsof =
+    spawnSync('lsof', ['-a', '-d', 'cwd', '-c', 'zsh', '-Fpn'], { encoding: 'utf8' }).stdout ?? ''
+  let pid = ''
+  for (const line of lsof.split('\n')) {
+    if (line.startsWith('p')) pid = line.slice(1)
+    else if (line.startsWith('n') && orphans.has(pid) && !parents.has(pid)) {
+      if (line.slice(1).startsWith(checkout)) {
+        try {
+          process.kill(Number(pid), 'SIGHUP')
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  }
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, '..')
@@ -157,6 +214,13 @@ const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.
 // contains <text>, case-insensitive. Comma-separated for several. Sections keep
 // their order, and the static checks still run.
 const grep = process.argv.find((a) => a.startsWith('--grep='))?.slice('--grep='.length)
+// --focus (with --only=pages): run just the PAGE_SERIAL sections, the ones that
+// read window focus. The full gate leaves them out: see `npm run gate:focus`.
+const focusOnly = process.argv.includes('--focus')
+if (focusOnly && (only !== 'pages' || grep !== undefined)) {
+  console.error('gate: --focus needs --only=pages and no --grep')
+  process.exit(2)
+}
 if (grep !== undefined && only !== 'pages') {
   console.error('gate: --grep needs --only=pages (it picks page-check sections)')
   process.exit(2)
@@ -254,8 +318,15 @@ results.push(...(await Promise.all(staticRuns)))
 // cycle" and the two cycle sections before it sit together and last in their
 // shard: they close the fixture's current cycle.
 const PAGE_SHARDS = [
-  ['Backlog'],
-  ['Session: header', 'Scrolling a full-screen agent', 'Chat view'],
+  ['Backlog', 'Ticket bar filter', 'Status dots'],
+  [
+    'Session: header',
+    'Scrolling a full-screen agent',
+    'Chat view',
+    'Command palette and title bar',
+    'Ticket panel fields',
+    'Ticket sidebar'
+  ],
   [
     'Dropping',
     'Sessions',
@@ -263,15 +334,26 @@ const PAGE_SHARDS = [
     'Editor and setup',
     'Dev containers',
     'Projects tidy',
-    'Skills and rules',
+    'Rules tab',
+    'Git tab',
+    'Skills: sections',
+    'Files: find',
     'Pull requests opened in another repo',
+    'Diff PR switch',
     'Ship ticks',
     'Rename suggestions',
-    'Artifacts'
+    'Artifacts',
+    'Artifact pinning',
+    'Claude Code theme',
+    'Prompt snippets and templates',
+    'Inbox',
+    'Inline rename and archive'
   ],
   [
     'Switching',
     'Home',
+    'Composer tab group',
+    'Sidebar',
     'A screen that crashes',
     'A current cycle Jira',
     'An empty duplicate cycle',
@@ -284,18 +366,44 @@ const PAGE_SHARDS = [
 // "Title bar tooltips" reads whether the window has focus. Parallel windows take
 // focus from each other, so its tooltips never show there (the shot's
 // "window focused: no"). Alone it passes.
-const PAGE_SERIAL = ['Title bar tooltips']
+// "Terminal focus ring" reads the terminal's focus, which only fires in a
+// focused window. "Project overview" types into the note and leaves it by
+// clicking away: blur and ⌘S only reach the box when the window has focus.
+// "Session notes" opens a pane with ⌘J, edits it and points at a sidebar row for the peek.
+const PAGE_SERIAL = [
+  'Title bar tooltips',
+  'Terminal focus ring',
+  'Project overview',
+  'Shortcut hints',
+  'Session notes'
+]
+
+// Runs that don't read window focus keep the app's window hidden, unfocused and
+// out of the Dock (CR_BACKGROUND, src/main/dev/screenshot.ts). `gate:focus`, and
+// a --grep that names a PAGE_SERIAL section, keep today's visible window.
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+function backgroundEnv() {
+  const wanted = (grep ?? '')
+    .split(',')
+    .map((g) => g.trim().toLowerCase())
+    .filter(Boolean)
+  const needsFocus =
+    focusOnly || PAGE_SERIAL.some((n) => wanted.some((g) => n.toLowerCase().includes(g)))
+  return needsFocus ? {} : { CR_BACKGROUND: '1' }
+}
 
 // The env one shard's app and fixture need. Same values as `npm run shot:fixture`,
 // which can't be used here: it sets these itself and would overwrite the shard's.
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function shardEnv(fixtureRoot) {
   return {
+    ...backgroundEnv(),
     CR_SHOT_SKIP_BUILD: '1',
     CR_FIXTURE_ROOT: fixtureRoot,
     CR_FIXTURE_TMUX: fixtureTmuxName(root, fixtureRoot),
     CR_SESSIONS_DIR: join(fixtureRoot, 'sessions'),
     CR_CLAUDE_PROJECTS_DIR: join(fixtureRoot, 'claude-projects'),
+    CR_GLOBAL_SKILLS_DIR: join(fixtureRoot, 'global-skills'),
     CR_JIRA_FIXTURE: join(root, 'scripts', 'fixtures', 'jira-issues.json'),
     CR_PR_FIXTURE: 'fixture-rec-ready',
     CR_HAIKU_BIN: join(root, 'scripts', 'fixtures', 'fake-claude-haiku.sh')
@@ -316,13 +424,17 @@ function checkLines(text) {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 async function runPagesSharded() {
   const start = Date.now()
-  const shards = PAGE_SHARDS.map((names, i) => ({
-    id: `shard ${i + 1}`,
-    names,
-    root: join(root, '.dev', `fixture-${i + 1}`)
-  }))
+  // `--focus` runs only the serial sections (npm run gate:focus); a normal run
+  // leaves them out, so a person typing on the Mac can't fail it.
+  const shards = focusOnly
+    ? []
+    : PAGE_SHARDS.map((names, i) => ({
+        id: `shard ${i + 1}`,
+        names,
+        root: join(root, '.dev', `fixture-${i + 1}`)
+      }))
   const serial = { id: 'serial', names: PAGE_SERIAL, root: join(root, '.dev', 'fixture-serial') }
-  const fixtures = PAGE_SERIAL.length ? [...shards, serial] : shards
+  const fixtures = focusOnly ? [serial] : shards
   const built = await Promise.all(
     fixtures.map(async (s) => {
       const env = { CR_FIXTURE_ROOT: s.root }
@@ -362,7 +474,7 @@ async function runPagesSharded() {
       }
     )
   const runs = await Promise.all(shards.map(runShard))
-  if (PAGE_SERIAL.length) runs.push(await runShard(serial))
+  if (focusOnly && PAGE_SERIAL.length) runs.push(await runShard(serial))
 
   let passed = 0
   let failed = 0
@@ -433,6 +545,7 @@ try {
         // The app reads this to find this checkout's fixture panes (screenshot.ts).
         env: {
           ...process.env,
+          ...backgroundEnv(),
           CR_FIXTURE_TMUX: FIXTURE_TMUX,
           // Section filter for the pages run (dev/pagesCheck.ts); empty runs all.
           CR_PAGES_SECTIONS: screen === 'pages-interactions' ? (grep ?? '') : ''
@@ -509,6 +622,11 @@ for (const r of results) {
     )
   }
 }
-if (only) console.log(`\n(partial run: --only=${only}; run the full gate before committing)`)
+if (only && !focusOnly)
+  console.log(`\n(partial run: --only=${only}; run the full gate before committing)`)
+if (!focusOnly && (!only || only === 'pages') && grep === undefined)
+  console.log(
+    '\nfocus checks not run: npm run gate:focus (needs the window to keep focus; best when the Mac is idle)'
+  )
 console.log(allOk ? '\nGATE: PASS' : '\nGATE: FAIL')
 process.exit(allOk ? 0 : 1)

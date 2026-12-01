@@ -28,6 +28,14 @@ export function draftTicketFromSession(
   return window.api.invoke<TicketDraftResult>('sessions:draftTicket', id, choices)
 }
 
+/** Saves a session's notes. An empty text clears them. */
+export function setSessionNotes(
+  id: string,
+  notes: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string }>('sessions:setNotes', id, notes)
+}
+
 export interface HandoffNoteResult {
   note: string
   branch: string
@@ -132,4 +140,12 @@ export function getAllLinkedPullRequests(): Promise<Record<string, LinkedPullReq
 /** Pull requests the session's agent opened, in any repo, from its transcript. */
 export function getLinkedPullRequests(id: string): Promise<LinkedPullRequest[]> {
   return window.api.invoke<LinkedPullRequest[]>('sessions:linkedPrs', id)
+}
+
+/** A pull request's diff as gh prints it, for a PR this session knows about. */
+export function getPullRequestDiff(
+  id: string,
+  url: string
+): Promise<{ ok: true; patch: string; truncated: boolean } | { ok: false; error: string }> {
+  return window.api.invoke('sessions:prDiff', id, url)
 }

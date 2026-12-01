@@ -1,5 +1,8 @@
+import { useContext, useEffect, useState } from 'react'
 import CopyButton from './CopyButton'
-import { openExternal } from '../api'
+import { openExternal, openPath, pathExists, revealPath } from '../api'
+import { WIKI_LINK_SOURCE } from '../lib/noteLinks'
+import { NoteLinkContext, PathActionsContext } from './noteLinkContext'
 import './markdown-text.css'
 
 /**
@@ -12,13 +15,25 @@ import './markdown-text.css'
  */
 export default function MarkdownText({
   text,
-  copyable = false
+  copyable = false,
+  pathActions = false,
+  onNoteLink
 }: {
   text: string
+  /** Makes [[DSD-718]] and [[session name]] clickable. Without it they read as plain words. */
+  onNoteLink?: (target: string) => void
   /** A copy button in each code block's corner, for the whole block. */
   copyable?: boolean
+  /** `code` that is a path to a file or folder that exists gets Reveal in Finder and Open. */
+  pathActions?: boolean
 }): React.JSX.Element {
-  return <div className="md-text">{blocks(stripFrontmatter(text), copyable)}</div>
+  return (
+    <NoteLinkContext.Provider value={onNoteLink ?? null}>
+      <PathActionsContext.Provider value={pathActions}>
+        <div className="md-text">{blocks(stripFrontmatter(text), copyable)}</div>
+      </PathActionsContext.Provider>
+    </NoteLinkContext.Provider>
+  )
 }
 
 /** The YAML block at the top of a SKILL.md: shown as the dialog's header, not as text. */
@@ -135,13 +150,18 @@ function parse(text: string): Block[] {
 }
 
 function blocks(text: string, copyable: boolean): React.ReactNode {
+  let headingIndex = 0
   return parse(text).map((b, i) => {
     switch (b.kind) {
       case 'heading': {
         // h1 and h2 read as section titles; anything deeper as a label.
         const Tag = b.level <= 2 ? 'h3' : 'h4'
         return (
-          <Tag key={i} className={`md-heading md-heading--${Math.min(b.level, 3)}`}>
+          <Tag
+            key={i}
+            className={`md-heading md-heading--${Math.min(b.level, 3)}`}
+            data-heading={headingIndex++}
+          >
             {inline(b.text)}
           </Tag>
         )
@@ -235,6 +255,58 @@ function Link({ href, children }: { href: string; children: React.ReactNode }): 
   )
 }
 
+/** [[target]] in a note: a button when the owner handles links, plain words when not. */
+function WikiLink({ target }: { target: string }): React.JSX.Element {
+  const open = useContext(NoteLinkContext)
+  if (!open) return <span className="md-wikilink md-wikilink--plain">{target}</span>
+  return (
+    <button type="button" className="md-wikilink" onClick={() => open(target)}>
+      {target}
+    </button>
+  )
+}
+
+/** An absolute or ~ path: only then is main asked whether it exists. */
+const PATH_LIKE = /^(~|~\/|\/)[^\n\0]*$/
+
+/**
+ * `code` in a reply. When it reads as a path and main says it exists, two small
+ * actions follow it on hover or focus. A path that doesn't exist stays plain code.
+ */
+function InlineCode({ text }: { text: string }): React.JSX.Element {
+  const enabled = useContext(PathActionsContext)
+  const path = text.trim()
+  const maybe = enabled && path.length > 1 && PATH_LIKE.test(path)
+  const [exists, setExists] = useState(false)
+  useEffect(() => {
+    if (!maybe) return
+    let live = true
+    void pathExists(path).then((ok) => live && setExists(ok))
+    return () => {
+      live = false
+    }
+  }, [maybe, path])
+  if (!maybe) return <code>{text}</code>
+  // The wrapper is there before the answer comes, so the answer only adds a
+  // child: a new reply's word-by-word reveal has already rewritten the text
+  // around it, and React must not have to swap that text out.
+  return (
+    <span className="md-path">
+      <code>{text}</code>
+      {exists && (
+        <span className="md-path-actions">
+          <button type="button" className="md-path-action" onClick={() => void revealPath(path)}>
+            Reveal in Finder
+          </button>
+          <button type="button" className="md-path-action" onClick={() => void openPath(path)}>
+            Open
+          </button>
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** A bare address ends before trailing punctuation, and before a ) it didn't open. */
 function trimBare(url: string): string {
   let u = url.replace(/[.,;:!?'"]+$/, '')
@@ -247,14 +319,18 @@ function trimBare(url: string): string {
 /** `code`, **bold**, *italic* or _italic_, [words](link), and bare web addresses. */
 function inline(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = []
-  const re =
-    /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\b_([^_]+)_\b|\[([^\]]+)\]\(\s*<?([^)\s>]*)>?[^)]*\)|(https?:\/\/[^\s<>`]+)/g
+  const re = new RegExp(
+    '`([^`]+)`|\\*\\*([^*]+)\\*\\*|__([^_]+)__|\\*([^*\\s][^*]*)\\*|\\b_([^_]+)_\\b|' +
+      '\\[([^\\]]+)\\]\\(\\s*<?([^)\\s>]*)>?[^)]*\\)|(https?:\\/\\/[^\\s<>`]+)|' +
+      WIKI_LINK_SOURCE,
+    'g'
+  )
   let last = 0
   let m: RegExpExecArray | null
   let k = 0
   while ((m = re.exec(text))) {
     if (m.index > last) parts.push(text.slice(last, m.index))
-    if (m[1] !== undefined) parts.push(<code key={k++}>{m[1]}</code>)
+    if (m[1] !== undefined) parts.push(<InlineCode key={k++} text={m[1]} />)
     else if (m[2] !== undefined || m[3] !== undefined)
       parts.push(<strong key={k++}>{inline(m[2] ?? m[3])}</strong>)
     else if (m[4] !== undefined || m[5] !== undefined)
@@ -270,6 +346,8 @@ function inline(text: string): React.ReactNode[] {
           <span key={k++}>{inline(m[6])}</span>
         )
       )
+    } else if (m[9] !== undefined) {
+      parts.push(<WikiLink key={k++} target={m[9].trim()} />)
     } else {
       const bare = trimBare(m[8])
       const href = webLink(bare)

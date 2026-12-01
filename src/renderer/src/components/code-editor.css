@@ -1,0 +1,108 @@
+/* CodeEditor: the diff's edit view. Colours live in CodeEditor.tsx's theme,
+   all from tokens; this file is layout only. */
+
+.code-editor {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--term-bg);
+}
+
+.code-editor-host {
+  min-height: 160px;
+  max-height: 70vh;
+  overflow: hidden;
+  display: flex;
+}
+
+.code-editor-host .cm-editor {
+  flex: 1;
+  min-width: 0;
+  max-height: 70vh;
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size, 13px);
+}
+
+.code-editor-host .cm-scroller {
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+.code-editor-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.code-editor:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.code-editor-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-4) var(--space-12);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.code-editor-keys {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+
+/* Undo change, on each block that differs from the base. Specific enough
+   to win over the merge view's own button colours. */
+.code-editor .cm-deletedChunk .cm-chunkButtons .cm-undo-change,
+.code-editor .cm-undo-change {
+  margin: 2px 0 2px var(--space-8);
+  padding: 0 var(--space-8);
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  cursor: pointer;
+}
+
+.code-editor .cm-deletedChunk .cm-chunkButtons .cm-undo-change:hover,
+.code-editor .cm-undo-change:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+/* The find and replace panel, in the app's own controls. */
+.code-editor .cm-panels {
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.code-editor .cm-panel.cm-search {
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  padding: var(--space-8);
+}
+
+.code-editor .cm-panel.cm-search input,
+.code-editor .cm-panel.cm-search button {
+  font: inherit;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  padding: 2px var(--space-8);
+}
+
+.code-editor .cm-panel.cm-search button[name='close'] {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+}

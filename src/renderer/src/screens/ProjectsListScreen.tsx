@@ -4,6 +4,7 @@ import ProjectRow from '../components/ProjectRow'
 import WorktreeCleanupDialog from '../components/WorktreeCleanupDialog'
 import { Button, Icon, SegmentedControl, useConfirm } from '../components/primitives'
 import { addProject, getProjectTidy, removeProject, updateProject, type ProjectTidy } from '../api'
+import { bucketByDay, heatmapDays } from '../lib/activity-strip'
 import { resolveSessionProjectId } from '../state/useSessions'
 import type { PushToast } from '../state/useToasts'
 
@@ -30,42 +31,37 @@ function isLive(status: LiveSession['status']): boolean {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
-function TidyStrip({
+/** One chip at the card's foot that opens the cleanup dialog. It names the
+ * idle worktrees when there are any, else the branches never pushed. */
+function TidyChip({
   tidy,
   onCleanUp
 }: {
   tidy: ProjectTidy
   onCleanUp: () => void
 }): React.JSX.Element | null {
-  const counts = [
-    tidy.openPrs > 0 && plural(tidy.openPrs, 'open PR', 'open PRs'),
-    tidy.neverPushed > 0 &&
-      plural(tidy.neverPushed, 'branch never pushed', 'branches never pushed'),
-    tidy.idleWorktrees > 0 &&
-      plural(tidy.idleWorktrees, 'worktree idle 2+ weeks', 'worktrees idle 2+ weeks')
-  ].filter((c): c is string => Boolean(c))
-  if (counts.length === 0) return null
+  const label =
+    tidy.idleWorktrees > 0
+      ? plural(tidy.idleWorktrees, 'idle worktree', 'idle worktrees')
+      : tidy.neverPushed > 0
+        ? plural(tidy.neverPushed, 'branch never pushed', 'branches never pushed')
+        : null
+  if (!label) return null
   return (
-    <div className="project-row-strip project-tidy">
-      {counts.map((c) => (
-        <span key={c} className="project-tidy-count">
-          {c}
-        </span>
-      ))}
-      <Button
-        variant="ghost"
-        size="compact"
-        className="project-tidy-clean"
-        onClick={(e) => {
-          // The whole card opens the project; this opens the dialog instead.
-          e.stopPropagation()
-          onCleanUp()
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        Clean up
-      </Button>
-    </div>
+    <Button
+      variant="outlined"
+      size="compact"
+      className="project-tidy-clean"
+      title="Clean up worktrees"
+      onClick={(e) => {
+        // The whole card opens the project; this opens the dialog instead.
+        e.stopPropagation()
+        onCleanUp()
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {label}
+    </Button>
   )
 }
 
@@ -77,6 +73,31 @@ export default function ProjectsListScreen({
   pushToast
 }: Props): React.JSX.Element {
   const [sortMode, setSortMode] = useState<SortMode>('changed')
+  // Read once, so the strips stay put while the list re-renders.
+  const [now] = useState(() => Date.now())
+  // Prompts you typed to Claude, per project, from Claude's own history:
+  // it goes back further than this app's own session records.
+  const [prompts, setPrompts] = useState<{
+    byProject: Record<string, number[]>
+    since: number | null
+  } | null>(null)
+  useEffect(() => {
+    let live = true
+    const load = (): void =>
+      void window.api
+        .invoke<{ byProject: Record<string, number[]>; since: number | null }>(
+          'projects:promptActivity'
+        )
+        .then((r) => {
+          if (live) setPrompts(r)
+        })
+    load()
+    const t = setInterval(load, 60_000)
+    return () => {
+      live = false
+      clearInterval(t)
+    }
+  }, [])
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
@@ -113,8 +134,15 @@ export default function ProjectsListScreen({
   const byProject = useMemo(() => {
     const map = new Map<
       string,
-      { activeCount: number; totalCount: number; lastChangedAt: number | null; branch: string }
+      {
+        activeCount: number
+        totalCount: number
+        lastChangedAt: number | null
+        activity: number[]
+        quiet: boolean
+      }
     >()
+
     for (const project of projects) {
       const projectSessions = sessions.filter(
         (s) => resolveSessionProjectId(s, projects) === project.id
@@ -130,14 +158,15 @@ export default function ProjectsListScreen({
         activeCount,
         totalCount: projectSessions.length,
         lastChangedAt: lastChangedAt ?? project.addedAt,
-        // No single "current branch" for a project with many worktrees —
-        // show the base ref new sessions are cut from, which needs no
-        // extra IPC round trip.
-        branch: project.baseRef
+        activity: bucketByDay(prompts?.byProject[project.id] ?? [], now, heatmapDays(now)),
+        // Nothing started or active in 30 days.
+        quiet: !projectSessions.some(
+          (s) => (s.activityAt ?? s.record?.createdAt ?? 0) > now - 30 * 24 * 60 * 60 * 1000
+        )
       })
     }
     return map
-  }, [projects, sessions])
+  }, [projects, sessions, now, prompts])
 
   const sorted = useMemo(() => {
     const copy = [...projects]
@@ -252,20 +281,19 @@ export default function ProjectsListScreen({
             </p>
           </div>
           <div className="projects-list-header-buttons">
+            <div className="projects-list-sort">
+              <Icon name="ArrowUpDown" size={16} />
+              <SegmentedControl
+                options={SORT_OPTIONS}
+                value={sortMode}
+                onChange={setSortMode}
+                aria-label="Sort projects by"
+              />
+            </div>
             <Button variant="filled" size="default" onClick={handleAdd}>
               Add project
             </Button>
           </div>
-        </div>
-        <div className="projects-list-sort">
-          <Icon name="ArrowUpDown" size={16} />
-          <span className="projects-list-sort-label">Sort by:</span>
-          <SegmentedControl
-            options={SORT_OPTIONS}
-            value={sortMode}
-            onChange={setSortMode}
-            aria-label="Sort projects by"
-          />
         </div>
       </div>
 
@@ -281,7 +309,7 @@ export default function ProjectsListScreen({
           </Button>
         </div>
       ) : (
-        <div className="project-card-list">
+        <div className="project-card-grid">
           {sorted.map((project) => {
             const info = byProject.get(project.id)
             const isRenaming = renamingId === project.id
@@ -290,7 +318,9 @@ export default function ProjectsListScreen({
                 key={project.id}
                 project={project}
                 lastChangedAt={info?.lastChangedAt ?? null}
-                branch={info?.branch ?? project.baseRef}
+                activity={info?.activity ?? bucketByDay([], now, heatmapDays(now))}
+                historySince={prompts?.since ?? null}
+                quiet={info?.quiet ?? true}
                 activeCount={info?.activeCount ?? 0}
                 totalCount={info?.totalCount ?? 0}
                 onOpen={() => onOpenProject(project.id)}
@@ -306,7 +336,7 @@ export default function ProjectsListScreen({
                 onRenameCancel={cancelRename}
                 footer={
                   tidyById[project.id] && (
-                    <TidyStrip
+                    <TidyChip
                       tidy={tidyById[project.id]}
                       onCleanUp={() => setCleanupProject(project)}
                     />

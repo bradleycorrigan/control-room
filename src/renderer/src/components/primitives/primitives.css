@@ -65,6 +65,7 @@
 
 /* ---- Button (1.6) -------------------------------------------------------- */
 .cr-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -191,6 +192,11 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.cr-segmented__count {
+  margin-left: var(--space-8);
+  font-size: var(--text-caption-size);
+  font-variant-numeric: tabular-nums;
+}
 .cr-segmented__option--selected {
   background: var(--accent);
   color: var(--accent-fg);
@@ -202,6 +208,7 @@
 
 /* ---- Icon Button (plan 7, A2) -------------------------------------------- */
 .cr-icon-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -300,6 +307,48 @@
 .status-dot-faint {
   color: var(--text-faint);
 }
+.status-dot-seen {
+  color: var(--status-seen);
+}
+/* Shapes (StatusDot, 12x12 viewBox). Outlines and the cut-outs share one stroke. */
+.status-dot-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.status-dot-dashed {
+  stroke-dasharray: 2 2;
+  stroke-linecap: butt;
+}
+.status-dot-track {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  opacity: 0.28;
+}
+.status-dot-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: status-dot-spin 1.2s linear infinite;
+}
+.status-dot-cut {
+  fill: none;
+  stroke: black;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes status-dot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 /* Breathing animation for needs_attention and done states (plan 7, status section) */
 @keyframes attention-glow {
@@ -335,28 +384,9 @@
   animation: finished-glow 3s ease-in-out 4;
 }
 
-/* Working: a slow breathe, for as long as it works. Only opacity and
-   transform, so the compositor can run it without repainting the row. */
-@keyframes working-breathe {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.85);
-  }
-}
-
-.status-dot-working {
-  animation: working-breathe 2s ease-in-out infinite;
-  transform-origin: center;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .status-dot-animate,
-  .status-dot-working {
+  .status-dot-arc {
     animation: none;
   }
 }
@@ -969,29 +999,15 @@
 }
 
 /* ---- Unread, wherever a session is shown ------------------------------------
-   A bold title and an accent dot — the same signal as a session tab. The
-   accent wash and outline it replaced were loud once half a list was unread.
-   One rule for every surface, so unread can't drift into four meanings. */
+   A bold title, and the status dot drawn filled (StatusDot's `read` prop).
+   There is no separate unread dot. One rule for every surface, so unread
+   can't drift into four meanings. */
 .sessions-row-unread .sessions-row-title,
 .session-card-unread .session-card-title,
 .cr-session-card--unread .cr-session-card-title,
 .cr-grid-tile-unread .cr-grid-tile-title {
   font-weight: var(--text-title-weight);
   color: var(--text);
-}
-
-.sessions-row-unread .sessions-row-title::before,
-.session-card-unread .session-card-title::before,
-.cr-session-card--unread .cr-session-card-title::before,
-.cr-grid-tile-unread .cr-grid-tile-title::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: var(--space-8);
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: middle;
 }
 
 /* ---- Count ------------------------------------------------------------------ */
@@ -1103,11 +1119,17 @@
 
 /* A menu row's keyboard shortcut, at its end (MenuItems). */
 .cr-popover-item-kbd {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   padding-left: var(--space-16);
   font-family: var(--font-ui);
   font-size: var(--text-meta-size);
   color: var(--text-muted);
+}
+
+.cr-popover-item-kbd .cr-keys {
+  margin-left: 0;
 }
 
 /* Read by screen readers, not drawn: live announcements, extra labels. */
@@ -1141,4 +1163,228 @@
 /* Moving from one tooltip straight to the next: no fade, it is already up. */
 .cr-tooltip[data-instant] {
   animation: none;
+}
+
+/* A dot that just finished its turn: a filled disc pops, then a tick draws
+   across it (StatusDot). Lasts about a second, then it's a dot again. */
+.status-dot-finished-disc {
+  fill: color-mix(in srgb, currentColor 28%, transparent);
+  transform-origin: 50% 50%;
+  animation: status-dot-pop 260ms var(--motion-easing) both;
+}
+
+.status-dot-finished-tick {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 8;
+  stroke-dashoffset: 8;
+  animation: status-dot-draw 380ms 80ms var(--motion-easing) forwards;
+}
+
+@keyframes status-dot-pop {
+  from {
+    transform: scale(0);
+  }
+  60% {
+    transform: scale(1.25);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes status-dot-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A working session's title: a soft light sweeps across it while it works,
+   easier to catch in a long list than the dot alone. */
+.cr-working-title {
+  background: linear-gradient(
+    90deg,
+    var(--text) 0%,
+    var(--text) 40%,
+    var(--accent) 50%,
+    var(--text) 60%,
+    var(--text) 100%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cr-working-sweep 2.4s linear infinite;
+}
+
+@keyframes cr-working-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+/* The ⌘ number on a tab, while ⌘ is held (useCmdHeld). */
+.cr-kbd-hint {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: var(--text-label-weight);
+  font-variant-numeric: tabular-nums;
+  animation: cr-kbd-in var(--motion-fast) var(--motion-easing);
+}
+
+/* Over the corner of a control, so holding ⌘ moves nothing. */
+.cr-kbd-hint--overlay {
+  position: absolute;
+  right: -2px;
+  bottom: -6px;
+  z-index: var(--layer-raised);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Shortcut chips in a tooltip, a menu row or the help list. */
+.cr-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--space-8);
+  vertical-align: baseline;
+}
+
+.cr-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: var(--text-label-weight);
+  line-height: 1;
+}
+
+@keyframes cr-kbd-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot-finished-disc,
+  .status-dot-finished-tick {
+    animation: none;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+  .cr-working-title {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
+  .cr-kbd-hint {
+    animation: none;
+  }
+}
+
+/* The dialog itself takes focus when nothing inside does; no ring for that. */
+.cr-modal:focus {
+  outline: none;
+}
+
+/* CommandBar: a slim input at the top of the window, under the title bar. */
+.cr-command-bar-away {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal-backdrop);
+}
+
+.cr-command-bar {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 640px;
+  max-width: calc(100vw - var(--space-48));
+  z-index: var(--layer-modal);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-popover);
+  padding: var(--space-8) var(--space-12);
+  animation: cr-fade-in var(--motion-enter) var(--motion-easing);
+}
+
+.cr-command-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.cr-command-bar-label {
+  flex: none;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-label-weight);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cr-command-bar-field {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--space-4) 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+
+.cr-command-bar-field::placeholder {
+  color: var(--text-muted);
+}
+
+.cr-command-bar-field + .cr-command-bar-field {
+  border-left: 1px solid var(--border);
+  padding-left: var(--space-8);
+}
+
+.cr-command-bar-keys {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cr-command-bar-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+}
+
+.cr-command-bar-error {
+  color: var(--status-error);
 }

@@ -137,6 +137,10 @@ function readMinContrast(el: HTMLElement): number {
 export interface TerminalHandle {
   scrollToBottom: () => void
   focus: () => void
+  /** Opens the ⌘F find bar, as the key does. */
+  openFind: () => void
+  /** Copies everything the terminal holds, scrollback included. */
+  copyAll: () => Promise<void>
 }
 
 interface Props {
@@ -271,7 +275,21 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
   useImperativeHandle(ref, () => ({
     scrollToBottom: () => termRef.current?.scrollToBottom(),
-    focus: () => termRef.current?.focus()
+    focus: () => termRef.current?.focus(),
+    openFind: () => {
+      setSearchOpen(true)
+      setSearchAsk((n) => n + 1)
+    },
+    copyAll: async () => {
+      const buffer = termRef.current?.buffer.active
+      if (!buffer) return
+      const lines: string[] = []
+      for (let i = 0; i < buffer.length; i++) {
+        lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
+      }
+      const r = await copyText(lines.join('\n').replace(/\n+$/, ''))
+      flashNote(r.ok ? 'Copied' : 'Could not copy to the clipboard')
+    }
   }))
 
   useEffect(() => {

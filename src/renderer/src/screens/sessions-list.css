@@ -227,9 +227,20 @@
   overflow-wrap: anywhere;
 }
 
+/* The card's one status dot, where the blue unread dot used to be. */
+.session-card-title .session-card-dot {
+  display: inline-block;
+  margin-right: var(--space-8);
+  vertical-align: middle;
+}
+
 .session-card-branch {
   font-family: var(--font-mono);
   font-size: var(--text-mono-size);
+  /* Reserved even when empty, so the footer sits at the same height on
+     every card. */
+  line-height: 1.5;
+  min-height: 1.5em;
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -620,7 +631,7 @@
 }
 
 .sessions-row-line1 > svg {
-  flex: 0 0 8px;
+  flex: none;
 }
 
 .sessions-row-badge {
@@ -980,6 +991,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
+  gap: var(--space-4);
   height: 22px;
   padding: 0 var(--space-8);
   border: none;
@@ -1081,12 +1093,29 @@
 }
 
 .sessions-row-line2 > .sessions-row-branch {
+  /* A quiet chip: the branch icon, then the name in mono. */
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 20px;
+  padding: 0 var(--space-8) 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   font-family: var(--font-mono);
   font-size: var(--text-meta-size);
   color: var(--text-muted);
+}
+
+.sessions-row-branch-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sessions-row-branch > svg {
+  flex: none;
 }
 
 /* The project's header is a label over its list, not a second title. */
@@ -1098,4 +1127,9 @@
 /* A project's name over its sessions, in the display face. */
 .sessions-project-name {
   font-family: var(--font-display);
+}
+
+/* A card's title while it is being renamed in place. */
+.session-card-title-edit {
+  display: block;
 }

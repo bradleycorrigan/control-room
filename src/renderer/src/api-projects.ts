@@ -115,3 +115,51 @@ export function openWorktreeInIde(
 export function revealWorktree(projectId: string, path: string): Promise<string> {
   return window.api.invoke<string>('worktrees:reveal', projectId, path)
 }
+
+/** The branch new work starts from, or null when the project is gone. */
+export function getProjectDefaultBranch(projectId: string): Promise<string | null> {
+  return window.api.invoke<string | null>('projects:defaultBranch', projectId)
+}
+
+export function setProjectNotes(
+  projectId: string,
+  notes: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string }>('projects:setNotes', projectId, notes)
+}
+
+export interface PinnedLinkItem {
+  id: string
+  title: string
+  url: string
+}
+
+/** Saves the whole list in order. `links` comes back cleaned (ids, titles, normalised URLs). */
+export function setProjectPinnedLinks(
+  projectId: string,
+  links: PinnedLinkItem[]
+): Promise<{ ok: boolean; error?: string; links?: PinnedLinkItem[] }> {
+  return window.api.invoke<{ ok: boolean; error?: string; links?: PinnedLinkItem[] }>(
+    'projects:setPinnedLinks',
+    projectId,
+    links
+  )
+}
+
+/** Disk size of one worktree in kilobytes (`du -sk`, cached 10 minutes in main). null when unknown. */
+export function getWorktreeSizeKb(projectId: string, path: string): Promise<number | null> {
+  return window.api.invoke<number | null>('worktrees:size', projectId, path)
+}
+
+/** Puts back what the last auto-tidy removed, each worktree on its branch. */
+export function undoWorktreeTidy(projectId: string): Promise<{ restored: number; failed: number }> {
+  return window.api.invoke<{ restored: number; failed: number }>('worktrees:undoTidy', projectId)
+}
+
+export function onWorktreesTidied(
+  fn: (e: { projectId: string; projectName: string; count: number }) => void
+): () => void {
+  return window.api.on('worktrees:tidied', (payload) =>
+    fn(payload as { projectId: string; projectName: string; count: number })
+  )
+}

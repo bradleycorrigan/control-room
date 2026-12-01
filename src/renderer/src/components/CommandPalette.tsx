@@ -4,6 +4,9 @@ import { themes } from '../theme/themes'
 import { findTicket, listCheckoutBranches, type CheckoutBranch } from '../api-palette'
 import { getJiraStatus } from '../api'
 import { useEditorName } from '../state/useEditorName'
+import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
+import { matchRanges, matchScore, shortcutKeys, splitByRanges } from '../lib/paletteMatch'
+import { Icon } from './primitives'
 
 interface Props {
   open: boolean
@@ -18,9 +21,13 @@ interface Props {
   onOpenInIde: () => void
   onInstallHooks: () => void
   onOpenSettings: () => void
+  onOpenInbox: () => void
   onOpenDataFolder: () => void
   onOpenSetup: () => void
   onOpenKeyboardHelp: () => void
+  /** Flips the Sessions grid on or off, as ⌘G does. */
+  onToggleGrid: () => void
+  gridViewActive: boolean
   /** Open session tabs, in strip order — listed first, as "open tab". */
   openTabKeys: string[]
   /** Present only when there's a closed tab to bring back. */
@@ -31,12 +38,34 @@ interface Props {
   onSelectBranch: (projectId: string, branch: string) => void
 }
 
+type SectionId = 'tickets' | 'tabs' | 'sessions' | 'projects' | 'commands' | 'branches' | 'themes'
+
+// The order the groups appear in. A resolved ticket is the most deliberate
+// match there is, so it leads; branches need 3+ characters, so they trail.
+const SECTIONS: Array<{ id: SectionId; title: string }> = [
+  { id: 'tickets', title: 'Tickets' },
+  { id: 'tabs', title: 'Open tabs' },
+  { id: 'sessions', title: 'Sessions' },
+  { id: 'projects', title: 'Projects' },
+  { id: 'commands', title: 'Commands' },
+  { id: 'branches', title: 'Branches' },
+  { id: 'themes', title: 'Themes' }
+]
+
+/** The keyboard map's combo for an action, where it has one. */
+const comboFor = (id: KeyboardActionId): string | undefined =>
+  KEYBOARD_MAP.find((e) => e.id === id)?.combo
+
 interface PaletteItem {
   id: string
-  kind: 'session' | 'project' | 'command' | 'ticket' | 'branch'
+  section: SectionId
   label: string
   sublabel?: string
   searchText: string
+  /** Shown as key chips on the right. */
+  shortcut?: string
+  /** Choosing it opens something inside the palette, so the palette stays open. */
+  stay?: boolean
   run: () => void
 }
 
@@ -61,23 +90,6 @@ function ticketKeyIn(text: string, knownProjects: Set<string>): string | null {
 
 const MIN_BRANCH_QUERY = 3
 
-// Plain substring/subsequence match — no fuzzy-matching library (plan:
-// "build the palette as a plain filtered list ... no combobox library").
-// A contiguous substring hit scores best; otherwise every character of the
-// query must appear in order somewhere in the target.
-function matchScore(query: string, target: string): number | null {
-  if (query === '') return 0
-  const q = query.toLowerCase()
-  const t = target.toLowerCase()
-  const idx = t.indexOf(q)
-  if (idx !== -1) return idx // earlier substring hits rank first
-  let qi = 0
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) qi++
-  }
-  return qi === q.length ? 1000 : null // subsequence hit, ranked after substring hits
-}
-
 export default function CommandPalette({
   open,
   onClose,
@@ -91,9 +103,12 @@ export default function CommandPalette({
   onOpenInIde,
   onInstallHooks,
   onOpenSettings,
+  onOpenInbox,
   onOpenDataFolder,
   onOpenSetup,
   onOpenKeyboardHelp,
+  onToggleGrid,
+  gridViewActive,
   openTabKeys,
   onReopenClosedTab,
   onSelectTicket,
@@ -101,6 +116,10 @@ export default function CommandPalette({
 }: Props): React.JSX.Element | null {
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
+  // "Change theme…" swaps the list for the themes, inside the palette.
+  const [themeMode, setThemeMode] = useState(false)
+  // Branch listings still on their way, one per project.
+  const [branchesPending, setBranchesPending] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   // Branches across every project, refilled each time the dialog opens (see
   // the effect below) — declared up here so the open-transition reset can
@@ -135,6 +154,8 @@ export default function CommandPalette({
     if (open) {
       setQuery('')
       setHighlighted(0)
+      setThemeMode(false)
+      setBranchesPending(0)
       setFocusAsk((n) => n + 1)
       setBranchCache([])
       setTicketLookup(null)
@@ -155,7 +176,7 @@ export default function CommandPalette({
     if (focusAsk) branchFetchStarted.current = false
   }, [focusAsk])
 
-  const commandsOnly = query.startsWith('>')
+  const commandsOnly = !themeMode && query.startsWith('>')
   const searchTerm = commandsOnly ? query.slice(1).trim() : query.trim()
   const ticketKey = !commandsOnly ? ticketKeyIn(searchTerm, knownProjects) : null
 
@@ -184,9 +205,13 @@ export default function CommandPalette({
     // is what keeps this accurate rather than a ref checked after the fact.
     let live = true
     const timer = setTimeout(() => {
-      void findTicket(ticketKey).then((result) => {
-        if (live) setTicketLookup({ key: ticketKey, result })
-      })
+      void findTicket(ticketKey)
+        .then((result) => {
+          if (live) setTicketLookup({ key: ticketKey, result })
+        })
+        .catch(() => {
+          if (live) setTicketLookup({ key: ticketKey, result: null })
+        })
     }, 150)
     return () => {
       live = false
@@ -203,7 +228,7 @@ export default function CommandPalette({
     const { key, summary } = res.value
     return {
       id: `ticket:${key}`,
-      kind: 'ticket',
+      section: 'tickets',
       label: `${key} · ${summary}`,
       searchText: key,
       run: () => onSelectTicket(key)
@@ -220,8 +245,9 @@ export default function CommandPalette({
     if (!open || !startBranchFetch || branchFetchStarted.current) return
     branchFetchStarted.current = true
     let cancelled = false
-    for (const project of projects) {
-      if (project.id === 'general') continue
+    const fetching = projects.filter((p) => p.id !== 'general')
+    setBranchesPending(fetching.length)
+    for (const project of fetching) {
       void listCheckoutBranches(project.id)
         .then((list) => {
           if (cancelled) return
@@ -232,6 +258,9 @@ export default function CommandPalette({
         })
         .catch(() => {
           /* a project this palette can't fetch branches for just contributes none */
+        })
+        .finally(() => {
+          if (!cancelled) setBranchesPending((n) => Math.max(0, n - 1))
         })
     }
     return () => {
@@ -252,7 +281,7 @@ export default function CommandPalette({
       .slice(0, 6)
       .map(({ entry }) => ({
         id: `branch:${entry.projectId}:${entry.branch.name}`,
-        kind: 'branch' as const,
+        section: 'branches' as const,
         label: entry.branch.name,
         sublabel: entry.projectName,
         searchText: entry.branch.name,
@@ -277,9 +306,9 @@ export default function CommandPalette({
         const isTab = openTabKeys.includes(session.key)
         list.push({
           id: `session:${session.key}`,
-          kind: 'session',
+          section: isTab ? 'tabs' : 'sessions',
           label,
-          sublabel: [isTab ? 'open tab' : '', branch].filter(Boolean).join(' · ') || undefined,
+          sublabel: branch || undefined,
           searchText: `${label} ${branch}`,
           run: () => onSelectSession(session.key)
         })
@@ -288,7 +317,7 @@ export default function CommandPalette({
       for (const project of projects) {
         list.push({
           id: `project:${project.id}`,
-          kind: 'project',
+          section: 'projects',
           label: project.name,
           sublabel: project.repoPath,
           searchText: project.name,
@@ -300,7 +329,7 @@ export default function CommandPalette({
     if (onReopenClosedTab) {
       list.push({
         id: 'cmd:reopen-tab',
-        kind: 'command',
+        section: 'commands',
         label: 'Reopen closed tab',
         searchText: 'reopen closed tab undo',
         run: onReopenClosedTab
@@ -309,102 +338,150 @@ export default function CommandPalette({
     list.push(
       {
         id: 'cmd:new-session',
-        kind: 'command',
+        section: 'commands',
         label: 'New session',
         searchText: 'new session',
+        shortcut: comboFor('new-session'),
         run: onNewSession
       },
       {
         id: 'cmd:open-ide',
-        kind: 'command',
+        section: 'commands',
         label: `Open in ${editor}`,
         searchText: `open in ide editor ${editor.toLowerCase()}`,
+        shortcut: comboFor('open-ide'),
         run: onOpenInIde
       },
       {
         id: 'cmd:install-hooks',
-        kind: 'command',
+        section: 'commands',
         label: 'Install hooks',
         searchText: 'install hooks',
         run: onInstallHooks
       },
       {
+        id: 'cmd:inbox',
+        section: 'commands',
+        label: 'Inbox',
+        searchText: 'inbox unread cleared finished questions pull requests tickets',
+        shortcut: comboFor('inbox'),
+        run: onOpenInbox
+      },
+      {
         id: 'cmd:settings',
-        kind: 'command',
+        section: 'commands',
         label: 'Settings',
         searchText: 'settings preferences',
+        shortcut: comboFor('settings'),
         run: onOpenSettings
       },
       {
         id: 'cmd:open-data-folder',
-        kind: 'command',
+        section: 'commands',
         label: 'Open data folder',
         searchText: 'open data folder finder',
         run: onOpenDataFolder
       },
       {
         id: 'cmd:setup',
-        kind: 'command',
+        section: 'commands',
         label: 'Set up Control Room',
         searchText: 'setup set up editor tools hooks onboarding',
         run: onOpenSetup
       },
       {
+        id: 'cmd:grid',
+        section: 'commands',
+        label: gridViewActive ? 'Hide grid' : 'Show grid',
+        searchText: 'show hide grid view sessions',
+        shortcut: comboFor('grid'),
+        run: onToggleGrid
+      },
+      {
         id: 'cmd:keyboard-help',
-        kind: 'command',
-        label: 'Keyboard help',
-        searchText: 'keyboard help shortcuts',
+        section: 'commands',
+        label: 'Keyboard shortcuts',
+        searchText: 'keyboard shortcuts help keys',
+        shortcut: comboFor('help'),
         run: onOpenKeyboardHelp
+      },
+      {
+        id: 'cmd:change-theme',
+        section: 'commands',
+        label: 'Change theme…',
+        searchText: 'change theme colours appearance',
+        stay: true,
+        run: () => {
+          setThemeMode(true)
+          setQuery('')
+          // A mouse click leaves focus on the button that is about to go.
+          setFocusAsk((n) => n + 1)
+        }
       }
     )
-
-    for (const theme of themes) {
-      list.push({
-        id: `cmd:theme:${theme.id}`,
-        kind: 'command',
-        label: `Change theme: ${theme.name}${theme.id === currentThemeId ? ' (current)' : ''}`,
-        searchText: `change theme ${theme.name}`,
-        run: () => onSelectTheme(theme.id)
-      })
-    }
 
     return list
   }, [
     commandsOnly,
     sessions,
     projects,
-    currentThemeId,
+    gridViewActive,
+    onToggleGrid,
     onSelectSession,
     onSelectProject,
     onNewSession,
     onOpenInIde,
     onInstallHooks,
     onOpenSettings,
+    onOpenInbox,
     onOpenDataFolder,
     onOpenSetup,
     editor,
     onOpenKeyboardHelp,
-    onSelectTheme,
     openTabKeys,
     onReopenClosedTab
   ])
 
+  // The theme sub-list: the same filter, over the themes.
+  const themeItems = useMemo<PaletteItem[]>(
+    () =>
+      themes.map((theme) => ({
+        id: `theme:${theme.id}`,
+        section: 'themes' as const,
+        label: theme.name,
+        sublabel: theme.id === currentThemeId ? 'current' : undefined,
+        searchText: theme.name,
+        run: () => onSelectTheme(theme.id)
+      })),
+    [currentThemeId, onSelectTheme]
+  )
+
   const filtered = useMemo(() => {
-    if (searchTerm === '') return items
-    const scored = items
+    const pool = themeMode ? themeItems : items
+    if (searchTerm === '') return pool
+    const scored = pool
       .map((item) => ({ item, score: matchScore(searchTerm, item.searchText) }))
       .filter((s): s is { item: PaletteItem; score: number } => s.score !== null)
     scored.sort((a, b) => a.score - b.score)
     return scored.map((s) => s.item)
-  }, [items, searchTerm])
+  }, [items, themeItems, themeMode, searchTerm])
 
-  // A resolved ticket is the most deliberate match there is — first. Branches
-  // need 3+ characters on purpose (see MIN_BRANCH_QUERY), so they trail the
-  // ordinary matches rather than crowd them out.
-  const results = useMemo(
-    () => [...(ticketItem ? [ticketItem] : []), ...filtered, ...branchItems],
-    [ticketItem, filtered, branchItems]
-  )
+  // Grouped under headings in a fixed order; best match first inside each.
+  const results = useMemo(() => {
+    const all = themeMode
+      ? filtered
+      : [...(ticketItem ? [ticketItem] : []), ...filtered, ...branchItems]
+    return SECTIONS.flatMap((sec) => all.filter((item) => item.section === sec.id))
+  }, [themeMode, ticketItem, filtered, branchItems])
+
+  // A lookup still running shows its heading with a spinner, so a pause reads
+  // as "looking" rather than "nothing there".
+  const loading: Partial<Record<SectionId, boolean>> = themeMode
+    ? {}
+    : {
+        tickets: Boolean(ticketKey) && ticketLookup?.key !== ticketKey,
+        branches: startBranchFetch && branchesPending > 0
+      }
 
   const [prevQuery, setPrevQuery] = useState(query)
   if (query !== prevQuery) {
@@ -416,12 +493,18 @@ export default function CommandPalette({
 
   const runItem = (item: PaletteItem): void => {
     item.run()
-    onClose()
+    if (!item.stay) onClose()
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Escape') {
       e.preventDefault()
+      // Inside the theme list, Esc steps back to the main list first.
+      if (themeMode) {
+        setThemeMode(false)
+        setQuery('')
+        return
+      }
       onClose()
       return
     }
@@ -458,40 +541,86 @@ export default function CommandPalette({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={
-            commandsOnly ? 'Commands…' : 'Search sessions and projects, or type > for commands'
+            themeMode
+              ? 'Change theme…'
+              : commandsOnly
+                ? 'Commands…'
+                : 'Search sessions and projects, or type > for commands'
           }
         />
         <div className="command-palette-list" role="listbox">
-          {results.length === 0 && <div className="command-palette-empty">No matches.</div>}
-          {results.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              role="option"
-              aria-selected={index === highlighted}
-              className={`command-palette-item${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
-              onMouseEnter={() => setHighlighted(index)}
-              onClick={() => runItem(item)}
-            >
-              <span className={`command-palette-item-kind command-palette-item-kind-${item.kind}`}>
-                {item.kind === 'session'
-                  ? 'Session'
-                  : item.kind === 'project'
-                    ? 'Project'
-                    : item.kind === 'ticket'
-                      ? 'Ticket'
-                      : item.kind === 'branch'
-                        ? 'Branch'
-                        : 'Command'}
-              </span>
-              <span className="command-palette-item-label">{item.label}</span>
-              {item.sublabel && (
-                <span className="command-palette-item-sublabel">{item.sublabel}</span>
-              )}
-            </button>
-          ))}
+          {results.length === 0 && !Object.values(loading).some(Boolean) && (
+            <div className="command-palette-empty">No matches.</div>
+          )}
+          {SECTIONS.map((sec) => {
+            const rows = results
+              .map((item, index) => ({ item, index }))
+              .filter(({ item }) => item.section === sec.id)
+            if (rows.length === 0 && !loading[sec.id]) return null
+            return (
+              <div key={sec.id} role="group" aria-label={sec.title} data-palette-section={sec.id}>
+                <div className="command-palette-heading">
+                  <span>{sec.title}</span>
+                  {loading[sec.id] && (
+                    <Icon
+                      name="Loader2"
+                      size={12}
+                      className="command-palette-spinner"
+                      aria-label="Looking"
+                    />
+                  )}
+                </div>
+                {rows.map(({ item, index }) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={index === highlighted}
+                    className={`command-palette-item${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
+                    onMouseEnter={() => setHighlighted(index)}
+                    onClick={() => runItem(item)}
+                  >
+                    <span className="command-palette-item-label">
+                      <Emphasised label={item.label} query={searchTerm} />
+                    </span>
+                    {item.sublabel && (
+                      <span className="command-palette-item-sublabel">{item.sublabel}</span>
+                    )}
+                    {item.shortcut && (
+                      <span className="command-palette-keys" aria-label={item.shortcut}>
+                        {shortcutKeys(item.shortcut).map((k, n) => (
+                          <kbd key={n} className="command-palette-key">
+                            {k}
+                          </kbd>
+                        ))}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )
+          })}
         </div>
       </div>
     </div>
+  )
+}
+
+/** The label with the characters the query matched in bold. */
+function Emphasised({ label, query }: { label: string; query: string }): React.JSX.Element {
+  const ranges = query ? matchRanges(query, label) : null
+  if (!ranges || ranges.length === 0) return <>{label}</>
+  return (
+    <>
+      {splitByRanges(label, ranges).map((part, i) =>
+        part.match ? (
+          <mark key={i} className="command-palette-match">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={i}>{part.text}</span>
+        )
+      )}
+    </>
   )
 }

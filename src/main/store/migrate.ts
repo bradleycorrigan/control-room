@@ -1,9 +1,35 @@
-import type { StateFile, SchemaVersion } from './types'
+import type { StateFile, SchemaVersion, PromptEntry } from './types'
 import { DEFAULT_EDITOR_COMMAND } from './editors'
 
 // The standard Dev Containers CLI (exec/devcontainer.ts).
 export const DEFAULT_DEV_CONTAINER_UP = 'devcontainer up --workspace-folder {folder}'
 export const DEFAULT_DEV_CONTAINER_RUN = 'devcontainer exec --workspace-folder {folder} {agent}'
+
+// Three starting points on a fresh install, so the row under the Home composer
+// is not empty. They are ordinary entries: edit or delete them in Settings.
+export const DEFAULT_PROMPT_LIBRARY: PromptEntry[] = [
+  {
+    id: 'starter-bug',
+    kind: 'template',
+    name: 'Find a bug',
+    text: 'Find the cause of this bug. Explain what you find and don’t change any code yet.\n\nThe bug: ',
+    planMode: true
+  },
+  {
+    id: 'starter-review',
+    kind: 'template',
+    name: 'Review my branch',
+    text: 'Review the changes on this branch against main. List the problems, most serious first.',
+    effort: 'high'
+  },
+  {
+    id: 'starter-tests',
+    kind: 'template',
+    name: 'Write tests',
+    text: 'Add tests for ',
+    model: 'sonnet'
+  }
+]
 
 const CURRENT_VERSION: SchemaVersion = 1
 
@@ -30,7 +56,14 @@ export function migrate(raw: unknown): StateFile {
 
   return {
     version: CURRENT_VERSION,
-    projects: Array.isArray(obj.projects) ? obj.projects : [],
+    projects: Array.isArray(obj.projects)
+      ? obj.projects.map((p) => ({
+          ...p,
+          notes: typeof p.notes === 'string' ? p.notes : '',
+          pinnedLinks: Array.isArray(p.pinnedLinks) ? p.pinnedLinks : [],
+          autoTidyMerged: p.autoTidyMerged === true
+        }))
+      : [],
     sessions: Array.isArray(obj.sessions) ? obj.sessions : [],
     dismissedBackgroundAgentIds: Array.isArray(obj.dismissedBackgroundAgentIds)
       ? obj.dismissedBackgroundAgentIds
@@ -51,6 +84,7 @@ export function migrate(raw: unknown): StateFile {
       themeFollowsSystem: false,
       sessionsView: 'list' as const,
       ticketsView: 'list' as const,
+      sessionTabsPlace: 'top' as const,
       devContainerByDefault: false,
       devContainerUpCommand: DEFAULT_DEV_CONTAINER_UP,
       devContainerRunCommand: DEFAULT_DEV_CONTAINER_RUN,
@@ -63,6 +97,7 @@ export function migrate(raw: unknown): StateFile {
       editor: obj.settings ? ('cursor' as const) : null,
       editorCommand: DEFAULT_EDITOR_COMMAND,
       setupCompletedAt: obj.settings ? Date.now() : null,
+      promptLibrary: DEFAULT_PROMPT_LIBRARY,
       ...(obj.settings ?? {})
     }
   }

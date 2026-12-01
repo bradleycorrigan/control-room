@@ -90,16 +90,13 @@ export function nextGroupColour(layout: TabLayout): LabelId {
 }
 
 /**
- * Tabs the strip hides: those in a collapsed group, except the one you're
- * on, so the screen you're looking at always has its tab.
+ * Tabs the strip hides: every tab in a collapsed group, the one you're on
+ * included, so you can fold a group away from inside it. The group's pill
+ * then says it holds the session on screen.
  */
-export function hiddenTabs(
-  order: string[],
-  layout: TabLayout,
-  activeKey: string | null
-): Set<string> {
+export function hiddenTabs(order: string[], layout: TabLayout): Set<string> {
   const collapsed = new Set(layout.groups.filter((g) => g.collapsed).map((g) => g.id))
-  return new Set(order.filter((k) => k !== activeKey && collapsed.has(layout.groupOf[k] ?? '')))
+  return new Set(order.filter((k) => collapsed.has(layout.groupOf[k] ?? '')))
 }
 
 /** The colour a tab shows: its group's, else its own. */
@@ -122,4 +119,23 @@ export const LABEL_NAMES: Record<LabelId, string> = {
 /** A group's name, or its colour when it has none: "Red group". */
 export function groupLabel(group: TabGroup): string {
   return group.name.trim() || `${LABEL_NAMES[group.colour]} group`
+}
+
+/**
+ * The tabs in order, cut into runs: a group's tabs together under it, and a
+ * run of one for each tab outside a group. The strip and the sidebar's Open
+ * page both draw from this.
+ */
+export function tabRuns<T extends { key: string }>(
+  tabs: T[],
+  layout: TabLayout
+): { group: TabGroup | null; items: { session: T; index: number }[] }[] {
+  const runs: { group: TabGroup | null; items: { session: T; index: number }[] }[] = []
+  tabs.forEach((session, index) => {
+    const group = layout.groups.find((g) => g.id === layout.groupOf[session.key]) ?? null
+    const last = runs[runs.length - 1]
+    if (group && last?.group?.id === group.id) last.items.push({ session, index })
+    else runs.push({ group, items: [{ session, index }] })
+  })
+  return runs
 }

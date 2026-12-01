@@ -1,6 +1,12 @@
 import { app } from 'electron'
 import { run } from './run'
 import type { ShipResult } from './ship'
+import {
+  blockedReason,
+  prStatusChips,
+  type PrStatusChips,
+  type PrStatusJson
+} from './prStatusChips'
 
 /**
  * What can be done to an open pull request from the PR panel: merge it,
@@ -20,6 +26,8 @@ export interface PrStatus {
   headRefName: string | null
   /** `owner/name` of the repo the PR is in. */
   repository: string | null
+  /** The status strip: checks, review and mergeability. */
+  chips: PrStatusChips
 }
 
 export type PrStatusResult = { ok: true; value: PrStatus } | { ok: false; error: string }
@@ -39,46 +47,48 @@ function repoOf(url: string): string | null {
   return /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(url)?.[1] ?? null
 }
 
-/**
- * GitHub's mergeStateStatus, in words. Only CLEAN, UNSTABLE (a check that
- * isn't required failed) and HAS_HOOKS can be merged without an override.
- */
-export function blockedReason(
-  mergeable: string | undefined,
-  mergeStateStatus: string | undefined,
-  reviewDecision: string | undefined
-): string | null {
-  if (mergeable === 'CONFLICTING' || mergeStateStatus === 'DIRTY') return 'Has merge conflicts.'
-  switch (mergeStateStatus) {
-    case 'CLEAN':
-    case 'UNSTABLE':
-    case 'HAS_HOOKS':
-      return null
-    case 'BEHIND':
-      return 'Behind its base branch: update it on GitHub first.'
-    case 'DRAFT':
-      return 'Still a draft.'
-    case 'BLOCKED':
-      return reviewDecision === 'REVIEW_REQUIRED' || reviewDecision === 'CHANGES_REQUESTED'
-        ? reviewDecision === 'CHANGES_REQUESTED'
-          ? 'Changes requested.'
-          : 'Waiting on a review.'
-        : 'Waiting on required checks.'
-    default:
-      // UNKNOWN: GitHub is still working it out.
-      return 'GitHub is still checking whether it can merge.'
-  }
-}
+const methodCache = new Map<string, MergeMethod>()
 
 export async function pullRequestStatus(cwd: string, pr: number | string): Promise<PrStatusResult> {
   if (isFixture()) {
+    // The fixture's PRs, by number or address: #7 has a conflict and a failing
+    // check, anything else is clean with one check still running.
+    const conflict = String(pr).endsWith('/pull/7')
+    const pv: PrStatusJson = conflict
+      ? {
+          statusCheckRollup: [
+            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
+            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }
+          ],
+          reviewDecision: 'CHANGES_REQUESTED',
+          mergeable: 'CONFLICTING',
+          mergeStateStatus: 'DIRTY'
+        }
+      : {
+          statusCheckRollup: [
+            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
+            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
+            { __typename: 'StatusContext', state: 'SUCCESS' },
+            { __typename: 'CheckRun', status: 'IN_PROGRESS', conclusion: '' }
+          ],
+          reviewDecision: 'APPROVED',
+          mergeable: 'MERGEABLE',
+          mergeStateStatus: 'CLEAN'
+        }
+    const chips = prStatusChips(pv)
     return {
       ok: true,
       value: {
         method: 'squash',
-        blocked: null,
+        blocked: blockedReason(
+          pv.mergeable ?? undefined,
+          pv.mergeStateStatus ?? undefined,
+          pv.reviewDecision ?? undefined,
+          chips.failed
+        ),
         headRefName: 'fixture/ready',
-        repository: 'example/fixture'
+        repository: 'example/fixture',
+        chips
       }
     }
   }
@@ -89,7 +99,7 @@ export async function pullRequestStatus(cwd: string, pr: number | string): Promi
       'view',
       String(pr),
       '--json',
-      'url,mergeable,mergeStateStatus,reviewDecision,headRefName'
+      'url,mergeable,mergeStateStatus,reviewDecision,headRefName,statusCheckRollup'
     ],
     { cwd, timeoutMs: 20_000 }
   )
@@ -100,6 +110,7 @@ export async function pullRequestStatus(cwd: string, pr: number | string): Promi
     mergeStateStatus?: string
     reviewDecision?: string
     headRefName?: string
+    statusCheckRollup?: unknown
   }
   try {
     pv = JSON.parse(view.stdout)
@@ -107,8 +118,10 @@ export async function pullRequestStatus(cwd: string, pr: number | string): Promi
     return { ok: false, error: 'gh gave an answer that could not be read.' }
   }
   const repository = pv.url ? repoOf(pv.url) : null
-  let method: MergeMethod | null = null
-  if (repository) {
+  const chips = prStatusChips(pv)
+  let method: MergeMethod | null = repository ? (methodCache.get(repository) ?? null) : null
+  // A repo's allowed methods hardly ever change; the panel asks every 30 seconds.
+  if (repository && !method) {
     const repo = await run(
       'gh',
       [
@@ -132,16 +145,18 @@ export async function pullRequestStatus(cwd: string, pr: number | string): Promi
     } catch {
       method = null
     }
+    if (method) methodCache.set(repository, method)
   }
   return {
     ok: true,
     value: {
       method,
       blocked: method
-        ? blockedReason(pv.mergeable, pv.mergeStateStatus, pv.reviewDecision)
+        ? blockedReason(pv.mergeable, pv.mergeStateStatus, pv.reviewDecision, chips.failed)
         : 'This repo allows no merge method Control Room can use.',
       headRefName: pv.headRefName ?? null,
-      repository
+      repository,
+      chips
     }
   }
 }

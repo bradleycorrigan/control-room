@@ -155,3 +155,53 @@
 .md-table tbody tr:last-child td {
   border-bottom: none;
 }
+
+/* [[DSD-718]] and [[session name]] in a note. A quiet chip, not an underline,
+   so it reads as a link to something inside the app rather than the web. */
+.md-wikilink {
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.md-wikilink:hover,
+.md-wikilink:focus-visible {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.md-wikilink--plain {
+  background: none;
+  color: inherit;
+  cursor: inherit;
+}
+
+/* A path in Claude's reply that exists: two quiet actions on hover or focus. */
+.md-path-actions {
+  display: inline-flex;
+  gap: var(--space-8);
+  margin-left: var(--space-8);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+.md-path:hover .md-path-actions,
+.md-path:focus-within .md-path-actions {
+  opacity: 1;
+}
+.md-path-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.md-path-action:hover,
+.md-path-action:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}

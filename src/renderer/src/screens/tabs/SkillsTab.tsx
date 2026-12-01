@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { listProjects, listSkills, readSkill, type SkillInfo } from '../../api'
+import { getSkillUsage, listProjects, listSkills, readSkill, type SkillInfo } from '../../api'
+import { Card, Count, EmptyState, Input } from '../../components/primitives'
 import { requestOpenFile } from './openFileBus'
-import NewSkillDialog from '../../components/NewSkillDialog'
+import NewSkillBar from '../../components/NewSkillBar'
 import DocReader from '../../components/DocReader'
-import './doc-rows.css'
 import type { ToastAction } from '../../state/useToasts'
 import './SkillsTab.css'
 
@@ -11,8 +11,6 @@ interface Props {
   projectId: string
   pushToast: (message: string, action?: ToastAction) => void
 }
-
-type ScopeFilter = 'all' | 'global' | 'project'
 
 // Read-only rows from ~/.claude/skills/, <project>/.claude/skills/ and
 // plugin skill directories (plan 2.2, Skills paragraph). Clicking a row opens
@@ -50,7 +48,10 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
   const [skills, setSkills] = useState<SkillInfo[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all')
+  const [search, setSearch] = useState('')
+  // Sessions per skill name over the last 30 days. null until the scan is back,
+  // so the cards show first and fill in their usage line after.
+  const [usage, setUsage] = useState<Record<string, number> | null>(null)
   const [repoPath, setRepoPath] = useState<string | null>(null)
   const [showNewSkill, setShowNewSkill] = useState(false)
   const [reading, setReading] = useState<SkillInfo | null>(null)
@@ -99,37 +100,53 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
         setRepoPath(null)
       })
 
+    getSkillUsage()
+      .then((result) => {
+        if (!cancelled) setUsage(result)
+      })
+      .catch(() => {
+        if (!cancelled) setUsage(null)
+      })
+
     return () => {
       cancelled = true
       cancel()
     }
   }, [projectId, reload])
 
-  const filtered = useMemo(() => {
-    if (scopeFilter === 'all') return skills
-    return skills.filter((skill) => skill.scope === scopeFilter)
-  }, [skills, scopeFilter])
+  const query = search.trim().toLowerCase()
+  const sections = useMemo(() => {
+    const matches = (skill: SkillInfo): boolean =>
+      !query ||
+      skill.name.toLowerCase().includes(query) ||
+      skill.description.toLowerCase().includes(query)
+    return [
+      {
+        id: 'project',
+        title: 'This project',
+        skills: skills.filter((x) => x.scope === 'project' && matches(x))
+      },
+      {
+        id: 'global',
+        title: 'Everywhere',
+        skills: skills.filter((x) => x.scope === 'global' && matches(x))
+      }
+    ].filter((section) => section.skills.length > 0)
+  }, [skills, query])
+
+  const flat = useMemo(() => sections.flatMap((section) => section.skills), [sections])
 
   return (
-    <div className="skills-tab">
+    <div className={`skills-tab${reading ? ' skills-tab--reading' : ''}`}>
       <div className="skills-tab-toolbar">
-        <div className="skills-tab-filters" role="group" aria-label="Filter skills by scope">
-          <FilterPill
-            label="All"
-            active={scopeFilter === 'all'}
-            onClick={() => setScopeFilter('all')}
-          />
-          <FilterPill
-            label="Global"
-            active={scopeFilter === 'global'}
-            onClick={() => setScopeFilter('global')}
-          />
-          <FilterPill
-            label="Project"
-            active={scopeFilter === 'project'}
-            onClick={() => setScopeFilter('project')}
-          />
-        </div>
+        <Input
+          type="search"
+          className="skills-tab-search"
+          placeholder="Search skills"
+          aria-label="Search skills"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         <button
           type="button"
           className="skills-tab-new-button"
@@ -140,7 +157,7 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
       </div>
 
       {showNewSkill && (
-        <NewSkillDialog
+        <NewSkillBar
           projectId={projectId}
           hasProject={repoPath !== null}
           onClose={() => setShowNewSkill(false)}
@@ -151,73 +168,87 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
         />
       )}
 
-      {loading && <div className="skills-tab-muted">Loading skills…</div>}
-      {!loading && error && <div className="skills-tab-error">{error}</div>}
+      <div className={`skills-body${reading ? ' skills-body--reading' : ''}`}>
+        <div className="skills-list">
+          {loading && <div className="skills-tab-muted">Loading skills…</div>}
+          {!loading && error && <div className="skills-tab-error">{error}</div>}
 
-      {!loading && !error && skills.length === 0 && (
-        <div className="skills-tab-empty">No skills found for this project.</div>
-      )}
-
-      {!loading && !error && skills.length > 0 && filtered.length === 0 && (
-        <div className="skills-tab-empty">No skills match this filter.</div>
-      )}
-
-      {!loading && !error && filtered.length > 0 && (
-        <div className="doc-rows">
-          {filtered.map((skill) => (
-            <SkillRow
-              key={`${skill.scope}:${skill.path}`}
-              skill={skill}
-              onOpen={() => setReading(skill)}
+          {!loading && !error && skills.length === 0 && (
+            <EmptyState
+              icon="BookOpen"
+              art="no-skills"
+              title="No skills yet"
+              body="Skills you add to this project or to your own folder show up here."
             />
-          ))}
+          )}
+
+          {!loading && !error && skills.length > 0 && sections.length === 0 && (
+            <EmptyState
+              icon="SearchX"
+              art="no-results"
+              title="No skills match"
+              body={`Nothing matches "${search.trim()}". Try a shorter search.`}
+            />
+          )}
+
+          {!loading &&
+            !error &&
+            sections.map((section) => (
+              <section
+                key={section.id}
+                className="skills-tab-section"
+                data-skills-section={section.id}
+              >
+                <h3 className="skills-tab-heading">
+                  {section.title}{' '}
+                  <Count value={section.skills.length} className="skills-tab-count" />
+                </h3>
+                <div className="skills-tab-grid">
+                  {section.skills.map((skill) => (
+                    <SkillCard
+                      key={`${skill.scope}:${skill.path}`}
+                      skill={skill}
+                      usage={usage}
+                      selected={reading?.path === skill.path}
+                      onOpen={() => setReading(skill)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
         </div>
-      )}
-
-      {reading &&
-        (() => {
-          const relPath =
-            reading.scope === 'project' ? toProjectRelativePath(repoPath, reading.path) : null
-          return (
-            <DocReader
-              key={reading.path}
-              title={reading.name}
-              location={`${tildify(reading.path)}/SKILL.md`}
-              load={() => readSkill(projectId, reading.path)}
-              onOpenInFiles={
-                relPath
-                  ? () => {
-                      setReading(null)
-                      requestOpenFile(projectId, relPath)
-                    }
-                  : undefined
-              }
-              onClose={() => setReading(null)}
-            />
-          )
-        })()}
+        {reading &&
+          (() => {
+            const relPath =
+              reading.scope === 'project' ? toProjectRelativePath(repoPath, reading.path) : null
+            const at = flat.findIndex((x) => x.path === reading.path)
+            const step = (delta: -1 | 1): void => {
+              const next = flat[at < 0 ? (delta === 1 ? 0 : flat.length - 1) : at + delta]
+              if (next) setReading(next)
+            }
+            return (
+              <DocReader
+                key={reading.path}
+                inline
+                title={reading.name}
+                location={`${tildify(reading.path)}/SKILL.md`}
+                load={() => readSkill(projectId, reading.path)}
+                onOpenInFiles={
+                  relPath
+                    ? () => {
+                        setReading(null)
+                        requestOpenFile(projectId, relPath)
+                      }
+                    : undefined
+                }
+                onStep={flat.length > 1 ? step : undefined}
+                position={at >= 0 ? `${at + 1} of ${flat.length}` : undefined}
+                onClose={() => setReading(null)}
+              />
+            )
+          })()}
+      </div>
     </div>
-  )
-}
-
-function FilterPill({
-  label,
-  active,
-  onClick
-}: {
-  label: string
-  active: boolean
-  onClick: () => void
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      className={'skills-tab-pill' + (active ? ' skills-tab-pill-active' : '')}
-      aria-pressed={active}
-      onClick={onClick}
-    >
-      {label}
-    </button>
   )
 }
 
@@ -226,12 +257,30 @@ function tildify(p: string): string {
   return p.replace(/^\/Users\/[^/]+/, '~')
 }
 
-/** One skill: its name and what it's for, then where it comes from and how big it is. */
-function SkillRow({ skill, onOpen }: { skill: SkillInfo; onOpen: () => void }): React.JSX.Element {
+/** What the last 30 days of transcripts say about one skill. Empty until they have been read. */
+function usageLabel(usage: Record<string, number> | null, name: string): string {
+  if (!usage) return ''
+  const n = usage[name] ?? 0
+  if (n === 0) return 'not used in 30 days'
+  return `used in ${n} ${n === 1 ? 'session' : 'sessions'} · 30 days`
+}
+
+/** One skill as a card: its name and what it is for, then how it has been used and how big it is. */
+function SkillCard({
+  skill,
+  usage,
+  selected,
+  onOpen
+}: {
+  skill: SkillInfo
+  usage: Record<string, number> | null
+  selected: boolean
+  onOpen: () => void
+}): React.JSX.Element {
   const fileCountLabel = skill.fileCount === 1 ? '1 file' : `${skill.fileCount} files`
   return (
-    <div
-      className="doc-row"
+    <Card
+      className="skill-card"
       role="button"
       tabIndex={0}
       data-skill={skill.name}
@@ -243,19 +292,16 @@ function SkillRow({ skill, onOpen }: { skill: SkillInfo; onOpen: () => void }): 
         }
       }}
       aria-label={`Read ${skill.name}`}
+      aria-current={selected ? 'true' : undefined}
     >
-      <div className="doc-row-main">
-        <span className="doc-row-title">{skill.name}</span>
-        {skill.description && (
-          <span className="doc-row-sub" title={skill.description}>
-            {skill.description}
-          </span>
-        )}
-      </div>
-      <div className="doc-row-meta">
-        <span>{skill.scope === 'global' ? 'Global' : 'Project'}</span>
+      <span className="skill-card-name">{skill.name}</span>
+      <span className="skill-card-desc" title={skill.description}>
+        {skill.description}
+      </span>
+      <div className="skill-card-footer">
+        <span data-skill-usage>{usageLabel(usage, skill.name)}</span>
         <span>{fileCountLabel}</span>
       </div>
-    </div>
+    </Card>
   )
 }

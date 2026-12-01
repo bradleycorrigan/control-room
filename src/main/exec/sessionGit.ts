@@ -71,3 +71,53 @@ export async function handoffGitSummary(
 
   return { commits, commitsCapped, filesChanged, added, removed }
 }
+
+export interface SessionBranchSummary {
+  branch: string | null
+  /** True when the branch tracks a branch on the remote. */
+  hasUpstream: boolean
+  ahead: number
+  behind: number
+  /** With no upstream: commits on the branch that its base branch doesn't have. */
+  unpushed: number | null
+}
+
+/**
+ * Where a session's branch stands, from two cheap git calls (no file listing).
+ * With an upstream: ahead and behind it. Without: how many commits it holds
+ * beyond `baseRef`, which is what a push would send.
+ */
+export async function sessionBranchSummary(
+  worktreePath: string,
+  baseRef: string
+): Promise<SessionBranchSummary> {
+  const out: SessionBranchSummary = {
+    branch: null,
+    hasUpstream: false,
+    ahead: 0,
+    behind: 0,
+    unpushed: null
+  }
+  const res = await run('git', ['-C', worktreePath, 'status', '--porcelain=v2', '-b', '-uno'])
+  if (res.code !== 0) return out
+  for (const line of res.stdout.split('\n')) {
+    if (line.startsWith('# branch.head ')) {
+      const head = line.slice('# branch.head '.length)
+      out.branch = head === '(detached)' ? null : head
+    } else if (line.startsWith('# branch.upstream ')) {
+      out.hasUpstream = true
+    } else if (line.startsWith('# branch.ab ')) {
+      const m = /^# branch\.ab \+(\d+) -(\d+)$/.exec(line)
+      if (m) {
+        out.ahead = Number(m[1])
+        out.behind = Number(m[2])
+      }
+    }
+  }
+  if (!out.hasUpstream) {
+    const count = await run('git', ['-C', worktreePath, 'rev-list', '--count', `${baseRef}..HEAD`])
+    const n = Number(count.stdout.trim())
+    out.unpushed = count.code === 0 && Number.isFinite(n) ? n : null
+  }
+  return out
+}

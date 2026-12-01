@@ -36,6 +36,12 @@
   pointer-events: none;
 }
 
+/* With tabs in the sidebar there is no strip: the header stands alone, a
+   little below the panel's edge, rounded all round. */
+.cr-session-screen--no-strip .cr-session-body > .session-detail {
+  padding-top: var(--space-8);
+}
+
 /* The header meets the active tab directly; the screen's own top padding
    (styles.css) would float the tab above it. */
 .cr-session-body > .session-detail {
@@ -44,6 +50,8 @@
 }
 
 .cr-tabs {
+  /* The tabs' offsetParent, so SessionTabs measures their places from here. */
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 2px;
@@ -189,9 +197,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cr-tab-rename {
+/* The compact InlineRename field: a tab's title and a card's. */
+.inline-rename-field {
   flex: 1;
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   padding: 2px 6px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
@@ -209,22 +220,14 @@
   white-space: nowrap;
 }
 
-/* Something new in a tab you're not looking at: brighter, heavier title and
-   an accent dot — the tab-sized version of the unread card highlight. */
+/* Something new in a tab you're not looking at: brighter, heavier title. The
+   status dot beside it draws filled when unread. */
 .cr-tab--unread {
   color: var(--text);
 }
 
 .cr-tab--unread .cr-tab-title {
   font-weight: var(--text-title-weight);
-}
-
-.cr-tab-unread {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
 }
 
 .cr-tab-close {
@@ -246,16 +249,6 @@
 .cr-tab:hover .cr-tab-close,
 .cr-tab--active .cr-tab-close {
   opacity: 1;
-}
-
-/* The unread dot and the close button share the end of the tab; pointing at
-   it swaps the dot for the button rather than showing both. */
-.cr-tab--unread:hover .cr-tab-unread {
-  display: none;
-}
-
-.cr-tab--unread:not(:hover) .cr-tab-close {
-  display: none;
 }
 
 .cr-tab-close:hover {
@@ -305,11 +298,6 @@
   color: var(--text-muted);
 }
 
-.cr-tab--unread:hover .cr-tab-pin,
-.cr-tab--unread:not(:hover) .cr-tab-pin {
-  display: none;
-}
-
 /* --- Colour. A line in the tab's colour (--tab-colour, set inline from a
    --label-* token) along the bottom of the strip, on the edge the header
    meets. Under a group it runs unbroken beneath the label and every tab,
@@ -333,30 +321,55 @@
   align-items: flex-end;
   gap: 2px;
   flex: 0 1 auto;
-  min-width: 0;
+  /* Never narrower than its own label and tabs (each tab stops at 120px).
+     At min-width 0 a narrow window shrank the group's box under them, and
+     the next group's pill was drawn on top of its tabs. The strip scrolls
+     sideways instead. */
+  min-width: min-content;
 }
 
 .cr-tab-group-label {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
   flex: none;
-  max-width: 160px;
+  max-width: 180px;
   height: 34px;
-  padding: 0 var(--space-12);
+  padding: 0 var(--space-4);
   border: none;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: transparent;
-  color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--text-label-size);
-  font-weight: var(--text-title-weight);
   cursor: pointer;
   user-select: none;
 }
 
-.cr-tab-group-label:hover {
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+/* The group's name: a short filled pill in its colour, shorter than a tab
+   and with no tab shape, so it reads as a label rather than a tab. */
+.cr-tab-group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tab-colour) 22%, transparent);
+  color: color-mix(in srgb, var(--tab-colour) 70%, var(--text));
+  font-size: 12px;
+  font-weight: var(--text-title-weight);
+  transition: background var(--motion-fast) var(--motion-easing);
+}
+
+.cr-tab-group-label:hover .cr-tab-group-pill {
+  background: color-mix(in srgb, var(--tab-colour) 34%, transparent);
+}
+
+/* Folded with the session on screen inside it: a ring in the group's colour
+   and full-strength text, so you can see where the tab you're on went. */
+.cr-tab-group-pill--current {
+  box-shadow: inset 0 0 0 1.5px var(--tab-colour);
+  color: var(--text);
 }
 
 .cr-tab-group-label:focus-visible {
@@ -364,17 +377,12 @@
   outline-offset: -2px;
 }
 
-/* Folded: the hidden tabs' loudest status and their count, kept together. */
+/* Folded: the hidden tabs' loudest status and their count, inside the pill. */
 .cr-tab-group-folded {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--text-muted);
+  gap: var(--space-4);
   font-weight: var(--text-label-weight);
-}
-
-.cr-tab-group-label--unread .cr-tab-group-folded {
-  color: var(--text);
 }
 
 /* A rounded square, so it never reads as a status dot. */
@@ -536,4 +544,15 @@
   color: var(--text-muted);
   font-size: var(--text-caption-size);
   font-weight: var(--text-label-weight);
+}
+
+/* No strip, no tab to meet: the header keeps all four corners, whatever a
+   strip measured before the tabs moved to the sidebar. */
+.cr-session-screen--no-strip .session-detail-header {
+  border-radius: var(--radius-lg);
+}
+
+.cr-group-swatch {
+  display: inline-flex;
+  flex: none;
 }

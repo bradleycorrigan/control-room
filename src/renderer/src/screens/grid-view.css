@@ -1,0 +1,462 @@
+/* The grid's two layouts. Every colour is a token; nothing here sets a
+   coloured edge on a box. Motion is the FLIP in GridView.tsx, timed by
+   --motion-medium, so reduced motion turns it off there. */
+
+.cr-grid-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.cr-grid-empty {
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-16);
+}
+
+.cr-grid-topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.cr-grid-topbar > :last-child {
+  justify-self: end;
+}
+
+.cr-grid-topbar-count {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Urgency: the bento ---- */
+
+.cr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-auto-rows: 160px;
+  grid-auto-flow: row dense;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  overflow-y: auto;
+  min-height: 0;
+  align-content: start;
+}
+
+.cr-grid-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-ui);
+  color: inherit;
+  padding: var(--space-12);
+}
+
+.cr-grid-tile--needs {
+  grid-column: span 2;
+  grid-row: span 2;
+  background: var(--surface-raised);
+}
+
+.cr-grid-tile--turn,
+.cr-grid-tile--working {
+  grid-column: span 2;
+}
+
+.cr-grid-tile:hover {
+  background: var(--surface-raised);
+}
+
+.cr-grid-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cr-grid-tile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.cr-grid-tile-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.cr-grid-tile-needs {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  font-weight: 600;
+  color: var(--status-attention);
+  background: var(--bg-sunken);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-8);
+  white-space: nowrap;
+}
+
+.cr-grid-tile-time {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cr-grid-tile-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cr-grid-tile-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.cr-grid-tile-title {
+  min-width: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: var(--text-label-weight);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-grid-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.cr-grid-tile-branch {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-grid-tile-project {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* The small tile hides its branch: title, status and time are the whole job. */
+.cr-grid-tile--rest .cr-grid-tile-branch {
+  display: none;
+}
+
+.cr-grid-tile-question {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cr-grid-tile-reply {
+  margin: var(--space-4) 0 0;
+  flex: 1;
+  min-height: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cr-grid-tile-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: var(--term-bg);
+  border-radius: var(--radius-sm);
+  padding: var(--space-8);
+  margin-top: var(--space-4);
+  overflow: hidden;
+}
+
+.cr-grid-tile-preview pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  line-height: 1.5;
+  color: var(--term-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cr-grid-tile-note {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-faint);
+}
+
+.cr-grid-tile-actions {
+  margin-top: var(--space-4);
+  display: flex;
+  justify-content: flex-start;
+}
+
+.cr-grid-reply {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+}
+
+.cr-grid-reply-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cr-grid-reply-error {
+  flex-basis: 100%;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--status-error);
+}
+
+/* ---- Activity: one lane per running session ---- */
+
+.cr-lanes {
+  --lane-who: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-16);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.cr-lanes-axis,
+.cr-lane {
+  display: grid;
+  grid-template-columns: var(--lane-who) 1fr;
+  column-gap: var(--space-16);
+}
+
+.cr-lanes-axis-strip {
+  position: relative;
+  height: var(--text-meta-line);
+}
+
+.cr-lanes-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cr-lanes-tick--first {
+  transform: none;
+}
+
+.cr-lanes-tick--last {
+  transform: translateX(-100%);
+}
+
+.cr-lane {
+  align-items: center;
+  min-height: 56px;
+  padding: var(--space-4) 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.cr-lane:hover {
+  background: var(--surface);
+}
+
+.cr-lane:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cr-lane-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-left: var(--space-8);
+}
+
+.cr-lane-title {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: var(--text-label-weight);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-lane-project {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}
+
+.cr-lane-strip {
+  position: relative;
+  height: 36px;
+  margin-right: var(--space-8);
+}
+
+/* A faint line every minute, a firmer one every 15. */
+.cr-lane-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 25%),
+    repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(100% / 60));
+  opacity: 0.45;
+  border-bottom: 1px solid var(--border);
+}
+
+.cr-lane-empty {
+  position: absolute;
+  left: var(--space-8);
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
+}
+
+.cr-lane-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 11px;
+  margin-left: -5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cr-lane-mark i {
+  display: block;
+  background: var(--text-muted);
+}
+
+/* Each kind has its own shape and height as well as its own colour. */
+.cr-lane-mark[data-kind='tool'] i {
+  width: 2px;
+  height: 10px;
+  background: var(--text-faint);
+}
+
+.cr-lane-mark[data-kind='edit'] i {
+  width: 3px;
+  height: 18px;
+  background: var(--term-ansi-5);
+}
+
+.cr-lane-mark[data-kind='reply'] i {
+  width: 5px;
+  height: 28px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.cr-lane-mark[data-kind='prompt'] i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--status-done);
+}
+
+.cr-lane-mark[data-kind='question'] i {
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--status-attention);
+}
+
+.cr-lanes-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+  margin-top: var(--space-12);
+  padding-left: calc(var(--lane-who) + var(--space-16));
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}
+
+.cr-lanes-key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.cr-lane-mark--key {
+  position: static;
+  height: 18px;
+  margin: 0;
+}
+
+.cr-lane-tip {
+  position: fixed;
+  z-index: var(--layer-tooltip);
+  transform: translate(-50%, calc(-100% - 6px));
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.cr-lane-tip-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}

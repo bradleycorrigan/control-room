@@ -124,3 +124,24 @@
 .cr-pill-folder-main .cr-pr-chip-dot {
   flex: none;
 }
+
+/* The worst check state, as a small dot after the PR's state. The words are
+   in the tooltip and for screen readers. */
+.cr-pr-chip-checks {
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-2);
+  border-radius: var(--radius-pill);
+}
+
+.cr-pr-chip-checks--passing {
+  background: var(--status-done);
+}
+
+.cr-pr-chip-checks--running {
+  background: var(--status-working);
+}
+
+.cr-pr-chip-checks--failing {
+  background: var(--status-error);
+}

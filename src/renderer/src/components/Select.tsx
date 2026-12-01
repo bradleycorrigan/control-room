@@ -18,7 +18,8 @@ export default function Select({
   className = '',
   disabled = false,
   'aria-label': ariaLabel,
-  title
+  title,
+  icons
 }: {
   value: string
   onChange: (e: { target: { value: string } }) => void
@@ -28,6 +29,8 @@ export default function Select({
   'aria-label'?: string
   /** What the picker's search box says ("Status…"); the aria-label when left out. */
   title?: string
+  /** A small mark for each choice in the list (an avatar, a status glyph), by value. */
+  icons?: Record<string, React.ReactNode>
 }): React.JSX.Element {
   // The button it opens from, while open.
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
@@ -59,7 +62,12 @@ export default function Select({
           title={name}
           options={options
             .filter((o) => !o.disabled)
-            .map((o) => ({ value: o.value, label: o.label, checked: o.value === value }))}
+            .map((o) => ({
+              value: o.value,
+              label: o.label,
+              icon: icons?.[o.value],
+              checked: o.value === value
+            }))}
           onPick={(v) => {
             if (v !== value) onChange({ target: { value: v } })
           }}

@@ -39,7 +39,9 @@
 
 .cr-active-grid > .session-card > .session-card-bottom {
   grid-row: 4;
-  align-self: end;
+  /* Stretch, not end: a card with a PR chip is taller, and bottom-aligning
+     would start its footer higher than its neighbours'. */
+  align-self: stretch;
 }
 
 .cr-session-card {
@@ -211,18 +213,73 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  /* As tall as the Start button, so the footer is one height either way. */
+  min-height: 28px;
   font-size: var(--text-meta-size);
   color: var(--text-muted);
 }
 
+/* Start a session: muted like the status line it stands in for, full
+   text colour when you point at the card (accent as text isn't held to
+   4.5:1 in every theme). The card itself is the button. */
 .cr-ticket-card-start {
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: color var(--motion-fast) var(--motion-easing);
+}
+
+.cr-ticket-card:hover .cr-ticket-card-start,
+.cr-ticket-card:focus-visible .cr-ticket-card-start {
+  color: var(--text);
+}
+
+.cr-ticket-card-session {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.cr-ticket-card-time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Card-title size, two lines then an ellipsis. The min-height keeps a
+   one-line title from pulling the footer up. */
+.cr-ticket-card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: var(--text-heading-weight);
+  color: var(--text);
+  min-height: calc(2 * var(--text-heading-line));
+}
+
+.cr-ticket-card-state {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .cr-ticket-card-view {
   position: absolute;
   top: var(--space-16);
   right: var(--space-16);
+  opacity: 0;
+}
+
+/* Only on hover or keyboard focus; still a tab stop while hidden. */
+.cr-ticket-card-wrap:hover .cr-ticket-card-view,
+.cr-ticket-card-wrap:focus-within .cr-ticket-card-view {
+  opacity: 1;
 }
 
 /* Work state on the foot row: the ticket's pull request, when Jira knows of
@@ -231,7 +288,6 @@
    as every status is. */
 
 .cr-ticket-card-pr {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
@@ -269,14 +325,4 @@
 
 .cr-ticket-card-pr--merged .cr-ticket-card-pr-dot {
   background: var(--accent);
-}
-
-/* A ticket card's details under its summary: status, epic, estimate, when it changed. */
-.cr-ticket-card-meta {
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-meta-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

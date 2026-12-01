@@ -1,0 +1,236 @@
+/* The Overview's header band, and the note and pinned links beneath it.
+   Calm on purpose: no boxes around the note, no accent colour, links and
+   hints that show on hover or focus. */
+
+.project-overview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16) var(--space-32);
+  padding: var(--space-16) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.project-overview-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16) var(--space-32);
+  margin: 0;
+}
+
+.project-overview-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-overview-fact dt {
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+}
+
+.project-overview-fact dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0;
+  font-size: var(--text-label-size);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-overview-mono {
+  font-family: var(--font-mono);
+}
+
+.project-overview-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--status-idle);
+}
+
+.project-overview-dot--running {
+  background: var(--status-working);
+}
+
+.project-overview-links {
+  display: flex;
+  gap: var(--space-16);
+}
+
+.project-overview-links button {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-label-size);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--motion-easing);
+}
+
+.project-overview-links button:hover {
+  color: var(--text);
+}
+
+.project-overview-links button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---- Notes ---- */
+
+.project-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+  max-width: 720px;
+}
+
+.project-note-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+
+.project-note-head .overview-section-header {
+  margin-bottom: 0;
+}
+
+.project-note-saved {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.project-note-read {
+  position: relative;
+  padding: var(--space-8) var(--space-12);
+  margin: 0 calc(-1 * var(--space-12));
+  border-radius: var(--radius-md);
+  cursor: text;
+  transition: background var(--motion-fast) var(--motion-easing);
+}
+
+.project-note-read:hover,
+.project-note-read:focus-visible {
+  background: var(--surface);
+}
+
+.project-note-read:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.project-note-empty {
+  color: var(--text-muted);
+  font-size: var(--text-body-size);
+}
+
+.project-note-hint {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-12);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.project-note-read:hover .project-note-hint,
+.project-note-read:focus-visible .project-note-hint {
+  opacity: 1;
+}
+
+.project-note-input {
+  font-family: var(--font-mono);
+  font-size: var(--text-label-size);
+  line-height: 1.6;
+  resize: none;
+  overflow: hidden;
+}
+
+/* ---- Pinned links ---- */
+
+.project-links-list {
+  list-style: none;
+  margin: 0 0 var(--space-8);
+  padding: 0;
+}
+
+.project-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 36px;
+  border-radius: var(--radius-md);
+}
+
+.project-link-row:hover,
+.project-link-row:focus-within {
+  background: var(--surface);
+}
+
+.project-link-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.project-link-title {
+  font-size: var(--text-body-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-link-host {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.project-link-actions {
+  display: flex;
+  gap: 2px;
+  padding-right: var(--space-8);
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.project-link-row:hover .project-link-actions,
+.project-link-row:focus-within .project-link-actions {
+  opacity: 1;
+}
+
+.project-link-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.project-link-form .cr-input:first-child {
+  flex: 1 1 140px;
+}
+
+.project-link-form .cr-input:nth-child(2) {
+  flex: 2 1 220px;
+}
+
+.project-link-add {
+  margin-left: calc(-1 * var(--space-12));
+}

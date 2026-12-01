@@ -17,6 +17,9 @@ import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { defaultFixtureRoot, fixtureTmuxName, REPO_ROOT } from './fixture-name'
 
+import { isolateTestTmux } from '../test-tmux'
+isolateTestTmux()
+
 // The fixture root to put panes in: the same CR_FIXTURE_ROOT build-fixture.ts reads.
 const fixtureRoot = process.env.CR_FIXTURE_ROOT
   ? resolve(REPO_ROOT, process.env.CR_FIXTURE_ROOT)

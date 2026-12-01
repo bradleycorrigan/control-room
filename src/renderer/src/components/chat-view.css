@@ -297,6 +297,23 @@
   font-size: var(--text-caption-size);
   color: var(--text-muted);
 }
+.cr-chat-prompt-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+}
+.cr-chat-prompt-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.cr-chat-prompt-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
 .cr-chat-prompt-error {
   color: var(--status-error);
 }
@@ -525,6 +542,21 @@
 @media (prefers-reduced-motion: reduce) {
   [data-new] {
     animation: none;
+  }
+}
+
+/* Claude's new reply: the words fade in one after another (see
+   lib/revealWords.ts). The message itself doesn't also slide in. */
+[data-reveal] {
+  animation: none;
+}
+.cr-reveal {
+  opacity: 0;
+  animation: cr-reveal-in 260ms ease-out forwards;
+}
+@keyframes cr-reveal-in {
+  to {
+    opacity: 1;
   }
 }
 
@@ -851,4 +883,214 @@
 [data-chat-tools] {
   content-visibility: auto;
   contain-intrinsic-size: auto 80px;
+}
+
+/* One glyph per tool row, in the row's own colour. */
+.cr-tool-glyph {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-faint);
+}
+.cr-chat-tool[data-failed] .cr-tool-glyph {
+  color: var(--status-error);
+}
+.cr-chat-tally-part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  vertical-align: bottom;
+}
+.cr-chat-tally-part .cr-tool-glyph {
+  color: inherit;
+}
+
+/* A file path in a tool row: a link, quiet until you point at it. */
+.cr-chat-tool-link {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cr-chat-tool-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.cr-chat-tool-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+
+/* An edit as a diff under its row: same tints as the editor's merge view. */
+.cr-chat-diff {
+  margin: var(--space-4) 0 var(--space-8) 22px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: 18px;
+}
+.cr-chat-diff-lines {
+  overflow-x: auto;
+}
+.cr-chat-diff-line {
+  display: flex;
+  min-width: max-content;
+  padding-right: var(--space-8);
+}
+.cr-chat-diff-line[data-diff='add'] {
+  background: color-mix(in srgb, var(--status-done) 10%, transparent);
+}
+.cr-chat-diff-line[data-diff='del'] {
+  background: color-mix(in srgb, var(--status-error) 10%, transparent);
+}
+.cr-chat-diff-mark {
+  flex-shrink: 0;
+  width: 2.4ch;
+  text-align: center;
+  color: var(--text-faint);
+  user-select: none;
+}
+.cr-chat-diff-line[data-diff='add'] .cr-chat-diff-mark {
+  color: var(--status-done);
+}
+.cr-chat-diff-line[data-diff='del'] .cr-chat-diff-mark {
+  color: var(--status-error);
+}
+.cr-chat-diff-text {
+  white-space: pre;
+}
+.cr-chat-diff-more {
+  display: block;
+  width: 100%;
+  padding: 2px var(--space-8);
+  border: none;
+  background: none;
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.cr-chat-diff-more:hover {
+  color: var(--text);
+}
+.cr-chat-diff-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cr-chat-diff-cut {
+  display: block;
+  padding: 2px var(--space-8);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+}
+
+/* The queue above the message box. */
+.cr-chat-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 30%;
+  overflow-y: auto;
+  /* The message box's width and centring, so the queue sits on it rather
+     than stretching edge to edge across the window. */
+  box-sizing: border-box;
+  width: min(760px, calc(100% - 2 * var(--space-8)));
+  margin: 0 auto var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cr-chat-queue-head {
+  display: flex;
+  gap: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+.cr-chat-queue-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.cr-chat-queue-text {
+  flex: 1;
+  min-width: 0;
+  padding: 2px var(--space-4);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-body-size);
+  color: var(--text);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.cr-chat-queue-text:hover {
+  background: var(--surface-raised);
+}
+.cr-chat-queue-text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cr-chat-queue-files {
+  flex-shrink: 0;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.cr-chat-queue-now {
+  flex-shrink: 0;
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.cr-chat-queue-now:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.cr-chat-queue-now:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cr-chat-queue-edit {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4) var(--space-8);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font: inherit;
+  font-size: var(--text-body-size);
+  line-height: 1.5;
+  color: var(--text);
+  resize: none;
+}
+.cr-chat-queue-edit:focus {
+  outline: none;
+}
+
+.cr-chat-viewer-note {
+  margin: 0;
+  color: var(--text-muted);
 }

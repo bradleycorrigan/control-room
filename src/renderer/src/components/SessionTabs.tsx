@@ -1,14 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { LiveSession, SessionStatus } from '../../../main/store/types'
-import { statusWord } from '../lib/statusWords'
+import type { LiveSession } from '../../../main/store/types'
 import { Count, Icon, Popover, StatusDot, Tooltip } from './primitives'
 import { MenuItems, type MenuItem } from './MenuItems'
 import ColourSwatches from './ColourSwatches'
 import type { TabLayoutActions } from '../state/useTabLayout'
-import { groupLabel, hiddenTabs, tabColour, type TabGroup } from '../lib/tabLayout'
+import { groupLabel, hiddenTabs, tabColour, tabRuns } from '../lib/tabLayout'
 import { readAction } from './useSessionActions'
-import { renameSession } from '../api'
+import InlineRename from './InlineRename'
 import HandoffNoteDialog from './HandoffNoteDialog'
+import TabGroupPill from './TabGroupPill'
+import { statusSummary, tabShortcut, tabTitle } from '../lib/tabSummary'
+import { useCmdHeld } from '../state/useCmdHeld'
 import './session-tabs.css'
 import type { PushToast } from '../state/useToasts'
 
@@ -40,10 +42,6 @@ export interface SessionTabsProps {
   pushToast?: PushToast
 }
 
-function tabTitle(session: LiveSession): string {
-  return session.record?.title ?? session.agentName ?? session.cwd.split('/').pop() ?? session.cwd
-}
-
 /**
  * The sessions you have open, as tabs over the session screen.
  *
@@ -54,24 +52,6 @@ function tabTitle(session: LiveSession): string {
  * one you're in. Only the active tab has a live terminal; tmux keeps the
  * others running, so switching costs a reattach and nothing else.
  */
-// What a folded group's label says about the tabs it hides: the status that
-// most wants you, first. Statuses below these aren't worth a dot.
-const LOUDEST: SessionStatus[] = ['needs_attention', 'errored', 'ready', 'idle', 'working']
-
-function loudestStatus(sessions: LiveSession[]): SessionStatus | null {
-  for (const status of LOUDEST) if (sessions.some((s) => s.status === status)) return status
-  return null
-}
-
-/** "1 needs an answer, 1 working": each status word once, with how many. */
-function statusSummary(sessions: LiveSession[]): string {
-  const counts = new Map<string, number>()
-  for (const s of sessions) {
-    const word = statusWord(s.status)
-    counts.set(word, (counts.get(word) ?? 0) + 1)
-  }
-  return [...counts].map(([word, n]) => `${n} ${word}`).join(', ')
-}
 
 export default function SessionTabs({
   tabs,
@@ -123,14 +103,6 @@ export default function SessionTabs({
   const stripRef = useRef<HTMLDivElement>(null)
   // Double-click a tab to rename its session in place, as a list row can.
   const [renamingKey, setRenamingKey] = useState<string | null>(null)
-  const [renameValue, setRenameValue] = useState('')
-  const submitRename = async (session: LiveSession): Promise<void> => {
-    const next = renameValue.trim()
-    setRenamingKey(null)
-    if (!session.record || !next || next === tabTitle(session)) return
-    const result = await renameSession(session.record.id, next)
-    if (result.ok) onChanged()
-  }
 
   // Which sides have more tabs scrolled out of view — drives the edge fades.
   const [more, setMore] = useState({ left: false, right: false })
@@ -323,10 +295,11 @@ export default function SessionTabs({
   const editGroup = layout.groups.find((g) => g.id === editGroupId) ?? null
   const hidden = hiddenTabs(
     tabs.map((s) => s.key),
-    layout,
-    activeKey
+    layout
   )
-  const visibleKeys = tabs.map((s) => s.key).filter((k) => !hidden.has(k))
+  // What ⌘1–⌘9 reach: tabs not folded away, and always the one you're on.
+  const visibleKeys = tabs.map((s) => s.key).filter((k) => !hidden.has(k) || k === activeKey)
+  const cmdHeld = useCmdHeld()
 
   // Tabs glide to where they now belong when the strip's arrangement changes
   // (grouped, ungrouped, pinned, dragged) rather than jumping there. Each
@@ -346,7 +319,15 @@ export default function SessionTabs({
     if (!strip) return
     const items = [...strip.querySelectorAll<HTMLElement>('[data-tab-key], [data-group-id]')]
     const id = (el: HTMLElement): string => el.dataset.tabKey ?? `group:${el.dataset.groupId}`
-    const placeOf = (el: HTMLElement): number => el.getBoundingClientRect().left + strip.scrollLeft
+    // Where it's laid out, not where it's drawn: a slide still in flight
+    // shifts what getBoundingClientRect sees, and starting the next slide
+    // from there leaves tabs drawn over each other. The strip is the
+    // offsetParent (position: relative), and a grouped tab's is its group.
+    const placeOf = (el: HTMLElement): number =>
+      el.offsetLeft +
+      (el.offsetParent instanceof HTMLElement && el.offsetParent !== strip
+        ? el.offsetParent.offsetLeft
+        : 0)
     const changed = lastArrangement.current !== arrangement
     lastArrangement.current = arrangement
     const motion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -360,8 +341,8 @@ export default function SessionTabs({
       if (!changed || motion === 0) continue
       if (before === undefined) {
         // New to the strip (a group's label just made): fade in where it is.
-        if (el.dataset.groupId)
-          el.animate(
+        if (el.dataset.groupId) {
+          const fade = el.animate(
             [
               { opacity: 0, transform: 'scale(0.92)' },
               { opacity: 1, transform: 'none' }
@@ -371,14 +352,22 @@ export default function SessionTabs({
               easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
             }
           )
+          window.setTimeout(() => fade.playState !== 'finished' && fade.finish(), motion + 200)
+        }
         continue
       }
       const dx = before - now
       if (Math.abs(dx) < 1) continue
-      el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], {
+      // A new slide replaces one still running, never stacks on it.
+      for (const a of el.getAnimations()) a.cancel()
+      const slide = el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], {
         duration: motion * 1.4,
         easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
       })
+      // Chromium can hold an animation at its first frame while the window
+      // isn't drawing, which left tabs stuck mid-slide. A timer still fires,
+      // so it puts every tab home whatever the animation clock did.
+      window.setTimeout(() => slide.playState !== 'finished' && slide.finish(), motion * 1.4 + 200)
     }
     lastPlaces.current = places
   })
@@ -403,18 +392,9 @@ export default function SessionTabs({
     ]
       .filter(Boolean)
       .join(' ')
-    const shortcut = visibleKeys.indexOf(session.key)
+    const shortcut = tabShortcut(session.key, visibleKeys)
     return (
-      <Tooltip
-        key={session.key}
-        label={
-          shortcut === visibleKeys.length - 1
-            ? `${title} · ⌘9`
-            : shortcut >= 0 && shortcut < 8
-              ? `${title} · ⌘${shortcut + 1}`
-              : title
-        }
-      >
+      <Tooltip key={session.key} label={title} keys={shortcut ? `⌘${shortcut}` : undefined}>
         <div
           role="tab"
           aria-selected={active}
@@ -485,37 +465,46 @@ export default function SessionTabs({
             setDragOver(null)
           }}
         >
-          <StatusDot status={session.status} size={8} />
+          {cmdHeld && shortcut && !folded ? (
+            <span className="cr-kbd-hint" data-kbd-hint>
+              {shortcut}
+            </span>
+          ) : (
+            <StatusDot
+              status={session.status}
+              size={10}
+              read={!session.unread}
+              aria-label={session.unread ? 'unread' : undefined}
+            />
+          )}
           {renamingKey === session.key ? (
-            <input
-              className="cr-tab-rename"
-              autoFocus
-              aria-label="Session name"
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onClick={(e) => e.stopPropagation()}
-              onKeyDown={(e) => {
-                e.stopPropagation()
-                if (e.key === 'Enter') void submitRename(session)
-                else if (e.key === 'Escape') setRenamingKey(null)
+            <InlineRename
+              compact
+              className="inline-rename-field"
+              recordId={session.record?.id ?? ''}
+              title={title}
+              onRenamed={() => {
+                setRenamingKey(null)
+                onChanged()
               }}
-              onBlur={() => void submitRename(session)}
+              onCancel={() => setRenamingKey(null)}
+              onError={(message) => message && pushToast?.(message, { tone: 'error' })}
             />
           ) : (
             <span
-              className="cr-tab-title"
+              className={
+                session.status === 'working' ? 'cr-tab-title cr-working-title' : 'cr-tab-title'
+              }
               onDoubleClick={(e) => {
                 // Only a session with a record has a name to change.
                 if (!session.record) return
                 e.stopPropagation()
-                setRenameValue(title)
                 setRenamingKey(session.key)
               }}
             >
               {title}
             </span>
           )}
-          {unread && <span className="cr-tab-unread" aria-label="unread" />}
           {/* A pinned tab has no ×: it stays put until you unpin it, or close
               it from its menu, ⌘W or a middle-click. */}
           {pinned ? (
@@ -543,13 +532,7 @@ export default function SessionTabs({
 
   // The strip, in runs: a group's label, then its tabs (bar any it hides
   // while collapsed); lone tabs on their own.
-  const runs: { group: TabGroup | null; items: { session: LiveSession; index: number }[] }[] = []
-  tabs.forEach((session, index) => {
-    const group = layout.groups.find((g) => g.id === layout.groupOf[session.key]) ?? null
-    const last = runs[runs.length - 1]
-    if (group && last?.group?.id === group.id) last.items.push({ session, index })
-    else runs.push({ group, items: [{ session, index }] })
-  })
+  const runs = tabRuns(tabs, layout)
 
   return (
     <div
@@ -565,9 +548,10 @@ export default function SessionTabs({
       <Tooltip
         label={
           homeUnread > 0
-            ? `All sessions · ${homeUnread} finished since you last looked: click the number to see ${homeUnread === 1 ? 'it' : 'them'} · ⌘0`
-            : 'All sessions · ⌘0'
+            ? `All sessions · ${homeUnread} finished since you last looked: click the number to see ${homeUnread === 1 ? 'it' : 'them'}`
+            : 'All sessions'
         }
+        keys="⌘0"
       >
         <div
           role="tab"
@@ -618,9 +602,10 @@ export default function SessionTabs({
         // has something new. The words are in its tooltip and name.
         const folded = run.items.filter((i) => hidden.has(i.session.key)).map((i) => i.session)
         const hiddenCount = folded.length
-        const loudest = loudestStatus(folded)
         const foldedUnread = folded.some((s) => s.unread)
         const summary = statusSummary(folded)
+        // Folded from inside: the session on screen is one of the hidden tabs.
+        const holdsCurrent = folded.some((f) => f.key === activeKey)
         const label = groupLabel(group)
         return (
           <div
@@ -646,7 +631,7 @@ export default function SessionTabs({
                 }
                 data-group-id={group.id}
                 aria-expanded={!group.collapsed}
-                aria-label={`${label}, ${run.items.length} ${run.items.length === 1 ? 'tab' : 'tabs'}${hiddenCount > 0 ? `, folded: ${summary}${foldedUnread ? ', something new' : ''}` : ''}`}
+                aria-label={`${label}, ${run.items.length} ${run.items.length === 1 ? 'tab' : 'tabs'}${hiddenCount > 0 ? `, folded: ${summary}${foldedUnread ? ', something new' : ''}` : ''}${holdsCurrent ? ', holds the session on screen' : ''}`}
                 onClick={() => tabLayout.updateGroup(group.id, { collapsed: !group.collapsed })}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -654,15 +639,10 @@ export default function SessionTabs({
                   setEditGroupId(group.id)
                 }}
               >
-                <span className="cr-tab-group-swatch" aria-hidden="true" />
-                {group.name.trim() && <span className="cr-tab-group-name">{group.name}</span>}
-                {hiddenCount > 0 && (
-                  <span className="cr-tab-group-folded">
-                    {loudest && <StatusDot status={loudest} size={8} />}
-                    <Count value={hiddenCount} />
-                  </span>
-                )}
-                {foldedUnread && <span className="cr-tab-unread" aria-hidden="true" />}
+                {/* A filled pill in the group's colour, with no tab shape around
+                    it, so the name never reads as one more tab. The button
+                    keeps the tab's full height to click. */}
+                <TabGroupPill group={group} hidden={folded} current={holdsCurrent} />
               </button>
             </Tooltip>
             {run.items.map((i) => renderTab(i.session, i.index, hidden.has(i.session.key)))}

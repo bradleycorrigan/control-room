@@ -28,7 +28,7 @@ interface TranscriptLine {
   }
 }
 
-function readTail(path: string, maxBytes: number): string {
+export function readTail(path: string, maxBytes: number): string {
   let fd: number
   try {
     fd = openSync(path, 'r')
@@ -103,6 +103,8 @@ export interface HandoffNoteInput {
   git: HandoffGitSummary | null
   prUrl: string | null
   lastMessage: string | null
+  /** The person's own notes on the session, if any. */
+  notes?: string
   /**
    * An investigate-mode session has no worktree or branch of its own to
    * commit to (`git` is always null for it, same as a session that simply
@@ -150,6 +152,13 @@ export function buildHandoffNote(input: HandoffNoteInput): string {
     lines.push('')
     lines.push('*Pull request*')
     lines.push(input.prUrl)
+  }
+
+  const notes = input.notes?.trim()
+  if (notes) {
+    lines.push('')
+    lines.push('*Notes*')
+    lines.push(notes)
   }
 
   if (input.lastMessage) {

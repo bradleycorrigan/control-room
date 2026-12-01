@@ -8,6 +8,7 @@ export type KeyboardActionId =
   | 'palette'
   | 'projects'
   | 'sessions'
+  | 'inbox'
   | 'new-session'
   | 'open-ide'
   | 'grid'
@@ -35,33 +36,115 @@ export type KeyboardActionId =
  */
 export const isShortcutMod = (e: KeyboardEvent | React.KeyboardEvent): boolean => e.metaKey
 
+/** Where a shortcut works. The help list groups by this, in this order. */
+export type KeyboardScope =
+  'Anywhere' | 'Sessions' | 'Inbox' | 'Tabs' | 'Terminal' | 'Chat' | 'Tickets' | 'Files'
+
+export const KEYBOARD_SCOPES: KeyboardScope[] = [
+  'Anywhere',
+  'Sessions',
+  'Inbox',
+  'Tabs',
+  'Terminal',
+  'Chat',
+  'Tickets',
+  'Files'
+]
+
 export interface KeyboardMapEntry {
-  id: KeyboardActionId
+  /** A KeyboardActionId for the ones useKeyboardMap wires; any other id is bound where its scope lives. */
+  id: string
   combo: string
   description: string
+  scope: KeyboardScope
 }
 
+// Every entry is a binding that exists in the code. Add one here only when
+// the key really does the thing: the help list and the palette read this.
 export const KEYBOARD_MAP: KeyboardMapEntry[] = [
-  { id: 'palette', combo: '⌘K', description: 'Command palette' },
-  { id: 'projects', combo: '⌘⇧1', description: 'Projects' },
-  { id: 'sessions', combo: '⌘⇧2', description: 'Sessions' },
-  { id: 'new-session', combo: '⌘N', description: 'New session' },
-  { id: 'open-ide', combo: '⌘⇧O', description: 'Open current session in your editor' },
-  { id: 'grid', combo: '⌘G', description: 'Grid view toggle' },
-  { id: 'toggle-sidebar', combo: '⌘B', description: 'Show or hide the sidebar' },
-  { id: 'help', combo: '⌘/', description: 'Keyboard help' },
-  { id: 'settings', combo: '⌘,', description: 'Settings' },
-  { id: 'move-down', combo: 'J', description: 'Move down the list' },
-  { id: 'move-up', combo: 'K', description: 'Move up the list' },
-  { id: 'open-selected', combo: 'Enter', description: 'Open the selected session' },
-  { id: 'back', combo: '⌘[', description: 'Back' },
-  { id: 'forward', combo: '⌘]', description: 'Forward' },
-  { id: 'next-tab', combo: '⌘⇧]', description: 'Next session tab' },
-  { id: 'prev-tab', combo: '⌘⇧[', description: 'Previous session tab' },
-  { id: 'home-tab', combo: '⌘0', description: 'All sessions (the pinned tab)' },
-  { id: 'jump-tab', combo: '⌘1–9', description: 'Jump to a session tab (⌘9: the last one)' },
-  { id: 'new-tab', combo: '⌘T', description: 'New session, in a new tab' },
-  { id: 'close-tab', combo: '⌘W', description: 'Close the session tab, or the window' }
+  { id: 'palette', combo: '⌘K', description: 'Command palette', scope: 'Anywhere' },
+  { id: 'help', combo: '⌘/', description: 'Keyboard shortcuts', scope: 'Anywhere' },
+  { id: 'settings', combo: '⌘,', description: 'Settings', scope: 'Anywhere' },
+  { id: 'projects', combo: '⌘⇧1', description: 'Projects', scope: 'Anywhere' },
+  { id: 'sessions', combo: '⌘⇧2', description: 'Sessions', scope: 'Anywhere' },
+  { id: 'inbox', combo: '⌘⇧I', description: 'Inbox', scope: 'Anywhere' },
+  { id: 'grid', combo: '⌘G', description: 'Grid view on or off', scope: 'Anywhere' },
+  { id: 'toggle-sidebar', combo: '⌘B', description: 'Show or hide the sidebar', scope: 'Anywhere' },
+  { id: 'back', combo: '⌘[', description: 'Back', scope: 'Anywhere' },
+  { id: 'forward', combo: '⌘]', description: 'Forward', scope: 'Anywhere' },
+  { id: 'new-session', combo: '⌘N', description: 'New session', scope: 'Sessions' },
+  { id: 'session-notes', combo: '⌘J', description: 'Notes for the session', scope: 'Sessions' },
+  {
+    id: 'open-ide',
+    combo: '⌘⇧O',
+    description: 'Open the session in your editor',
+    scope: 'Sessions'
+  },
+  { id: 'move-down', combo: 'J', description: 'Move down the list', scope: 'Sessions' },
+  { id: 'move-up', combo: 'K', description: 'Move up the list', scope: 'Sessions' },
+  {
+    id: 'open-selected',
+    combo: 'Enter',
+    description: 'Open the selected session',
+    scope: 'Sessions'
+  },
+  { id: 'inbox-clear', combo: 'E', description: 'Clear the focused row', scope: 'Inbox' },
+  { id: 'inbox-move', combo: 'J / K', description: 'Move down or up the rows', scope: 'Inbox' },
+  { id: 'inbox-open', combo: 'Enter', description: 'Open the focused row', scope: 'Inbox' },
+  { id: 'sessions-search', combo: '/', description: 'Search the list', scope: 'Sessions' },
+  {
+    id: 'sessions-start',
+    combo: '⌘⏎',
+    description: 'Start the session (new session form)',
+    scope: 'Sessions'
+  },
+  {
+    id: 'expand-terminal',
+    combo: '⌘⏎',
+    description: 'Expand or shrink the terminal',
+    scope: 'Sessions'
+  },
+  { id: 'home-tab', combo: '⌘0', description: 'All sessions (the pinned tab)', scope: 'Tabs' },
+  { id: 'jump-tab', combo: '⌘1–9', description: 'Jump to a tab (⌘9: the last one)', scope: 'Tabs' },
+  { id: 'new-tab', combo: '⌘T', description: 'New session, in a new tab', scope: 'Tabs' },
+  { id: 'close-tab', combo: '⌘W', description: 'Close the tab, or the window', scope: 'Tabs' },
+  { id: 'reopen-closed-tab', combo: '⌘⇧T', description: 'Reopen the closed tab', scope: 'Tabs' },
+  { id: 'next-tab', combo: '⌘⇧]', description: 'Next tab', scope: 'Tabs' },
+  { id: 'prev-tab', combo: '⌘⇧[', description: 'Previous tab', scope: 'Tabs' },
+  { id: 'terminal-find', combo: '⌘F', description: 'Find in the terminal', scope: 'Terminal' },
+  {
+    id: 'terminal-release',
+    combo: 'Esc Esc',
+    description: 'Give the keyboard back to the app',
+    scope: 'Terminal'
+  },
+  { id: 'chat-find', combo: '⌘F', description: 'Find in the chat', scope: 'Chat' },
+  { id: 'tickets-new', combo: 'C', description: 'New ticket', scope: 'Tickets' },
+  { id: 'tickets-select', combo: 'X', description: 'Select the focused ticket', scope: 'Tickets' },
+  { id: 'tickets-status', combo: 'S', description: 'Set status', scope: 'Tickets' },
+  { id: 'tickets-priority', combo: 'P', description: 'Set priority', scope: 'Tickets' },
+  { id: 'tickets-assign', combo: 'A', description: 'Assign to me', scope: 'Tickets' },
+  {
+    id: 'tickets-cycle',
+    combo: 'M',
+    description: 'Move between the current cycle and backlog',
+    scope: 'Tickets'
+  },
+  { id: 'tickets-epic', combo: 'E', description: 'Set epic', scope: 'Tickets' },
+  {
+    id: 'tickets-session',
+    combo: 'O',
+    description: 'Open its session, or start one',
+    scope: 'Tickets'
+  },
+  {
+    id: 'tickets-search',
+    combo: '/',
+    description: 'Filter tickets (or just start typing)',
+    scope: 'Tickets'
+  },
+  { id: 'tickets-view', combo: '⌥1–9', description: 'Apply a saved view', scope: 'Tickets' },
+  { id: 'files-find', combo: '⌘P', description: 'Find a file', scope: 'Files' }
 ]
 
 // `jump-tab` takes the tab's position; everything else takes nothing.
@@ -119,6 +202,11 @@ export function useKeyboardMap(actions: KeyboardActions): void {
       if (mod && e.shiftKey && e.code === 'Digit2') {
         e.preventDefault()
         actions.sessions?.()
+        return
+      }
+      if (mod && e.shiftKey && !e.altKey && e.code === 'KeyI') {
+        e.preventDefault()
+        actions.inbox?.()
         return
       }
       if (mod && !e.shiftKey && !e.altKey && e.code === 'Digit0') {

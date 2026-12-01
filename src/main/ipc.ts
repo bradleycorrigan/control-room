@@ -55,6 +55,7 @@ import {
   findMainCheckout,
   branchOfWorktree,
   mergeBase,
+  fileAtRevision,
   diffPatch,
   untrackedFiles,
   removeWorktree as gitRemoveWorktree,
@@ -63,6 +64,7 @@ import {
   gitStage,
   gitCommit,
   gitLog,
+  gitPullFastForward,
   fetchOrigin,
   localBranchExists,
   remoteBranchExists,
@@ -80,6 +82,7 @@ import {
   headContainedIn,
   remoteTrackingRefExists
 } from './exec/git'
+import { sessionBranchSummary } from './exec/sessionGit'
 import {
   isWithinRoots,
   listFileTree,
@@ -89,6 +92,7 @@ import {
   searchProjectFiles
 } from './exec/files'
 import { listSkills, createSkill } from './exec/skills'
+import { getSkillUsage } from './exec/skillUsage'
 import {
   validateAttachmentPath,
   stashDroppedFile,
@@ -98,6 +102,7 @@ import {
 import { listRules, appendRule, restoreRuleBackup } from './exec/rules'
 import { detectEditors, openInEditor } from './exec/editor'
 import { checkRequiredBinaries } from './exec/run'
+import { existingPath, actOnPath } from './exec/pathActions'
 import { discoverLiveSessions, invalidateAgentsCache, SHELL_COMMANDS } from './engine/discovery'
 import { acknowledgeSession } from './engine/status'
 import { markSeen, markUnread } from './engine/seen'
@@ -164,8 +169,11 @@ import {
 import type { SessionRecord, AppSettings, Project } from './store/types'
 import { registerBacklogIpc } from './ipc-backlog'
 import { registerSessionsIpc } from './ipc-sessions'
+import { registerInboxIpc } from './ipc-inbox'
+import { markSessionRowsRead } from './engine/inbox'
 import { Swr } from './exec/swr'
 import { registerProjectsIpc } from './ipc-projects'
+import { registerTidyIpc } from './engine/tidy'
 import { registerPaletteIpc } from './ipc-palette'
 import { log } from './log'
 
@@ -297,8 +305,10 @@ export function registerIpcHandlers(): void {
   )
 
   registerBacklogIpc()
+  registerInboxIpc()
   registerSessionsIpc()
   registerProjectsIpc()
+  registerTidyIpc()
   registerPaletteIpc()
 
   ipcMain.handle('projects:list', async () => {
@@ -527,7 +537,7 @@ export function registerIpcHandlers(): void {
     const baseRef = project?.baseRef ?? 'origin/main'
     const base = await mergeBase(record.worktreePath, baseRef)
     if (!base) {
-      return { base: null, files: [], patch: '', untracked: [], truncated: false }
+      return { base: null, baseRef, files: [], patch: '', untracked: [], truncated: false }
     }
 
     const rawPatch = await diffPatch(record.worktreePath, base)
@@ -548,12 +558,20 @@ export function registerIpcHandlers(): void {
 
     const untracked = await untrackedFiles(record.worktreePath)
 
-    return { base, files, patch, untracked, truncated }
+    return { base, baseRef, files, patch, untracked, truncated }
+  })
+
+  // The diff editor's inline changes: the file as it was at the diff's base.
+  ipcMain.handle('session:fileAtBase', async (_evt, id: string, base: string, relPath: string) => {
+    const record = getState().sessions.find((s) => s.id === id)
+    if (!record) return null
+    return fileAtRevision(record.worktreePath, base, relPath)
   })
 
   ipcMain.handle('session:acknowledge', async (_evt, sessionKey: string) => {
     acknowledgeSession(sessionKey)
     markSeen(sessionKey)
+    markSessionRowsRead(sessionKey)
     triggerImmediateTick()
   })
 
@@ -892,6 +910,25 @@ export function registerIpcHandlers(): void {
     BrowserWindow.fromWebContents(evt.sender)?.close()
   })
 
+  // The app's version, for "Copy details" on the error screen.
+  ipcMain.handle('app:version', () => app.getVersion())
+  // The log file, shown in Finder. '' on success, like app:openDataFolder.
+  // A file path in one of Claude's replies: does it exist, and show or open it.
+  // The renderer sends the text it saw; main expands `~` and refuses anything
+  // that is not an existing file or folder.
+  ipcMain.handle('path:exists', (_evt, raw: unknown) => existingPath(raw) !== null)
+  ipcMain.handle('path:reveal', (_evt, raw: unknown) => actOnPath('reveal', raw))
+  ipcMain.handle('path:open', (_evt, raw: unknown) => actOnPath('open', raw))
+
+  ipcMain.handle('app:openLog', async () => {
+    const file = join(app.getPath('userData'), 'logs', 'main.log')
+    if (existsSync(file)) {
+      shell.showItemInFolder(file)
+      return ''
+    }
+    return shell.openPath(app.getPath('userData'))
+  })
+
   ipcMain.handle('app:openDataFolder', async () => {
     return shell.openPath(app.getPath('userData'))
   })
@@ -976,6 +1013,44 @@ export function registerIpcHandlers(): void {
     }
   )
 
+  // Fast-forward only, so a pull can never leave a merge commit behind.
+  ipcMain.handle('git:pull', async (_evt, projectId: string, sessionId?: string) => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    const root = project && resolveFilesRoot(project, sessionId)
+    if (!root) return { ok: false, error: 'unknown project, session or path outside it' }
+    return gitPullFastForward(root)
+  })
+
+  // Every session of the project with a branch of its own, newest first, in
+  // one call: the git questions run four at a time.
+  ipcMain.handle('git:sessionBranches', async (_evt, projectId: string) => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    if (!project) return []
+    const records = getState()
+      .sessions.filter(
+        (s) =>
+          s.projectId === projectId &&
+          !s.investigation &&
+          !s.deletedAt &&
+          !s.worktreeRemovedAt &&
+          s.worktreePath !== project.repoPath &&
+          existsSync(s.worktreePath)
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)
+    return mapLimit(records, 4, async (s) => {
+      const sum = await sessionBranchSummary(s.worktreePath, project.baseRef)
+      return {
+        sessionId: s.id,
+        title: s.title,
+        branch: sum.branch ?? s.branch,
+        hasUpstream: sum.hasUpstream,
+        ahead: sum.ahead,
+        behind: sum.behind,
+        unpushed: sum.unpushed
+      }
+    })
+  })
+
   ipcMain.handle(
     'git:log',
     async (
@@ -1053,6 +1128,9 @@ export function registerIpcHandlers(): void {
     const project = projectId ? getState().projects.find((p) => p.id === projectId) : undefined
     return listSkills(project?.repoPath ?? null)
   })
+
+  // Sessions that used each skill in the last 30 days, by skill name. Read-only.
+  ipcMain.handle('skills:usage', async () => getSkillUsage())
 
   ipcMain.handle(
     'skills:create',
@@ -1782,6 +1860,7 @@ export function registerIpcHandlers(): void {
         preDeleteCommand?: string
         sparseDirectories?: string[]
         ignoredFilesMode?: 'symlink' | 'copy' | 'none'
+        autoTidyMerged?: boolean
       }
     ) => {
       const project = getState().projects.find((p) => p.id === projectId)
@@ -1806,6 +1885,9 @@ export function registerIpcHandlers(): void {
           }
           if (settings.ignoredFilesMode !== undefined) {
             target.ignoredFilesMode = settings.ignoredFilesMode
+          }
+          if (settings.autoTidyMerged !== undefined) {
+            target.autoTidyMerged = settings.autoTidyMerged
           }
         })
         return { ok: true }

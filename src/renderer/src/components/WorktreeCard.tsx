@@ -4,6 +4,7 @@ import { Badge } from './primitives'
 import { openExternal } from '../api'
 import { useState } from 'react'
 import { isReadyToRemove } from '../lib/worktreeGroup'
+import { formatKb } from '../lib/format-size'
 
 /** No commit for this long reads as abandoned. Same bar as the cleanup dialog. */
 const UNTOUCHED_DAYS = 14
@@ -17,6 +18,8 @@ interface Props {
   /** Claude running in it, if any: from its record, or matched by folder. */
   claude: LiveSession | undefined
   pr: WorktreePullRequest | undefined
+  /** Disk size in KB. Undefined while it is being measured, null when it cannot be read. */
+  sizeKb?: number | null
   ticket: string | null
   onOpen: () => void
   onOpenTicket?: (key: string) => void
@@ -37,6 +40,7 @@ export default function WorktreeCard({
   sessionTitle,
   claude,
   pr,
+  sizeKb,
   ticket,
   onOpen,
   onOpenTicket,
@@ -111,6 +115,29 @@ export default function WorktreeCard({
       </div>
 
       <div className="cr-worktree-card-session">{verdict}</div>
+
+      {/* What removing it would free, and how long it has sat. The size
+          arrives after the card does (a `du` per folder), so it can be empty
+          for a moment. */}
+      {(sizeKb !== undefined || w.lastCommitAt !== null) && (
+        <div className="cr-worktree-card-facts">
+          {typeof sizeKb === 'number' && (
+            <span className="cr-worktree-card-size" title="Disk space this worktree takes">
+              {formatKb(sizeKb)}
+            </span>
+          )}
+          {w.lastCommitAt !== null && (
+            <span
+              className="cr-worktree-card-age"
+              title={`Last commit ${new Date(w.lastCommitAt).toLocaleString()}`}
+            >
+              {untouchedDays === 0
+                ? 'touched today'
+                : `${untouchedDays} day${untouchedDays === 1 ? '' : 's'} untouched`}
+            </span>
+          )}
+        </div>
+      )}
 
       {(pr || ticket || (w.dirty && claude)) && (
         <div className="cr-worktree-card-links">

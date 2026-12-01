@@ -1,5 +1,5 @@
-/* The skill / rule reader: the path and Open in Files on one quiet line,
-   then the text, scrolling inside the dialog so the header stays put. */
+/* The skill / rule reader: the path and actions on one quiet line, then the
+   text, scrolling inside the dialog or pane so the header stays put. */
 .doc-reader-meta {
   display: flex;
   align-items: center;
@@ -24,14 +24,79 @@
   padding-right: var(--space-8);
 }
 
+.doc-reader--inline .doc-reader-body {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
 .doc-reader-muted {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-caption-size);
 }
 
-.doc-reader-error {
+.doc-reader-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.doc-reader-position {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  padding-right: var(--space-4);
+}
+
+/* Front matter as properties: a quiet two-column list, not a box. */
+.doc-reader-props {
+  flex: none;
+  margin: 0 0 var(--space-12);
+  padding: 0 0 var(--space-12);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.doc-reader-prop {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: var(--space-12);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.doc-reader-prop dt {
+  color: var(--text-muted);
+}
+
+.doc-reader-prop dd {
   margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.doc-reader-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.doc-reader-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.doc-reader-error p {
+  margin: 0;
+  color: var(--text);
+}
+
+.doc-reader-error .doc-reader-error-detail {
   color: var(--status-error);
   font-size: var(--text-caption-size);
 }

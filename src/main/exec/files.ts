@@ -90,6 +90,33 @@ export function isWithinRoots(roots: string[], absolutePath: string): string | n
   return null
 }
 
+const WALK_SKIP = new Set(['node_modules', '.git'])
+const WALK_MAX_FILES = 20_000
+const WALK_MAX_DEPTH = 12
+
+/** For a folder that is not a git repo: a bounded walk that skips node_modules and .git. */
+async function walkFileTree(root: string): Promise<string[]> {
+  const out: string[] = []
+  const visit = async (rel: string, depth: number): Promise<void> => {
+    if (depth > WALK_MAX_DEPTH || out.length >= WALK_MAX_FILES) return
+    let entries: fsSync.Dirent[]
+    try {
+      entries = await fs.readdir(path.join(root, rel), { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      if (out.length >= WALK_MAX_FILES) return
+      const childRel = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) {
+        if (!WALK_SKIP.has(e.name)) await visit(childRel, depth + 1)
+      } else if (e.isFile()) out.push(childRel)
+    }
+  }
+  await visit('', 0)
+  return out
+}
+
 /** Tracked files plus untracked-and-not-.gitignore'd ones (plan 2.2, Files tab). */
 export async function listFileTree(repoPath: string): Promise<FileTreeEntry[]> {
   const [tracked, untracked] = await Promise.all([
@@ -98,6 +125,9 @@ export async function listFileTree(repoPath: string): Promise<FileTreeEntry[]> {
   ])
 
   const paths = new Set<string>()
+  if (tracked.code !== 0 && untracked.code !== 0) {
+    for (const p of await walkFileTree(repoPath)) paths.add(p)
+  }
   for (const res of [tracked, untracked]) {
     if (res.code !== 0) continue
     for (const p of res.stdout.split('\0')) if (p) paths.add(p)

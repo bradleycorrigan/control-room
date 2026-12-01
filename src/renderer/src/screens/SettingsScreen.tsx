@@ -9,20 +9,29 @@ import {
   uninstallHooks,
   type HooksStatus
 } from '../api'
-import { UI_SIZES, type AppSettings } from '../../../main/store/types'
+import { UI_SIZES, type AppSettings, type PromptEntry } from '../../../main/store/types'
 import {
   Button,
   Card,
   Disclosure,
   Icon,
+  IconButton,
   SegmentedControl,
+  Skeleton,
+  StatusDot,
   Switch,
+  useConfirm,
   type IconName
 } from '../components/primitives'
 import { DEFAULT_DEV_CONTAINER_RUN, DEFAULT_DEV_CONTAINER_UP } from '../../../main/store/migrate'
+import HealthSection from './HealthSection'
+import { PromptEntryDialog } from '../components/PromptEntryDialog'
+import { usePromptLibrary } from '../state/usePromptLibrary'
 import { EditorPicker } from '../components/EditorPicker'
 import { TERMINAL_FONT_SIZES } from '../components/Terminal'
+import { SidebarPortal } from '../components/SidebarSlot'
 import { useStoredState } from '../state/useStoredState'
+import { OPEN_SETTINGS_EVENT } from '../lib/openSettings'
 import type { ThemeController } from '../theme/ThemeProvider'
 import { themes, type Theme } from '../theme/themes'
 import './settings.css'
@@ -33,7 +42,8 @@ interface SettingsScreenProps {
   onOpenSetup: () => void
 }
 
-type SectionId = 'views' | 'sessions' | 'editor' | 'containers' | 'appearance' | 'hooks'
+type SectionId =
+  'views' | 'sessions' | 'prompts' | 'editor' | 'containers' | 'appearance' | 'hooks' | 'health'
 
 const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: string }> = [
   {
@@ -47,6 +57,13 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     label: 'New sessions',
     icon: 'CirclePlay',
     blurb: 'What a new session starts with. The composer can still change it for one session.'
+  },
+  {
+    id: 'prompts',
+    label: 'Prompts',
+    icon: 'Type',
+    blurb:
+      'Templates are starting points on Home. Snippets are text you insert by typing ; in a message.'
   },
   {
     id: 'editor',
@@ -71,6 +88,12 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     label: 'Hooks',
     icon: 'Webhook',
     blurb: 'Let Claude Code tell Control Room the moment a session changes.'
+  },
+  {
+    id: 'health',
+    label: 'Health',
+    icon: 'HeartPulse',
+    blurb: 'What Control Room needs, and whether this Mac has it.'
   }
 ]
 
@@ -86,7 +109,23 @@ export default function SettingsScreen({
   const [devStatus, setDevStatus] = useState<string | null>(null)
   const [stored, setSection] = useStoredState<SectionId>('settings-section', 'views')
   const [themesOpen, setThemesOpen] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [confirmNode, confirm] = useConfirm()
   const section = SECTIONS.find((s) => s.id === stored) ?? SECTIONS[0]
+  // "Manage…" links elsewhere switch an already-open Settings screen.
+  useEffect(() => {
+    const go = (e: Event): void => {
+      const id = (e as CustomEvent<string>).detail
+      if (SECTIONS.some((s) => s.id === id)) setSection(id as SectionId)
+    }
+    window.addEventListener(OPEN_SETTINGS_EVENT, go)
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, go)
+  }, [setSection])
+  const library = usePromptLibrary()
+  // The entry being made or edited, in the shared dialog.
+  const [editing, setEditing] = useState<(Pick<PromptEntry, 'kind'> & Partial<PromptEntry>) | null>(
+    null
+  )
 
   const refresh = (): void => {
     getHooksStatus().then(setStatus)
@@ -145,6 +184,13 @@ export default function SettingsScreen({
   }
 
   const handleUninstall = async (): Promise<void> => {
+    const ok = await confirm({
+      title: 'Uninstall hooks?',
+      body: 'Control Room removes its hooks from ~/.claude/settings.json, after backing the file up. Statuses go back to updating every 30 seconds.',
+      confirmLabel: 'Uninstall hooks',
+      danger: true
+    })
+    if (!ok) return
     setBusy(true)
     setError(null)
     try {
@@ -162,7 +208,7 @@ export default function SettingsScreen({
 
   return (
     <div className="settings-layout">
-      <Card level="floating" className="sidebar-column settings-sidebar">
+      <SidebarPortal>
         <nav className="projects-rail" aria-label="Settings sections">
           <div className="projects-rail-header">
             <h2 className="projects-rail-title">Settings</h2>
@@ -201,7 +247,7 @@ export default function SettingsScreen({
             </button>
           </div>
         </nav>
-      </Card>
+      </SidebarPortal>
 
       <div className="settings-main">
         <div className="settings-page" key={section.id}>
@@ -231,6 +277,20 @@ export default function SettingsScreen({
                   options={[
                     { value: 'list' as const, label: 'List' },
                     { value: 'board' as const, label: 'Board' }
+                  ]}
+                />
+              </Item>
+              <Item
+                label="Open sessions"
+                note="Tabs along the top of a session, or down the sidebar with no strip."
+              >
+                <SegmentedControl
+                  value={settings.sessionTabsPlace ?? 'top'}
+                  onChange={(v) => void patchSettings({ sessionTabsPlace: v })}
+                  aria-label="Open sessions show as"
+                  options={[
+                    { value: 'top' as const, label: 'Tabs on top' },
+                    { value: 'sidebar' as const, label: 'Sidebar' }
                   ]}
                 />
               </Item>
@@ -272,6 +332,84 @@ export default function SettingsScreen({
 
           {/* Dev containers: the toggle in the composer only shows where it can
               work, so these settings are all there is to it. */}
+          {section.id === 'prompts' &&
+            (['template', 'snippet'] as const).map((kind) => {
+              const list = library.entries.filter((e) => e.kind === kind)
+              const noun = kind === 'template' ? 'template' : 'snippet'
+              return (
+                <section key={kind} className="settings-prompts" data-prompts={kind}>
+                  <div className="settings-prompts-head">
+                    <h2 className="settings-prompts-title">
+                      {kind === 'template' ? 'Templates' : 'Snippets'}
+                    </h2>
+                    <Button onClick={() => setEditing({ kind })}>
+                      <Icon name="Plus" size={14} />
+                      Add {noun}
+                    </Button>
+                  </div>
+                  <Card className="settings-group">
+                    {list.length === 0 && (
+                      <p className="settings-prompts-empty">
+                        {kind === 'template'
+                          ? 'No templates. Add one and it shows under the box on Home.'
+                          : 'No snippets. Add one, then type ; in a message to insert it.'}
+                      </p>
+                    )}
+                    {list.map((e) => (
+                      <div key={e.id} className="settings-item" data-prompt-row={e.name}>
+                        <span className="settings-item-text">
+                          <span className="settings-item-label">
+                            {kind === 'snippet' ? `;${e.name}` : e.name}
+                          </span>
+                          <span className="settings-item-note settings-prompts-preview">
+                            {[
+                              e.model &&
+                                { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }[e.model],
+                              e.effort && `${e.effort === 'xhigh' ? 'X-high' : e.effort} thinking`,
+                              e.planMode && 'Plan mode'
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || e.text.replace(/\s+/g, ' ')}
+                          </span>
+                        </span>
+                        <span className="settings-item-control">
+                          <IconButton
+                            icon="Pencil"
+                            label={`Edit ${e.name}`}
+                            size={28}
+                            variant="ghost"
+                            onClick={() => setEditing(e)}
+                          />
+                          <IconButton
+                            icon="Trash2"
+                            label={`Delete ${e.name}`}
+                            size={28}
+                            variant="ghost"
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: `Delete ${e.name}?`,
+                                body: `This ${noun} is removed from this Mac. Nothing else changes.`,
+                                confirmLabel: `Delete ${noun}`,
+                                danger: true
+                              })
+                              if (ok) await library.remove(e.id)
+                            }}
+                          />
+                        </span>
+                      </div>
+                    ))}
+                  </Card>
+                </section>
+              )
+            })}
+          {editing && (
+            <PromptEntryDialog
+              entry={editing}
+              onSave={library.save}
+              onClose={() => setEditing(null)}
+            />
+          )}
+
           {section.id === 'editor' && settings && (
             <Card className="settings-group">
               <div className="settings-item settings-item--prose">
@@ -448,20 +586,43 @@ export default function SettingsScreen({
 
           {section.id === 'hooks' &&
             (!status ? (
-              <p className="settings-hooks-detail">Loading…</p>
+              <Skeleton shape="card" height={180} aria-label="Loading hooks status" />
             ) : (
               <Card className="settings-group">
-                {/* Plain words first; the raw config is one click away for
+                {/* A dot and a word; the raw config is one click away for
                     anyone who wants to see exactly what gets written. */}
                 <div className="settings-item settings-item--prose">
-                  <p className="settings-hooks-state">
-                    {!status.boundPort
-                      ? "Control Room isn't listening for hook events right now, so statuses update from its 30-second check."
-                      : !status.hooksInstalled
-                        ? 'Off. Install hooks so statuses change the moment they happen, instead of waiting for Control Room to notice.'
-                        : status.missingHookEvents.length > 0
-                          ? 'Out of date. Update so Control Room hears the moment a session starts, is prompted or ends, including agents in dev containers.'
-                          : 'On. Claude Code tells Control Room the moment a session starts, works, finishes, asks you something, or ends.'}
+                  <p className="settings-hooks-state" data-hooks-status>
+                    <StatusDot
+                      status={
+                        !status.boundPort
+                          ? 'errored'
+                          : !status.hooksInstalled
+                            ? 'stopped'
+                            : status.missingHookEvents.length > 0
+                              ? 'needs_attention'
+                              : 'done'
+                      }
+                      size={8}
+                    />
+                    <span className="settings-hooks-state-word">
+                      {!status.boundPort
+                        ? 'Not listening'
+                        : !status.hooksInstalled
+                          ? 'Off'
+                          : status.missingHookEvents.length > 0
+                            ? 'Out of date'
+                            : 'On'}
+                    </span>
+                    <span className="settings-hooks-state-note">
+                      {!status.boundPort
+                        ? 'Statuses update every 30 seconds.'
+                        : !status.hooksInstalled
+                          ? 'Install to see changes the moment they happen.'
+                          : status.missingHookEvents.length > 0
+                            ? 'Update to hear about newer events.'
+                            : 'Claude Code reports each change as it happens.'}
+                    </span>
                   </p>
                   {status.previewConfig && (
                     <p className="settings-hooks-detail">
@@ -471,8 +632,12 @@ export default function SettingsScreen({
                     </p>
                   )}
                   {status.previewConfig && (
-                    <details className="settings-hooks-details">
-                      <summary>Show exactly what gets written</summary>
+                    <Disclosure
+                      className="settings-hooks-details"
+                      label="Show exactly what gets written"
+                      open={previewOpen}
+                      onToggle={setPreviewOpen}
+                    >
                       <p className="settings-hooks-detail">
                         Hook server: 127.0.0.1:{status.boundPort}
                         {status.hooksInstalledUrl
@@ -482,7 +647,7 @@ export default function SettingsScreen({
                       <pre className="settings-preview">
                         {JSON.stringify(status.previewConfig, null, 2)}
                       </pre>
-                    </details>
+                    </Disclosure>
                   )}
                   {error && <p className="settings-error">{error}</p>}
                   <div className="settings-actions">
@@ -523,8 +688,13 @@ export default function SettingsScreen({
                 </div>
               </Card>
             ))}
+
+          {section.id === 'health' && (
+            <HealthSection onOpenSetup={onOpenSetup} onOpenSection={(id) => setSection(id)} />
+          )}
         </div>
       </div>
+      {confirmNode}
     </div>
   )
 }

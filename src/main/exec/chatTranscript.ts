@@ -36,6 +36,14 @@ export type ChatEntry =
       added: number | null
       removed: number | null
       failed: boolean
+      /** The file a Read, Edit or Write is on, as the tool was given it. */
+      file: string | null
+      /** The line to open it at: a Read's offset. Null when the input has none. */
+      line: number | null
+      /** What an edit changed: old and new text, one pair per edit. A Write is one pair with no old text. */
+      edits: { old: string; new: string }[] | null
+      /** True when the text of an edit was cut to keep the transcript small. */
+      cut: boolean
     }
 
 /** A message waiting in Claude Code's queue: sent mid-turn, not yet taken in. */
@@ -84,6 +92,40 @@ function promptText(prompt: unknown): string {
     .filter((b) => b?.type === 'text')
     .map((b) => str(b.text))
     .join('\n\n')
+}
+
+const MAX_EDIT_CHARS = 20_000
+
+/** The file, line and edited text of a Read, Edit or Write, for the chat view's diff and links. */
+export function toolPayload(
+  name: string,
+  input: Record<string, unknown>
+): {
+  file: string | null
+  line: number | null
+  edits: { old: string; new: string }[] | null
+  cut: boolean
+} {
+  const file = str(input.file_path) || str(input.notebook_path) || null
+  if (!['Read', 'Edit', 'MultiEdit', 'Write'].includes(name))
+    return { file: null, line: null, edits: null, cut: false }
+  let cut = false
+  const clip = (v: unknown): string => {
+    const s = str(v)
+    if (s.length <= MAX_EDIT_CHARS) return s
+    cut = true
+    return s.slice(0, MAX_EDIT_CHARS)
+  }
+  let edits: { old: string; new: string }[] | null = null
+  if (name === 'Write') edits = [{ old: '', new: clip(input.content) }]
+  else if (name === 'Edit') edits = [{ old: clip(input.old_string), new: clip(input.new_string) }]
+  else if (name === 'MultiEdit' && Array.isArray(input.edits))
+    edits = (input.edits as Record<string, unknown>[])
+      .slice(0, 50)
+      .map((e) => ({ old: clip(e.old_string), new: clip(e.new_string) }))
+  const offset =
+    typeof input.offset === 'number' && input.offset > 0 ? Math.floor(input.offset) : null
+  return { file, line: name === 'Read' ? offset : null, edits, cut }
 }
 
 function str(v: unknown): string {
@@ -332,6 +374,7 @@ export class ChatParser {
             id: b.id ?? `${id}:${i}`,
             name: b.name,
             ...describeTool(b.name, b.input ?? {}),
+            ...toolPayload(b.name, b.input ?? {}),
             at,
             failed: false
           }
@@ -469,4 +512,50 @@ export function parseActivity(screen: string): { verb: string; elapsed: string |
     return { verb: m[1].replace(/\.\.\.$/, '…'), elapsed }
   }
   return null
+}
+
+/**
+ * A choice Claude Code draws itself, with no hook to tell us (a tool's own
+ * "Permanently delete …?" confirmation). Read off the foot of the pane:
+ * a question, option lines with a ❯ on the selected one, then a line that
+ * says "Esc to cancel". Null when the screen holds no such dialog.
+ */
+export function parseTerminalChoice(
+  screen: string
+): { question: string; options: string[]; selected: number } | null {
+  const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g')
+  const lines = screen.replace(ansi, '').trimEnd().split('\n').slice(-30)
+  let at = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].includes('Esc to cancel')) {
+      at = i
+      break
+    }
+  }
+  if (at < 0) return null
+  const blank = (s: string): boolean => s.trim() === ''
+  const rule = (s: string): boolean => /^\s*[─-]{3,}\s*$/.test(s)
+  let i = at - 1
+  while (i >= 0 && blank(lines[i])) i--
+  const optionLines: string[] = []
+  while (i >= 0 && !blank(lines[i])) optionLines.unshift(lines[i--])
+  if (optionLines.length < 2) return null
+  const marked = optionLines.filter((l) => /^\s*❯/.test(l))
+  if (marked.length !== 1) return null
+  while (i >= 0 && blank(lines[i])) i--
+  const questionLines: string[] = []
+  while (i >= 0 && !blank(lines[i]) && !rule(lines[i])) questionLines.unshift(lines[i--].trim())
+  if (questionLines.length === 0) return null
+  const options = optionLines.map((l) =>
+    l
+      .replace(/^\s*❯/, '')
+      .replace(/^\s*\d+\.\s+/, '')
+      .trim()
+  )
+  if (options.some((o) => o === '')) return null
+  return {
+    question: questionLines.join(' '),
+    options,
+    selected: optionLines.indexOf(marked[0])
+  }
 }

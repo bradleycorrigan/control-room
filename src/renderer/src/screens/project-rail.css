@@ -22,7 +22,9 @@
   justify-content: space-between;
   /* Rail header padding: 32px top, 20px sides, 12px bottom. The 12px bottom
      is now available as var(--space-12). */
-  padding: var(--space-32) 20px var(--space-12);
+  /* On the window frame now, straight under the title bar: no card edge to
+     clear, so less space above. */
+  padding: var(--space-8) var(--space-12) var(--space-12);
   gap: var(--space-8);
   flex: 0 0 auto;
 }
@@ -400,4 +402,40 @@
 .projects-rail-title,
 .projects-rail-label {
   font-family: var(--font-display);
+}
+
+/* The Open / Projects switch fills the header; + sits beside it on Projects. */
+.projects-rail-header .cr-segmented {
+  flex: 1;
+}
+
+.projects-rail-header .cr-segmented__option {
+  flex: 1;
+}
+
+/* A project's stopped sessions, folded into one quiet row. */
+.projects-rail-stopped {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 28px;
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+  text-align: left;
+}
+
+.projects-rail-stopped:hover {
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+
+.projects-rail-stopped:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

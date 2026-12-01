@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AttachMenu } from '../components/AttachMenu'
+import { PromptMenu } from '../components/PromptMenu'
+import { SnippetPicker } from '../components/SnippetPicker'
+import { useSnippetPicker } from '../components/useSnippetPicker'
+import { insertAtCaret } from '../lib/promptLibrary'
+import { usePromptLibrary } from '../state/usePromptLibrary'
 import { ComposerOptions } from './ComposerOptions'
 import {
   attentionRank,
   wantsYou,
   type LiveSession,
   type Project,
+  type PromptEntry,
   type SessionRecord
 } from '../../../main/store/types'
 import {
@@ -40,6 +46,9 @@ import { useWorktreeChoice } from '../state/useWorktreeChoice'
 import { useStoredState } from '../state/useStoredState'
 import { useDevContainer } from '../state/useDevContainer'
 import { Picker } from './backlog/Picker'
+import { useTabLayoutInfo } from '../state/TabLayoutContext'
+import { groupLabel } from '../lib/tabLayout'
+import { GroupSwatch } from '../components/TabGroupPill'
 import './home.css'
 import HomeTickets from './HomeTickets'
 import { type ComposerSeed } from './backlog/ticketSessions'
@@ -96,7 +105,8 @@ export interface HomeScreenProps {
   // exists. Home works without them (the new session still lands under its
   // project everywhere else); they only control what happens right after
   // "Send" is pressed.
-  onSessionCreated?: (record: SessionRecord) => void
+  /** `groupId` is the tab group picked in the composer, when there was one. */
+  onSessionCreated?: (record: SessionRecord, groupId?: string) => void
   onViewAllProjects?: () => void
   /**
    * 'page' is the landing screen. 'sheet' is the same composer inside a modal,
@@ -234,6 +244,13 @@ export default function HomeScreen({
     list: CheckoutBranch[] | null
   } | null>(null)
   const [branchPickerAt, setBranchPickerAt] = useState<HTMLElement | null>(null)
+  // The tab group the new session's tab opens in. Per use of the composer,
+  // not remembered: a group lives only while it has tabs, so a stored choice
+  // would point at nothing by the next visit.
+  const tabLayout = useTabLayoutInfo()
+  const [pickedGroupId, setPickedGroupId] = useState<string | null>(null)
+  const [groupPickerAt, setGroupPickerAt] = useState<HTMLElement | null>(null)
+  const pickedGroup = tabLayout.groups.find((g) => g.id === pickedGroupId) ?? null
   // "On a branch": the branch to run on (null = the repo's default), and what
   // GitHub said about a picked or pasted one.
   const [runBranch, setRunBranch] = useState<{ projectId: string; name: string } | null>(() =>
@@ -275,6 +292,35 @@ export default function HomeScreen({
       cancelled = true
     }
   }, [])
+
+  // Saved snippets (";" in the box, or the Snippets button) and templates
+  // (also in the Snippets menu).
+  const library = usePromptLibrary()
+  const promptRef = useRef<HTMLTextAreaElement | null>(null)
+  const snippets = useSnippetPicker({
+    entries: library.entries,
+    text: prompt,
+    setText: setPrompt,
+    inputRef: promptRef,
+    afterInsert: (el) => autoGrow(el)
+  })
+  // A template fills the prompt and sets the options it names; the rest stay
+  // as they were. A model or thinking level it sets counts as your pick, so
+  // the Settings default doesn't land on top of it.
+  const applyTemplate = (t: PromptEntry): void => {
+    setPrompt(t.text)
+    if (t.model) setModel(t.model)
+    if (t.effort) setEffort(t.effort)
+    if (t.model || t.effort) touchedModel.current = true
+    if (t.planMode !== undefined) setPlanMode(t.planMode)
+    requestAnimationFrame(() => {
+      const el = promptRef.current
+      if (!el) return
+      autoGrow(el)
+      el.focus()
+      el.setSelectionRange(t.text.length, t.text.length)
+    })
+  }
 
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
   // The menu is portalled, so Popover positions it from this anchor
@@ -408,12 +454,38 @@ export default function HomeScreen({
       .querySelector('.home-recent:not(.home-tickets)')
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-  const summary: { key: string; text: string; onClick?: () => void }[] = []
+  // Read as a sentence, with the numbers as tinted chips you can click:
+  // "Morning. 2 need you and 1 working. Cycle ends Friday."
+  const asking = resumable.some((s) => s.status === 'needs_attention')
+  const working = sessions.filter((s) => s.status === 'working').length
+  const hour = new Date().getHours()
+  const summary: {
+    key: string
+    text: string
+    onClick?: () => void
+    tone?: 'attention' | 'done' | 'working'
+  }[] = []
+  if (needYou > 0 || working > 0) {
+    summary.push({
+      key: 'greeting',
+      text: hour < 12 ? 'Morning.' : hour < 18 ? 'Afternoon.' : 'Evening.'
+    })
+  }
   if (needYou > 0) {
     summary.push({
       key: 'sessions',
-      text: `${needYou} ${needYou === 1 ? 'session needs' : 'sessions need'} you.`,
-      onClick: showYourTurn
+      text: `${needYou} ${needYou === 1 ? 'needs' : 'need'} you`,
+      onClick: showYourTurn,
+      tone: asking ? 'attention' : 'done'
+    })
+  }
+  if (needYou > 0 && working > 0) summary.push({ key: 'and', text: 'and' })
+  if (working > 0) {
+    summary.push({
+      key: 'working',
+      text: `${working} working`,
+      onClick: onViewAllSessions,
+      tone: 'working'
     })
   }
   if (cycleEnds) {
@@ -533,7 +605,7 @@ export default function HomeScreen({
       if (background) {
         setNotice(`Started in ${selectedProject?.name ?? 'General'}.`)
       } else {
-        onSessionCreated?.(result.record)
+        onSessionCreated?.(result.record, pickedGroup?.id)
       }
     } catch {
       setError('Failed to start the session.')
@@ -544,12 +616,16 @@ export default function HomeScreen({
     prompt,
     initialTitle,
     busy,
+    setBusy,
+    setError,
+    setNotice,
     attach,
     attachments,
     hasPendingAttachments,
     selectedProject,
     model,
     background,
+    pickedGroup,
     onSessionCreated,
     effectiveWorktreeMode,
     runOn,
@@ -601,7 +677,11 @@ export default function HomeScreen({
                 <button
                   key={clause.key}
                   type="button"
-                  className="home-summary-clause"
+                  className={
+                    clause.tone
+                      ? `home-summary-clause home-summary-chip home-summary-chip--${clause.tone}`
+                      : 'home-summary-clause'
+                  }
                   data-summary={clause.key}
                   onClick={clause.onClick}
                 >
@@ -621,6 +701,7 @@ export default function HomeScreen({
           {...attach.dropProps}
         >
           <Textarea
+            ref={promptRef}
             className="home-composer-input"
             placeholder="What should the agent do?"
             rows={3}
@@ -628,8 +709,12 @@ export default function HomeScreen({
             onChange={(e) => {
               setPrompt(e.target.value)
               autoGrow(e.target)
+              snippets.onCaret(e.target)
             }}
-            onKeyDown={handleKeyDown}
+            onSelect={(e) => snippets.onCaret(e.currentTarget)}
+            onKeyDown={(e) => {
+              if (!snippets.onKeyDown(e)) handleKeyDown(e)
+            }}
             onPaste={attach.onPaste}
             onMouseUp={(e) => {
               // A height we didn't set came from dragging the corner: keep it.
@@ -642,11 +727,36 @@ export default function HomeScreen({
             autoFocus
           />
 
+          {snippets.open && (
+            <SnippetPicker
+              items={snippets.items}
+              pick={snippets.pick}
+              onPick={snippets.choose}
+              onHover={snippets.setPick}
+            />
+          )}
+
           <AttachmentChips attachments={attach} />
 
           <div className="home-composer-footer">
             <div className="home-composer-toggles">
               <AttachMenu onFiles={() => void attach.pick()} onArtifact={attach.addArtifact} />
+              <PromptMenu
+                canSaveTemplate
+                onApplyTemplate={(t) => applyTemplate(t)}
+                draft={{ text: prompt, model, effort, planMode }}
+                onInsert={(snippet) => {
+                  const el = promptRef.current
+                  const next = insertAtCaret(prompt, el?.selectionStart ?? prompt.length, snippet)
+                  setPrompt(next.text)
+                  requestAnimationFrame(() => {
+                    if (!el) return
+                    autoGrow(el)
+                    el.focus()
+                    el.setSelectionRange(next.caret, next.caret)
+                  })
+                }}
+              />
               <ComposerOptions
                 choices={[
                   {
@@ -884,6 +994,45 @@ export default function HomeScreen({
                 </div>
               )}
             </>
+          )}
+
+          {/* A background session opens no tab, so there is nothing to put in a group. */}
+          {tabLayout.groups.length > 0 && !background && (
+            <div className="home-composer-menu">
+              <button
+                type="button"
+                className="home-add-project-pill home-group-chip"
+                aria-label={`Tab group: ${pickedGroup ? groupLabel(pickedGroup) : 'No group'}`}
+                disabled={busy}
+                onClick={(e) => setGroupPickerAt(e.currentTarget)}
+              >
+                {pickedGroup ? (
+                  <GroupSwatch colour={pickedGroup.colour} />
+                ) : (
+                  <Icon name="Layers" size={14} />
+                )}
+                {pickedGroup ? groupLabel(pickedGroup) : 'Group'}
+                <Icon name="ChevronDown" size={14} />
+              </button>
+              {groupPickerAt && (
+                <Picker
+                  anchor={groupPickerAt}
+                  title="Tab group"
+                  placement="bottom-start"
+                  options={[
+                    { value: '', label: 'No group', checked: !pickedGroup },
+                    ...tabLayout.groups.map((g) => ({
+                      value: g.id,
+                      label: groupLabel(g),
+                      icon: <GroupSwatch colour={g.colour} />,
+                      checked: g.id === pickedGroup?.id
+                    }))
+                  ]}
+                  onPick={(id) => setPickedGroupId(id || null)}
+                  onClose={() => setGroupPickerAt(null)}
+                />
+              )}
+            </div>
           )}
         </div>
 

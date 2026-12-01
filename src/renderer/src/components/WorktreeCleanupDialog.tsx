@@ -8,6 +8,8 @@ import {
 import { formatHomePath } from '../lib/format-path'
 import { useHomeDir } from '../state/useHomeDir'
 import { relativeTime } from '../lib/format-time'
+import { formatKb } from '../lib/format-size'
+import { useWorktreeSizes } from '../state/useWorktreeSizes'
 import { PickCheck } from './selection'
 import './worktree-cleanup-dialog.css'
 import type { PushToast } from '../state/useToasts'
@@ -132,6 +134,20 @@ export default function WorktreeCleanupDialog({
   }
 
   const selectedCount = selected.size
+  // Disk size of each folder, measured after the list shows. A folder git
+  // already lost has nothing to measure.
+  const sizes = useWorktreeSizes(
+    projectId,
+    candidates.filter((w) => !w.missing).map((w) => w.path)
+  )
+  // What removing the picked ones frees, shown once every picked one is measured.
+  const pickedMeasurable = candidates.filter((w) => selected.has(w.path) && !w.missing)
+  const freesKb = pickedMeasurable.every((w) => typeof sizes[w.path] === 'number')
+    ? pickedMeasurable.reduce((n, w) => n + (sizes[w.path] as number), 0)
+    : null
+  const removeLabel =
+    `Remove ${selectedCount}` +
+    (freesKb !== null && freesKb > 0 ? ` · frees ${formatKb(freesKb)}` : '')
   // Untouched for two weeks or more, nothing stops it being removed, and
   // nothing uncommitted: a bulk pick never throws work away.
   const untouched = candidates.filter(
@@ -281,6 +297,11 @@ export default function WorktreeCleanupDialog({
                               <bdi>{session}</bdi>
                             </span>
                           )}
+                          {typeof sizes[w.path] === 'number' && (
+                            <span className="wt-cleanup-row-size">
+                              {formatKb(sizes[w.path] as number)}
+                            </span>
+                          )}
                           {w.lastCommitAt !== null && (
                             <span
                               className={`wt-cleanup-row-age${isUntouched(w) ? ' wt-cleanup-row-age--old' : ''}`}
@@ -402,9 +423,7 @@ export default function WorktreeCleanupDialog({
               onClick={handleRemove}
               disabled={busy || selectedCount === 0}
             >
-              {busy
-                ? 'Removing…'
-                : `Remove ${selectedCount} worktree${selectedCount === 1 ? '' : 's'}`}
+              {busy ? 'Removing…' : removeLabel}
             </Button>
           )}
         </Row>

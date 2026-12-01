@@ -246,6 +246,25 @@ export function writeSeenFile(data: unknown): void {
   }
 }
 
+/** The Inbox's rows and what it remembers (engine/inbox.ts). Its own file, like seen.json. */
+export function readInboxFile(): unknown {
+  const path = join(paths().dataDir, 'inbox.json')
+  try {
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null
+  } catch (err) {
+    log.error('store: failed to read inbox.json', { error: String(err) })
+    return null
+  }
+}
+
+export function writeInboxFile(data: unknown): void {
+  try {
+    writeFileSync(join(paths().dataDir, 'inbox.json'), JSON.stringify(data))
+  } catch (err) {
+    log.error('store: failed to write inbox.json', { error: String(err) })
+  }
+}
+
 export function appendEvent(event: unknown): void {
   const { dataDir } = paths()
   const eventsPath = join(dataDir, 'events.jsonl')

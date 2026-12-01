@@ -8,6 +8,23 @@
 import { spawnSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import { mkdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+// Tests get a tmux server of their own (see scripts/test-tmux.ts for why).
+// One test tmux server per checkout, so parallel gates in different
+// worktrees can't kill each other's sessions on exit.
+const TEST_TMUX_DIR = join(
+  homedir(),
+  '.cache',
+  'control-room',
+  'tmux-test',
+  createHash('sha1').update(process.cwd()).digest('hex').slice(0, 8)
+)
+mkdirSync(TEST_TMUX_DIR, { recursive: true })
+process.env.TMUX_TMPDIR = TEST_TMUX_DIR
+delete process.env.TMUX
+delete process.env.TMUX_PANE
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, '..')

@@ -273,6 +273,24 @@ export async function mergeBase(
   return res.code === 0 ? res.stdout.trim() : null
 }
 
+/**
+ * A file as it was at `base` (a commit the diff names), for the editor's
+ * inline diff. null when the file didn't exist there (added since) or the
+ * path or commit isn't plausible.
+ */
+export async function fileAtRevision(
+  worktreePath: string,
+  base: string,
+  relPath: string
+): Promise<string | null> {
+  if (!/^[0-9a-f]{7,40}$/i.test(base)) return null
+  if (relPath.startsWith('/') || relPath.split('/').includes('..')) return null
+  const res = await run('git', ['-C', worktreePath, 'show', `${base}:${relPath}`], {
+    timeoutMs: 10_000
+  })
+  return res.code === 0 ? res.stdout : null
+}
+
 export async function diffNumstat(worktreePath: string, base: string): Promise<string> {
   const res = await run('git', ['-C', worktreePath, 'diff', '--numstat', base])
   return res.code === 0 ? res.stdout : ''
@@ -771,6 +789,8 @@ export interface GitLogCommit {
 export interface GitLogResult {
   commits: GitLogCommit[]
   hasMore: boolean
+  /** "https://github.com/owner/name" when origin is on GitHub, to link "(#123)". */
+  repoUrl?: string | null
 }
 
 // 0x1f (unit separator) as the field delimiter — it practically never
@@ -793,7 +813,7 @@ export async function gitLog(
     `--skip=${skip}`,
     `--max-count=${limit + 1}`
   ])
-  if (res.code !== 0) return { commits: [], hasMore: false }
+  if (res.code !== 0) return { commits: [], hasMore: false, repoUrl: null }
 
   const lines = res.stdout.split('\n').filter(Boolean)
   const hasMore = lines.length > limit
@@ -807,7 +827,7 @@ export async function gitLog(
       authoredAt: Number(ts) * 1000
     }
   })
-  return { commits, hasMore }
+  return { commits, hasMore, repoUrl: await githubRepoUrl(worktreePath) }
 }
 
 export interface CheckoutBranch {
@@ -1037,4 +1057,33 @@ export async function copyWorkingChanges(
     }
   }
   return { ok: true, changed }
+}
+
+/**
+ * The GitHub web address of a checkout's `origin` ("https://github.com/owner/name"),
+ * or null when origin isn't on GitHub. Reads both https and ssh remotes. Used to
+ * link a commit's "(#123)" to its pull request.
+ */
+export function parseGithubRemote(remote: string): string | null {
+  const m =
+    /^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(
+      remote.trim()
+    )
+  return m ? `https://github.com/${m[1]}/${m[2]}` : null
+}
+
+export async function githubRepoUrl(worktreePath: string): Promise<string | null> {
+  const res = await run('git', ['-C', worktreePath, 'remote', 'get-url', 'origin'])
+  return res.code === 0 ? parseGithubRemote(res.stdout) : null
+}
+
+/**
+ * `git pull --ff-only`: moves the branch forward to its upstream, or refuses.
+ * It can never create a merge commit, so it can never surprise anyone.
+ */
+export async function gitPullFastForward(worktreePath: string): Promise<GitOpResult> {
+  const res = await run('git', ['-C', worktreePath, 'pull', '--ff-only'], { timeoutMs: 120_000 })
+  if (res.code === 0) return { ok: true }
+  const lines = (res.stderr || res.stdout).trim().split('\n').filter(Boolean)
+  return { ok: false, error: lines.slice(-2).join(' ') || 'git pull failed' }
 }

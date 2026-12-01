@@ -283,8 +283,10 @@
   min-width: 0;
 }
 
-/* The ticket this session works on — opens it on Backlog. */
-.session-detail-ticket {
+/* The ticket this session works on, as the breadcrumb's middle step — opens
+   it in Tickets. Scoped to the header so the legacy header button rule
+   (padding 6px 10px) can't fatten it. */
+.session-detail-header .session-detail-ticket {
   flex: none;
   display: inline-flex;
   white-space: nowrap;
@@ -301,12 +303,12 @@
   cursor: pointer;
 }
 
-.session-detail-ticket:hover {
+.session-detail-header .session-detail-ticket:hover {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 /* No ticket yet: a quiet offer to make one. */
-.session-detail-ticket--create {
+.session-detail-header .session-detail-ticket--create {
   gap: var(--space-4);
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
@@ -314,7 +316,7 @@
   font-family: var(--font-ui);
 }
 
-.session-detail-ticket--create:hover:not(:disabled) {
+.session-detail-header .session-detail-ticket--create:hover:not(:disabled) {
   color: var(--text);
   background: var(--accent-soft);
 }
@@ -392,4 +394,66 @@
 .session-detail-breadcrumb-title {
   font-family: var(--font-display);
   letter-spacing: -0.005em;
+}
+
+/* The breadcrumb's project and ticket steps: text that opens a menu of the
+   other sessions under it. Flat until hovered, like the renamable title. */
+.session-detail-header .session-detail-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 400;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.session-detail-header .session-detail-crumb--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+}
+
+.session-detail-header .session-detail-crumb:hover,
+.session-detail-header .session-detail-crumb[aria-expanded='true'] {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.session-detail-crumb-menu {
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.session-crumb-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+}
+
+.cr-popover-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The pill sits inside the title line: centre it on the text, and keep it
+   at the old 20px so the bar is no taller than before. */
+.session-detail-breadcrumb .session-detail-ticket {
+  display: inline-flex;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.session-detail-header .session-detail-crumb {
+  height: auto;
+  line-height: inherit;
 }

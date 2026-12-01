@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { copyText, getSessionDiff, readFile, writeFile, type SessionDiff } from '../api'
-import { commitAndPushSessionFiles } from '../api-sessions'
+import {
+  copyText,
+  getFileAtBase,
+  getSessionDiff,
+  readFile,
+  writeFile,
+  type SessionDiff
+} from '../api'
+import CodeEditor from './CodeEditor'
+import Select from './Select'
+import { lineOfSnippet } from '../lib/chatTools'
+import type { FileFocus } from './ChatView'
+import { commitAndPushSessionFiles, getPullRequestDiff } from '../api-sessions'
 import { Button, IconButton } from './primitives'
 import { useDismissible } from '../keyboard'
 import './diff-overlay.css'
@@ -11,6 +22,25 @@ interface Props {
   projectId: string
   open: boolean
   onClose: () => void
+  /** A file to open straight into its editor, at a line: from a path in the chat. */
+  focus?: FileFocus | null
+  /** Pull requests this session knows about, for the picker beside the title. */
+  prs?: DiffPr[]
+  /** A pull request to open on (from its own panel), by address. */
+  initialPrUrl?: string | null
+  /** The pull request whose branch is this session's, in this session's repo. */
+  ownPrUrl?: string | null
+}
+
+/** A pull request the Diff window can show instead of the worktree. */
+export interface DiffPr {
+  number: number
+  url: string
+  title: string | null
+  /** `owner/name`. */
+  repository: string
+  /** The same one word the PR chips use: open, merged, closed, draft or unknown. */
+  word: string
 }
 
 /**
@@ -93,10 +123,42 @@ function lineClass(line: string): string {
   return 'diff-line'
 }
 
+interface PrFile {
+  path: string
+  added: number
+  removed: number
+  status: string
+}
+
+/** The file list of a pull request's patch, with the same fields git's list has. */
+function filesOfPatch(patch: string, byPath: Map<string, PatchLine[]>): PrFile[] {
+  const status = new Map<string, string>()
+  let current: string | null = null
+  for (const line of patch.split('\n')) {
+    const head = /^diff --git a\/.* b\/(.*)$/.exec(line)
+    if (head) {
+      current = head[1]
+      status.set(current, 'modified')
+    } else if (current && line.startsWith('new file mode ')) status.set(current, 'added')
+    else if (current && line.startsWith('deleted file mode ')) status.set(current, 'deleted')
+    else if (current && line.startsWith('rename from ')) status.set(current, 'renamed')
+  }
+  return [...byPath.entries()].map(([path, lines]) => ({
+    path,
+    added: lines.filter((l) => l.text.startsWith('+')).length,
+    removed: lines.filter((l) => l.text.startsWith('-')).length,
+    status: status.get(path) ?? 'modified'
+  }))
+}
+
 /** A file open for a quick edit: what's on disk, and what you've typed. */
 interface Draft {
   saved: string
   text: string
+  /** The file at the diff's base, for inline changes; null for a new file. */
+  original: string | null
+  /** The line to open at. */
+  line?: number
 }
 
 function FileBox({
@@ -108,9 +170,18 @@ function FileBox({
   openByDefault,
   projectId,
   sessionId,
+  base,
+  focus,
+  editable,
   onDirtyChange,
   onSaved
 }: {
+  /** False on a pull request's files that this worktree doesn't hold. */
+  editable: boolean
+  /** Set on the file the chat sent you to: it opens in its editor, at that line. */
+  focus?: FileFocus | null
+  /** The commit the diff is against; the editor shows changes from it. */
+  base: string | null
   path: string
   status: string
   added: number
@@ -148,20 +219,45 @@ function FileBox({
     return () => clearTimeout(t)
   }, [copied])
   // A deleted file has nothing on disk to edit.
-  const canEdit = status !== 'deleted'
+  const canEdit = editable && status !== 'deleted'
 
+  // The file as it is on disk and at the base, with the line to open at.
+  const fetchDraft = async (): Promise<{ draft: Draft } | { error: string }> => {
+    const [res, original] = await Promise.all([
+      readFile(projectId, path, sessionId),
+      base && status !== 'untracked' && status !== 'added'
+        ? getFileAtBase(sessionId, base, path)
+        : Promise.resolve(null)
+    ])
+    if (!res.ok) return { error: res.error }
+    const line =
+      focus && focus.path === path
+        ? (focus.line ?? (focus.find ? lineOfSnippet(res.content, focus.find) : null))
+        : null
+    return { draft: { saved: res.content, text: res.content, original, line: line ?? undefined } }
+  }
+  const openDraft = (r: { draft: Draft } | { error: string }): void => {
+    if ('error' in r) {
+      setEditError(r.error)
+      return
+    }
+    changeDraft(r.draft)
+    setOpen(true)
+  }
   const startEdit = async (): Promise<void> => {
     setBusy(true)
     setEditError(null)
-    const res = await readFile(projectId, path, sessionId)
+    const r = await fetchDraft()
     setBusy(false)
-    if (!res.ok) {
-      setEditError(res.error)
-      return
-    }
-    changeDraft({ saved: res.content, text: res.content })
-    setOpen(true)
+    openDraft(r)
   }
+  // Sent here from the chat: straight into the editor.
+  const sentHere = focus?.path === path
+  useEffect(() => {
+    if (sentHere && canEdit) void fetchDraft().then(openDraft)
+    // Once, when the box appears for that file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sentHere])
 
   const save = async (): Promise<void> => {
     if (!draft || busy) return
@@ -236,20 +332,15 @@ function FileBox({
       {editError && <p className="diff-edit-error">{editError}</p>}
       {draft ? (
         <div className="diff-edit">
-          <textarea
-            className="diff-edit-textarea"
-            aria-label={`Edit ${path}`}
-            spellCheck={false}
-            autoFocus
+          <CodeEditor
+            path={path}
             value={draft.text}
-            rows={Math.min(40, Math.max(6, draft.text.split('\n').length + 1))}
-            onChange={(e) => changeDraft({ ...draft, text: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault()
-                void save()
-              }
-            }}
+            original={draft.original}
+            line={draft.line}
+            dirty={dirty}
+            onChange={(text) => changeDraft({ ...draft, text })}
+            onSave={() => void save()}
+            onCancel={() => changeDraft(null)}
           />
           <div className="diff-edit-actions">
             <span className="diff-edit-hint">Saves to the session&apos;s worktree</span>
@@ -308,7 +399,11 @@ export default function DiffOverlay({
   sessionId,
   projectId,
   open,
-  onClose
+  onClose,
+  focus,
+  prs = [],
+  initialPrUrl,
+  ownPrUrl
 }: Props): React.JSX.Element | null {
   const [loaded, setLoaded] = useState<{ sessionId: string; diff: SessionDiff } | null>(null)
   const [allOpen, setAllOpen] = useState<boolean | null>(null)
@@ -318,6 +413,28 @@ export default function DiffOverlay({
   // backdrop wait until you save or cancel. A ref, so it's current the
   // moment you type.
   const dirty = useRef<Set<string>>(new Set())
+  // The same, as state, so the picker can say why it is locked while you edit.
+  const [dirtyCount, setDirtyCount] = useState(0)
+  // What the window shows: 'worktree', or a pull request's address. Chosen
+  // each time it opens: the PR you came from, else this session's own branch's
+  // PR, else the worktree (and always the worktree when sent to edit a file).
+  const [choice, setChoice] = useState('worktree')
+  const [wasOpen, setWasOpen] = useState(false)
+  const [prTries, setPrTries] = useState(0)
+  const [prLoaded, setPrLoaded] = useState<{
+    url: string
+    tries: number
+    result: Awaited<ReturnType<typeof getPullRequestDiff>>
+  } | null>(null)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) {
+      const has = (u: string | null | undefined): u is string => !!u && prs.some((p) => p.url === u)
+      setChoice(focus ? 'worktree' : has(initialPrUrl) ? initialPrUrl : has(ownPrUrl) ? ownPrUrl : 'worktree')
+      setPrTries(0)
+    }
+  }
+  const pr = prs.find((p) => p.url === choice) ?? null
   // Files saved here and not yet committed: what Commit & push sends.
   const [edited, setEdited] = useState<string[]>([])
   const [committing, setCommitting] = useState(false)
@@ -333,6 +450,7 @@ export default function DiffOverlay({
   const onDirtyChange = (path: string, isDirty: boolean): void => {
     if (isDirty) dirty.current.add(path)
     else dirty.current.delete(path)
+    setDirtyCount(dirty.current.size)
   }
   const onSaved = (path: string): void => {
     setEdited((cur) => (cur.includes(path) ? cur : [...cur, path]))
@@ -371,14 +489,52 @@ export default function DiffOverlay({
     }
   }, [sessionId, open, version])
 
-  const diff = loaded?.sessionId === sessionId ? loaded.diff : null
-  const byPath = useMemo(() => (diff ? splitPatchByFile(diff.patch) : new Map()), [diff])
+  const prUrl = pr?.url ?? null
+  useEffect(() => {
+    if (!open || !prUrl) return
+    let cancelled = false
+    void getPullRequestDiff(sessionId, prUrl).then((result) => {
+      if (!cancelled) setPrLoaded({ url: prUrl, tries: prTries, result })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId, open, prUrl, prTries])
+
+  const wtDiff = loaded?.sessionId === sessionId ? loaded.diff : null
+  const prResult = prLoaded && prLoaded.url === prUrl && prLoaded.tries === prTries ? prLoaded.result : null
+  const prPatch = prResult?.ok ? prResult.patch : ''
+  const prByPath = useMemo(() => splitPatchByFile(prPatch), [prPatch])
+  const wtByPath = useMemo(() => (wtDiff ? splitPatchByFile(wtDiff.patch) : new Map()), [wtDiff])
+  const prFiles = useMemo(() => filesOfPatch(prPatch, prByPath), [prPatch, prByPath])
 
   if (!open) return null
 
-  const fileCount = (diff?.files.length ?? 0) + (diff?.untracked.length ?? 0)
-  const added = diff?.files.reduce((n, f) => n + f.added, 0) ?? 0
-  const removed = diff?.files.reduce((n, f) => n + f.removed, 0) ?? 0
+  // One shape for what is on screen, whichever source it came from.
+  const byPath = pr ? prByPath : wtByPath
+  const diff = pr ? null : wtDiff
+  const shownFiles = pr ? prFiles : (wtDiff?.files ?? [])
+  const shownUntracked = pr ? [] : (wtDiff?.untracked ?? [])
+  const truncated = pr ? prResult?.ok === true && prResult.truncated : (wtDiff?.truncated ?? false)
+  // Edit writes to this worktree, so a pull request's files get it only when
+  // the PR is this session's own branch's.
+  const editable = !pr || pr.url === ownPrUrl
+
+  const fileCount = shownFiles.length + shownUntracked.length
+  const added = shownFiles.reduce((n, f) => n + f.added, 0)
+  const removed = shownFiles.reduce((n, f) => n + f.removed, 0)
+  const worktreeLabel = wtDiff?.baseRef || wtDiff?.base
+    ? `This worktree vs ${wtDiff.baseRef || (wtDiff.base ?? '').slice(0, 8)}`
+    : 'This worktree'
+  const prLabel = (p: DiffPr): string =>
+    [
+      `#${p.number}`,
+      p.title ? (p.title.length > 70 ? `${p.title.slice(0, 69)}…` : p.title) : null,
+      p.repository.split('/').pop() || null,
+      p.word
+    ]
+      .filter(Boolean)
+      .join(' · ')
   // Everything open when there is little to read, everything shut when there
   // is a lot — the useful default is different at three files and at thirty.
   const defaultOpen = allOpen ?? fileCount <= 5
@@ -394,7 +550,29 @@ export default function DiffOverlay({
         <div className="diff-overlay-header">
           <div className="diff-overlay-title">
             <h2>Diff</h2>
-            {diff?.base && <span className="diff-overlay-base">vs {diff.base.slice(0, 8)}</span>}
+            {prs.length > 0 ? (
+              <span
+                className="diff-overlay-switch"
+                title={dirtyCount > 0 ? 'Save or cancel your edit to switch.' : undefined}
+              >
+                <Select
+                  aria-label="What to show the diff of"
+                  title="Show diff of…"
+                  value={pr ? pr.url : 'worktree'}
+                  disabled={dirtyCount > 0}
+                  onChange={(e) => setChoice(e.target.value)}
+                >
+                  <option value="worktree">{worktreeLabel}</option>
+                  {prs.map((p) => (
+                    <option key={p.url} value={p.url}>
+                      {prLabel(p)}
+                    </option>
+                  ))}
+                </Select>
+              </span>
+            ) : (
+              diff?.base && <span className="diff-overlay-base">vs {diff.base.slice(0, 8)}</span>
+            )}
           </div>
           <div className="diff-overlay-summary">
             {fileCount > 0 && (
@@ -472,15 +650,26 @@ export default function DiffOverlay({
         )}
 
         <div className="diff-overlay-body">
-          {!diff && <p className="empty-state">Loading diff…</p>}
+          {!pr && !diff && <p className="empty-state">Loading diff…</p>}
+          {pr && !prResult && <p className="empty-state">Loading pull request diff…</p>}
+          {pr && prResult && !prResult.ok && (
+            <div className="diff-overlay-error" role="alert">
+              <p>{prResult.error}</p>
+              <Button variant="outlined" size="compact" onClick={() => setPrTries((n) => n + 1)}>
+                Retry
+              </Button>
+            </div>
+          )}
           {diff && !diff.base && <p className="empty-state">No merge base found.</p>}
-          {diff && diff.base && fileCount === 0 && <p className="empty-state">No changes.</p>}
-          {diff?.truncated && (
+          {((diff && diff.base) || (pr && prResult?.ok)) && fileCount === 0 && (
+            <p className="empty-state">No changes.</p>
+          )}
+          {truncated && (
             <p className="diff-overlay-truncated">
               This diff is too large to show in full - open the worktree in your IDE to read it all.
             </p>
           )}
-          {diff?.files.map((f) => (
+          {shownFiles.map((f) => (
             <FileBox
               key={f.path}
               path={f.path}
@@ -491,11 +680,14 @@ export default function DiffOverlay({
               openByDefault={defaultOpen}
               projectId={projectId}
               sessionId={sessionId}
+              base={diff?.base ?? null}
+              focus={pr ? null : focus}
+              editable={editable}
               onDirtyChange={onDirtyChange}
               onSaved={onSaved}
             />
           ))}
-          {diff?.untracked.map((path) => (
+          {shownUntracked.map((path) => (
             <FileBox
               key={path}
               path={path}
@@ -506,6 +698,9 @@ export default function DiffOverlay({
               openByDefault={false}
               projectId={projectId}
               sessionId={sessionId}
+              base={diff?.base ?? null}
+              focus={pr ? null : focus}
+              editable={editable}
               onDirtyChange={onDirtyChange}
               onSaved={onSaved}
             />

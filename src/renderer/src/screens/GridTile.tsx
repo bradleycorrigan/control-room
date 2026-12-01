@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
-import { Badge } from '../components/primitives'
-import { getSessionPane } from '../api'
+import { Badge, Button, Input, StatusDot } from '../components/primitives'
+import { getLastReply, getSessionPane, sendKeysToSession } from '../api'
+import { relativeTime } from '../lib/format-time'
+import type { TileKind } from '../lib/gridLayout'
 
 // How often an on-screen, actively-polled tile refreshes its preview. Kept
 // well above SessionDetail's PaneOutput cadence (1.5s, src/renderer/src/
@@ -25,12 +27,14 @@ const TILE_PANE_LINES = 40
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[()][A-Z0-9]/g
 
 function stripAnsi(raw: string): string {
-  return raw.replace(ANSI_ESCAPE_RE, '')
+  return raw.replace(ANSI_ESCAPE_RE, '').replace(/\s+$/, '')
 }
 
 interface Props {
   session: LiveSession
   projectName: string | null
+  kind: TileKind
+  /** Polls the terminal tail. GridView caps how many tiles do at once. */
   active: boolean
   /** Something happened since you last opened it. */
   unread: boolean
@@ -40,9 +44,60 @@ interface Props {
   onOpen: (background?: boolean) => void
 }
 
+/** A one-line box that types into the session's terminal, same path as the terminal's own input. */
+function ReplyBox({
+  paneId,
+  autoFocus,
+  label
+}: {
+  paneId: string
+  autoFocus?: boolean
+  label: string
+}): React.JSX.Element {
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  const send = async (): Promise<void> => {
+    const body = text.trim()
+    if (!body || sending) return
+    setSending(true)
+    setFailed(false)
+    const ok = await sendKeysToSession(paneId, body).catch(() => false)
+    setSending(false)
+    if (ok) setText('')
+    else setFailed(true)
+  }
+
+  return (
+    <form
+      className="cr-grid-reply"
+      data-no-open
+      onSubmit={(e) => {
+        e.preventDefault()
+        void send()
+      }}
+    >
+      <Input
+        className="cr-grid-reply-input"
+        value={text}
+        autoFocus={autoFocus}
+        aria-label={label}
+        placeholder="Reply"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <Button type="submit" variant="filled" size="compact" disabled={!text.trim() || sending}>
+        Send
+      </Button>
+      {failed && <span className="cr-grid-reply-error">Could not send. Open the session.</span>}
+    </form>
+  )
+}
+
 export default function GridTile({
   session,
   projectName,
+  kind,
   active,
   unread,
   onVisibilityChange,
@@ -50,15 +105,15 @@ export default function GridTile({
   onOpen
 }: Props): React.JSX.Element {
   const [preview, setPreview] = useState('')
-  const elRef = useRef<HTMLButtonElement>(null)
+  const [previewError, setPreviewError] = useState(false)
+  const [lastReply, setLastReply] = useState<string | null>(null)
+  const [replying, setReplying] = useState(false)
+  const elRef = useRef<HTMLElement>(null)
   const paneId = session.tmux?.paneId ?? null
+  const recordId = session.record?.id ?? null
   const title = session.record?.title ?? session.agentName ?? session.cwd
   const branch = session.record?.branch ?? null
-  // The alarm ring is for a session that cannot proceed, not one that
-  // finished. Using wantsYou here put a `ready` tile in attention amber,
-  // which undoes the whole point of telling those two states apart.
-  const attention = session.status === 'needs_attention'
-  const [previewError, setPreviewError] = useState(false)
+  const showsTerminal = kind === 'needs' || kind === 'working'
 
   // Reports this tile's own on-screen visibility up to GridView, which caps
   // how many tiles poll at once (plan 2.5) — a tile scrolled out of view
@@ -78,7 +133,7 @@ export default function GridTile({
   }, [session.key, onVisibilityChange])
 
   useEffect(() => {
-    if (!active || !paneId) return
+    if (!active || !paneId || !showsTerminal) return
     let cancelled = false
 
     const poll = (): void => {
@@ -103,53 +158,119 @@ export default function GridTile({
       cancelled = true
       clearInterval(timer)
     }
-  }, [active, paneId])
+  }, [active, paneId, showsTerminal])
 
-  const handleClick = (e: React.MouseEvent): void => {
+  // "Your turn" tiles show what Claude last said. It changes only when the
+  // session does, so ask again when its activity time moves.
+  useEffect(() => {
+    if (kind !== 'turn' || !recordId) return
+    let cancelled = false
+    void getLastReply(recordId)
+      .then((text) => {
+        if (!cancelled) setLastReply(text)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [kind, recordId, session.activityAt])
+
+  const open = (background: boolean): void => {
     onFocus()
-    onOpen(e.metaKey || e.ctrlKey)
+    onOpen(background)
   }
 
+  const handleClick = (e: React.MouseEvent): void => {
+    // The reply box and its buttons are theirs; only the rest of the tile opens the session.
+    if ((e.target as HTMLElement).closest('[data-no-open]')) return
+    open(e.metaKey || e.ctrlKey)
+  }
+
+  const terminal = paneId ? (
+    previewError ? (
+      <span className="cr-grid-tile-note">Preview unavailable.</span>
+    ) : (
+      <pre>{preview}</pre>
+    )
+  ) : (
+    <span className="cr-grid-tile-note">No live pane.</span>
+  )
+
   return (
-    <button
+    <article
       ref={elRef}
-      type="button"
+      tabIndex={0}
+      role="button"
+      aria-label={`Open ${title}`}
       data-session-item
-      className={[
-        'cr-grid-tile',
-        attention && 'cr-grid-tile-attention',
-        unread && 'cr-grid-tile-unread'
-      ]
+      data-session-key={session.key}
+      data-tile-kind={kind}
+      className={['cr-grid-tile', `cr-grid-tile--${kind}`, unread && 'cr-grid-tile-unread']
         .filter(Boolean)
         .join(' ')}
       onClick={handleClick}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          open(false)
+        }
+      }}
       onAuxClick={(e) => {
         if (e.button === 1) onOpen(true)
       }}
     >
-      <div className="cr-grid-tile-header">
-        <div className="cr-grid-tile-heading">
+      <header className="cr-grid-tile-header">
+        <div className="cr-grid-tile-status">
+          <Badge status={session.status} variant="bare" read={!session.unread} dot={false} />
+          {kind === 'needs' && <span className="cr-grid-tile-needs">Needs you</span>}
+        </div>
+        <span className="cr-grid-tile-time">{relativeTime(session.activityAt)}</span>
+      </header>
+      <div className="cr-grid-tile-heading">
+        <div className="cr-grid-tile-title-row">
+          <StatusDot
+            status={session.status}
+            size={8}
+            read={!session.unread}
+            aria-label={session.unread ? 'unread' : undefined}
+          />
           <span className="cr-grid-tile-title">{title}</span>
-          <div className="cr-grid-tile-meta">
-            {branch && <span className="cr-grid-tile-branch">{branch}</span>}
-            {projectName && <span className="cr-grid-tile-project">{projectName}</span>}
-          </div>
         </div>
-        <div className="cr-grid-tile-header-right">
-          <Badge status={session.status} variant="bare" />
+        <div className="cr-grid-tile-meta">
+          {projectName && <span className="cr-grid-tile-project">{projectName}</span>}
+          {branch && <span className="cr-grid-tile-branch">{branch}</span>}
         </div>
       </div>
-      <div className="cr-grid-tile-preview">
-        {paneId ? (
-          previewError ? (
-            <span className="cr-grid-tile-no-pane">Preview unavailable.</span>
+
+      {kind === 'needs' && (
+        <>
+          <p className="cr-grid-tile-question">{session.waitingFor ?? session.statusReason}</p>
+          <div className="cr-grid-tile-preview">{terminal}</div>
+          {paneId ? (
+            <ReplyBox paneId={paneId} label={`Reply to ${title}`} />
           ) : (
-            <pre>{preview}</pre>
-          )
-        ) : (
-          <span className="cr-grid-tile-no-pane">No live pane.</span>
-        )}
-      </div>
-    </button>
+            <p className="cr-grid-tile-note">No live terminal. Open the session to answer.</p>
+          )}
+        </>
+      )}
+
+      {kind === 'turn' && (
+        <>
+          <p className="cr-grid-tile-reply">{lastReply ?? 'Waiting for your next message.'}</p>
+          {paneId &&
+            (replying ? (
+              <ReplyBox paneId={paneId} autoFocus label={`Reply to ${title}`} />
+            ) : (
+              <div className="cr-grid-tile-actions" data-no-open>
+                <Button variant="outlined" size="compact" onClick={() => setReplying(true)}>
+                  Reply
+                </Button>
+              </div>
+            ))}
+        </>
+      )}
+
+      {kind === 'working' && <div className="cr-grid-tile-preview">{terminal}</div>}
+    </article>
   )
 }

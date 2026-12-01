@@ -1,10 +1,17 @@
-import { useCallback, useMemo, useState } from 'react'
-import { attentionRank, type LiveSession, type Project } from '../../../main/store/types'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { LiveSession, Project } from '../../../main/store/types'
+import { Button, EmptyState, SegmentedControl } from '../components/primitives'
+import { orderForGrid, tileKind } from '../lib/gridLayout'
+import { useStoredState } from '../state/useStoredState'
+import ActivityLanes from './ActivityLanes'
 import GridTile from './GridTile'
+import './grid-view.css'
 
 // At most this many tiles poll their pane preview at once (plan 2.5); the
 // rest sit idle until they scroll into view and a slot frees up.
 const MAX_ACTIVE_PREVIEWS = 8
+
+export type GridLayout = 'urgency' | 'activity'
 
 interface Props {
   sessions: LiveSession[]
@@ -19,6 +26,20 @@ function projectNameFor(session: LiveSession, projects: Project[]): string | nul
   return projects.find((p) => p.id === session.record!.projectId)?.name ?? null
 }
 
+interface Box {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** The length of the layout transition, from the motion token. 0 under reduced motion. */
+function layoutMotionMs(): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-medium').trim()
+  const ms = raw.endsWith('ms') ? parseFloat(raw) : raw.endsWith('s') ? parseFloat(raw) * 1000 : 0
+  return Number.isFinite(ms) ? Math.min(ms, 200) : 0
+}
+
 export default function GridView({
   sessions,
   projects,
@@ -26,7 +47,10 @@ export default function GridView({
   onOpenSession,
   onExitGrid
 }: Props): React.JSX.Element {
+  const [layout, setLayout] = useStoredState<GridLayout>('grid-layout', 'urgency')
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set())
+  const gridRef = useRef<HTMLDivElement>(null)
+  const lastRects = useRef<Map<string, Box> | null>(null)
 
   const handleVisibilityChange = useCallback((key: string, visible: boolean): void => {
     setVisibleKeys((prev) => {
@@ -38,241 +62,138 @@ export default function GridView({
     })
   }, [])
 
-  // needs_attention sorts to the front; everything else keeps the order it
-  // arrived in.
-  const sorted = useMemo(() => {
-    return [...sessions].sort((a, b) => {
-      const aAttn = attentionRank(a.status)
-      const bAttn = attentionRank(b.status)
-      return aAttn - bAttn
-    })
-  }, [sessions])
+  // "Your turn" lasts 30 minutes for a finished session, so the clock ticks.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // Only what is running. A stopped or missing session was killed long ago and
+  // has nothing to show here.
+  const ordered = useMemo(() => orderForGrid(sessions, now), [sessions, now])
 
   // Cap live polling at MAX_ACTIVE_PREVIEWS, preferring tiles earlier in the
-  // (attention-first) order among those currently on screen.
+  // urgency order among those currently on screen.
   const activeKeys = useMemo(() => {
     const active = new Set<string>()
-    for (const session of sorted) {
+    for (const session of ordered) {
       if (active.size >= MAX_ACTIVE_PREVIEWS) break
       if (visibleKeys.has(session.key)) active.add(session.key)
     }
     return active
-  }, [sorted, visibleKeys])
+  }, [ordered, visibleKeys])
 
-  // Fetch/refresh context window usage for whichever tiles are currently
-  // active (same cap as pane polling), once per USAGE_POLL_MS rather than on
-  // every render — a grid re-renders far more often than usage changes.
+  // FLIP: after every render, compare each tile's box with where it was last
+  // time and play the difference as a short transform. The first render has
+  // nothing to compare, so tiles just appear. Reduced motion makes the token 0.
+  useLayoutEffect(() => {
+    const grid = gridRef.current
+    if (layout !== 'urgency' || !grid) {
+      lastRects.current = null
+      return
+    }
+    const now = new Map<string, Box>()
+    // Measured inside the grid, so scrolling between renders is not a move.
+    const origin = grid.getBoundingClientRect()
+    const duration = layoutMotionMs()
+    for (const el of grid.querySelectorAll<HTMLElement>('[data-session-key]')) {
+      const key = el.dataset.sessionKey!
+      const r = el.getBoundingClientRect()
+      const rect: Box = {
+        left: r.left - origin.left,
+        top: r.top - origin.top + grid.scrollTop,
+        width: r.width,
+        height: r.height
+      }
+      now.set(key, rect)
+      const before = lastRects.current?.get(key)
+      if (!before || duration <= 0 || typeof el.animate !== 'function') continue
+      const dx = before.left - rect.left
+      const dy = before.top - rect.top
+      const sx = before.width / rect.width
+      const sy = before.height / rect.height
+      if (
+        Math.abs(dx) < 1 &&
+        Math.abs(dy) < 1 &&
+        Math.abs(sx - 1) < 0.01 &&
+        Math.abs(sy - 1) < 0.01
+      ) {
+        continue
+      }
+      el.animate(
+        [
+          {
+            transformOrigin: 'top left',
+            transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`
+          },
+          { transformOrigin: 'top left', transform: 'none' }
+        ],
+        { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+      )
+    }
+    lastRects.current = now
+  })
 
-  if (sessions.length === 0) {
-    return <p className="empty-state">No sessions running.</p>
+  if (ordered.length === 0) {
+    return (
+      <div className="cr-grid-view cr-grid-empty">
+        <EmptyState
+          icon="Grid"
+          art="nothing-running"
+          title="Nothing is running"
+          body="Sessions that are working or waiting for you show up here."
+          action={
+            <Button variant="outlined" onClick={onExitGrid}>
+              Back to the list
+            </Button>
+          }
+        />
+      </div>
+    )
   }
 
   return (
     <div className="cr-grid-view">
-      <style>{GRID_CSS}</style>
       <div className="cr-grid-topbar">
-        <span className="cr-grid-topbar-count">
-          {sessions.length} session{sessions.length === 1 ? '' : 's'}
-        </span>
-        <button type="button" className="cr-grid-topbar-exit" onClick={onExitGrid}>
+        <span className="cr-grid-topbar-count">{ordered.length} running</span>
+        <SegmentedControl<GridLayout>
+          aria-label="Grid layout"
+          value={layout}
+          onChange={setLayout}
+          options={[
+            { value: 'urgency', label: 'Urgency' },
+            { value: 'activity', label: 'Activity' }
+          ]}
+        />
+        <Button variant="outlined" size="compact" onClick={onExitGrid}>
           Exit grid
-        </button>
+        </Button>
       </div>
-      <div className="cr-grid">
-        {sorted.map((session) => (
-          <GridTile
-            key={session.key}
-            session={session}
-            projectName={projectNameFor(session, projects)}
-            active={activeKeys.has(session.key)}
-            unread={session.unread}
-            onVisibilityChange={handleVisibilityChange}
-            onFocus={() => onFocusSession?.(session.key)}
-            onOpen={(background) => onOpenSession(session.key, background)}
-          />
-        ))}
-      </div>
+      {layout === 'urgency' ? (
+        <div className="cr-grid" ref={gridRef}>
+          {ordered.map((session) => (
+            <GridTile
+              key={session.key}
+              session={session}
+              projectName={projectNameFor(session, projects)}
+              kind={tileKind(session.status, session.activityAt, now)}
+              active={activeKeys.has(session.key)}
+              unread={session.unread}
+              onVisibilityChange={handleVisibilityChange}
+              onFocus={() => onFocusSession?.(session.key)}
+              onOpen={(background) => onOpenSession(session.key, background)}
+            />
+          ))}
+        </div>
+      ) : (
+        <ActivityLanes
+          sessions={ordered}
+          projectNameFor={(s) => projectNameFor(s, projects)}
+          onFocusSession={onFocusSession}
+          onOpenSession={onOpenSession}
+        />
+      )}
     </div>
   )
 }
-
-// Scoped to this screen's own classnames (cr-grid-*) so it never depends on,
-// or collides with, the shared stylesheet other milestones may be editing
-// concurrently. Every colour still comes from a theme token — none of these
-// are hex literals. No animation here beyond the status dot pulse already
-// defined (and reduced-motion-guarded) in sessions-list.css.
-const GRID_CSS = `
-.cr-grid-view {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-
-.cr-grid-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-12) var(--space-16);
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-}
-
-.cr-grid-topbar-count {
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.cr-grid-topbar-exit {
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.cr-grid-topbar-exit:hover {
-  background: var(--surface-raised);
-}
-
-.cr-grid-topbar-exit:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.cr-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: var(--space-16);
-  padding: var(--space-16);
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.cr-grid-tile {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-height: 220px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  cursor: pointer;
-  text-align: left;
-  font-family: var(--font-ui);
-  color: inherit;
-  padding: 0;
-}
-
-.cr-grid-tile:hover {
-  background: var(--surface-raised);
-}
-
-.cr-grid-tile:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.cr-grid-tile-attention {
-  border-color: var(--status-attention);
-  box-shadow: 0 0 0 1px var(--status-attention);
-}
-
-
-.cr-grid-tile-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: var(--space-12);
-  border-bottom: 1px solid var(--border);
-}
-
-.cr-grid-tile-header-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  flex-shrink: 0;
-}
-
-.cr-grid-tile-usage {
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-sunken);
-}
-
-.cr-grid-tile-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cr-grid-tile-title {
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cr-grid-tile-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
-.cr-grid-tile-branch {
-  font-family: var(--font-mono);
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cr-grid-tile-project {
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.cr-grid-tile-preview {
-  flex: 1;
-  min-height: 0;
-  background: var(--term-bg);
-  padding: var(--space-8) var(--space-12);
-  overflow: hidden;
-}
-
-.cr-grid-tile-preview pre {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-meta-size);
-  line-height: 1.5;
-  color: var(--term-fg);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.cr-grid-tile-no-pane {
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  color: var(--text-faint);
-}
-`

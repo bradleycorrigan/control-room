@@ -9,8 +9,16 @@ const PR_WORDS: Record<'OPEN' | 'MERGED' | 'CLOSED', string> = {
   CLOSED: 'closed'
 }
 
+const CHECK_WORDS = { passing: 'checks passing', running: 'checks running', failing: 'checks failing' }
+
 export interface PrChipProps {
-  pr: { number: number; url: string; state: PrChipState }
+  pr: {
+    number: number
+    url: string
+    state: PrChipState
+    /** Worst check state, when the list already has it. Nothing is fetched for this. */
+    checks?: 'passing' | 'running' | 'failing' | null
+  }
   /** Shown before the number when the PR is in a repo other than the session's own. */
   repo?: string
   /** 20 to sit beside the session header's ticket pill; 22 in lists. */
@@ -61,7 +69,9 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
     <button
       type="button"
       className={`cr-pr-chip cr-pr-chip--${state}${size === 20 ? ' cr-pr-chip--20' : ''}`}
-      title={onOpen ? `Pull request ${name}` : `Open pull request ${name} on GitHub`}
+      title={`${onOpen ? `Pull request ${name}` : `Open pull request ${name} on GitHub`}${
+        pr.checks && pr.state === 'OPEN' ? `, ${CHECK_WORDS[pr.checks]}` : ''
+      }`}
       onClick={(e) => {
         e.stopPropagation()
         if (onOpen) onOpen()
@@ -73,6 +83,12 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
       {repo && <span className="cr-pr-chip-repo">{repo}</span>}
       PR #{pr.number}
       {pr.state && ` ${PR_WORDS[pr.state]}`}
+      {pr.checks && pr.state === 'OPEN' && (
+        <>
+          <span className={`cr-pr-chip-checks cr-pr-chip-checks--${pr.checks}`} aria-hidden="true" />
+          <span className="sr-only">, {CHECK_WORDS[pr.checks]}</span>
+        </>
+      )}
     </button>
   )
 }

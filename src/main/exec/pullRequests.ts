@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { run } from './run'
 import { once, Swr } from './swr'
+import { prStatusChips } from './prStatusChips'
 
 /**
  * The pull request a session's branch has open, from GitHub's own CLI — so
@@ -67,9 +68,11 @@ export interface LinkedPullRequest {
   /** Null when gh couldn't say. */
   title: string | null
   isDraft: boolean
+  /** Worst check state, from the same gh call that gives the state. Null when unknown or no checks. */
+  checks?: 'passing' | 'running' | 'failing' | null
 }
 
-type PrDetails = Pick<LinkedPullRequest, 'state' | 'title' | 'isDraft'>
+type PrDetails = Pick<LinkedPullRequest, 'state' | 'title' | 'isDraft' | 'checks'>
 
 // A PR's state changes rarely; the header asks every time the agent finishes
 // a turn. An answer under a minute old is used as is; one under an hour old
@@ -81,18 +84,25 @@ function pullRequestDetails(url: string): Promise<PrDetails> {
 }
 
 async function fetchPullRequestDetails(url: string): Promise<PrDetails> {
-  const details: PrDetails = { state: null, title: null, isDraft: false }
+  const details: PrDetails = { state: null, title: null, isDraft: false, checks: null }
   // gh takes a PR's URL from any directory, so no checkout of its repo is needed.
-  const res = await run('gh', ['pr', 'view', url, '--json', 'state,title,isDraft'], {
+  const res = await run('gh', ['pr', 'view', url, '--json', 'state,title,isDraft,statusCheckRollup'], {
     timeoutMs: 10_000
   })
   if (res.code === 0) {
     try {
-      const j = JSON.parse(res.stdout) as { state?: string; title?: string; isDraft?: boolean }
+      const j = JSON.parse(res.stdout) as {
+        state?: string
+        title?: string
+        isDraft?: boolean
+        statusCheckRollup?: unknown
+      }
       if (j.state === 'OPEN' || j.state === 'MERGED' || j.state === 'CLOSED')
         details.state = j.state
       if (typeof j.title === 'string' && j.title) details.title = j.title
       details.isDraft = j.isDraft === true
+      const state = prStatusChips({ statusCheckRollup: j.statusCheckRollup }).checkState
+      details.checks = state === 'none' ? null : state
     } catch {
       // Leave it unknown.
     }
@@ -114,4 +124,45 @@ export async function linkedPullRequests(
   links: { number: number; url: string; repository: string }[]
 ): Promise<LinkedPullRequest[]> {
   return Promise.all(links.map(async (l) => ({ ...l, ...(await pullRequestDetails(l.url)) })))
+}
+
+export type PullRequestDiffResult =
+  | { ok: true; patch: string; truncated: boolean }
+  | { ok: false; error: string }
+
+const MAX_PR_DIFF_BYTES = 2 * 1024 * 1024
+
+// What `gh pr diff` says in the fixture, by PR number: a small patch each.
+// #8 fails, so the gate can see the error and its Retry.
+const FIXTURE_PR_DIFFS: Record<number, string> = {
+  42:
+    'diff --git a/READY.md b/READY.md\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/READY.md\n@@ -0,0 +1 @@\n+Ready for review.\n' +
+    'diff --git a/docs/notes.md b/docs/notes.md\nindex 2222222..3333333 100644\n--- a/docs/notes.md\n+++ b/docs/notes.md\n@@ -1,2 +1,2 @@\n keep this line\n-old fixture line\n+new fixture line\n',
+  7: 'diff --git a/lib/other.ts b/lib/other.ts\nindex 4444444..5555555 100644\n--- a/lib/other.ts\n+++ b/lib/other.ts\n@@ -1 +1,2 @@\n export const other = 1\n+export const second = 2\n'
+}
+
+/**
+ * A pull request's diff, from gh, for the pull request at `url` (its repo and
+ * number come from the address, so no checkout is needed).
+ */
+export async function pullRequestDiff(url: string): Promise<PullRequestDiffResult> {
+  const m = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(url)
+  if (!m) return { ok: false, error: 'Not a pull request address.' }
+  const [, repo, number] = m
+  if (!app.isPackaged && process.env.CR_PR_FIXTURE) {
+    const patch = FIXTURE_PR_DIFFS[Number(number)]
+    return patch
+      ? { ok: true, patch, truncated: false }
+      : { ok: false, error: `gh: could not load pull request #${number} (fixture)` }
+  }
+  const res = await run('gh', ['pr', 'diff', number, '--repo', repo], { timeoutMs: 30_000 })
+  if (res.code !== 0) {
+    return { ok: false, error: res.stderr.trim() || `gh pr diff failed for #${number}.` }
+  }
+  const truncated = Buffer.byteLength(res.stdout, 'utf8') > MAX_PR_DIFF_BYTES
+  return {
+    ok: true,
+    patch: truncated ? res.stdout.slice(0, MAX_PR_DIFF_BYTES) : res.stdout,
+    truncated
+  }
 }

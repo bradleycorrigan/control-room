@@ -1,5 +1,6 @@
 import { ipcMain, shell } from 'electron'
 import { homedir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { getState, mutate } from './store/store'
 import {
@@ -18,12 +19,21 @@ import {
   removeWorktreeForce,
   headContainedIn
 } from './exec/git'
+import { run } from './exec/run'
+import { log } from './log'
+import { readPromptActivity } from './exec/promptActivity'
 import { killPane } from './exec/tmux'
 import { handoffGitSummary } from './exec/sessionGit'
 import { openInEditor } from './exec/editor'
 import { discoverLiveSessions } from './engine/discovery'
 import { retireSessionsInWorktree, shelveSessionsInWorktree } from './engine/sessions'
-import type { LiveSession } from './store/types'
+import type { LiveSession, PinnedLink } from './store/types'
+
+export interface RemoveWorktreesOutcome {
+  removed: string[]
+  branchesDeleted: string[]
+  failed: { path: string; reason: string }[]
+}
 
 interface WrapUpOutcome {
   ok: boolean
@@ -92,6 +102,99 @@ async function closePanesIn(worktreePath: string, liveSessions: LiveSession[]): 
 }
 
 /**
+ * The one safe way to remove worktrees in bulk: the Clean up dialog and the
+ * auto-tidy pass both come through here. Every path is re-checked against the
+ * project's current worktree list, a busy Claude blocks it, and uncommitted
+ * changes block it unless the path is in `discardPaths`. The project's cleanup
+ * command runs in each folder first. Branches stay unless `deleteBranches`.
+ */
+export async function removeProjectWorktrees(
+  projectId: string,
+  worktreePaths: string[],
+  deleteBranches: boolean,
+  discardPaths: string[] = []
+): Promise<RemoveWorktreesOutcome> {
+  const project = getState().projects.find((p) => p.id === projectId)
+  if (!project) return { removed: [], branchesDeleted: [], failed: [] }
+  const discard = new Set(discardPaths)
+
+  const [worktrees, defaultBranch, liveSessions] = await Promise.all([
+    listWorktrees(project.repoPath),
+    getDefaultBranch(project.repoPath),
+    discoverLiveSessions()
+  ])
+  const byPath = new Map(worktrees.map((w) => [w.path, w]))
+  // A squash-merged PR's branch counts too: git can't see that merge.
+  const [merged, prs] = await Promise.all([
+    mergedBranches(project.repoPath, defaultBranch),
+    deleteBranches ? pullRequestsByBranch(project.repoPath) : Promise.resolve(new Map())
+  ])
+
+  const removed: string[] = []
+  const branchesDeleted: string[] = []
+  const failed: { path: string; reason: string }[] = []
+
+  for (const wtPath of worktreePaths) {
+    const w = byPath.get(wtPath)
+    if (!w || wtPath === project.repoPath || w.bare) {
+      failed.push({ path: wtPath, reason: 'not a worktree of this project' })
+      continue
+    }
+    const busy = busySessionIn(wtPath, liveSessions)
+    if (busy) {
+      failed.push({
+        path: wtPath,
+        reason: busy.waiting ? 'Claude is waiting on you in it' : 'Claude is working in it'
+      })
+      continue
+    }
+    const dirty = !w.prunable && (await hasUncommittedChanges(wtPath))
+    if (dirty && !discard.has(wtPath)) {
+      failed.push({ path: wtPath, reason: 'has uncommitted changes' })
+      continue
+    }
+    // Its sessions are stopped first and kept as done: Resume rebuilds
+    // the worktree from the branch. Only a deleted branch ends them.
+    await shelveSessionsInWorktree(wtPath)
+    await closePanesIn(wtPath, liveSessions)
+    // The project's cleanup command (Worktree settings), for build output git
+    // would refuse to walk over. A failure is logged and the removal goes on.
+    if (project.worktreePreDeleteCommand && !w.prunable) {
+      const pre = await run('sh', ['-c', project.worktreePreDeleteCommand], {
+        cwd: wtPath,
+        timeoutMs: 30_000
+      })
+      if (pre.code !== 0) {
+        log.warn('worktree removal: cleanup command failed, removing anyway', {
+          code: pre.code,
+          stderr: pre.stderr.trim()
+        })
+      }
+    }
+    const result = dirty
+      ? await removeWorktreeForce(project.repoPath, wtPath)
+      : await removeWorktreeClean(project.repoPath, wtPath)
+    if (!result.ok) {
+      failed.push({ path: wtPath, reason: result.error ?? 'git worktree remove failed' })
+      continue
+    }
+    removed.push(wtPath)
+
+    const branch = w.branch?.replace(/^refs\/heads\//, '')
+    if (deleteBranches && branch && (merged.has(branch) || prs.get(branch)?.state === 'MERGED')) {
+      const branchResult = await deleteMergedBranch(project.repoPath, branch, prs.get(branch))
+      if (branchResult.ok) {
+        branchesDeleted.push(branch)
+        await retireSessionsInWorktree(wtPath)
+      }
+    }
+  }
+
+  await pruneWorktrees(project.repoPath)
+  return { removed, branchesDeleted, failed }
+}
+
+/**
  * IPC handlers added in the projects round. Registered from registerIpcHandlers
  * (ipc.ts) so that file only needs the one call.
  */
@@ -99,6 +202,17 @@ export function registerProjectsIpc(): void {
   // Display-only: the renderer swaps this for "~" in long paths rather than
   // shortening them from the wrong end. It never acts on this path itself.
   ipcMain.handle('projects:appInfo', () => ({ homeDir: homedir() }))
+
+  // The Projects heat map: prompt times per project from Claude's history.
+  ipcMain.handle('projects:promptActivity', () =>
+    readPromptActivity(
+      getState().projects.map((p) => ({
+        id: p.id,
+        repoPath: p.repoPath,
+        worktreeRoot: p.worktreeRoot
+      }))
+    )
+  )
 
   // "Reveal in Finder" on a project's header. The renderer sends the project
   // id, never a path — main resolves it from the store, same as every other
@@ -237,82 +351,13 @@ export function registerProjectsIpc(): void {
   // person saw those changes in the dialog and ticked it anyway.
   ipcMain.handle(
     'projects:removeWorktrees',
-    async (
+    (
       _evt,
       projectId: string,
       worktreePaths: string[],
       deleteBranches: boolean,
       discardPaths: string[] = []
-    ) => {
-      const project = getState().projects.find((p) => p.id === projectId)
-      if (!project) return { removed: [], branchesDeleted: [], failed: [] }
-      const discard = new Set(discardPaths)
-
-      const [worktrees, defaultBranch, liveSessions] = await Promise.all([
-        listWorktrees(project.repoPath),
-        getDefaultBranch(project.repoPath),
-        discoverLiveSessions()
-      ])
-      const byPath = new Map(worktrees.map((w) => [w.path, w]))
-      // A squash-merged PR's branch counts too: git can't see that merge.
-      const [merged, prs] = await Promise.all([
-        mergedBranches(project.repoPath, defaultBranch),
-        deleteBranches ? pullRequestsByBranch(project.repoPath) : Promise.resolve(new Map())
-      ])
-
-      const removed: string[] = []
-      const branchesDeleted: string[] = []
-      const failed: { path: string; reason: string }[] = []
-
-      for (const wtPath of worktreePaths) {
-        const w = byPath.get(wtPath)
-        if (!w || wtPath === project.repoPath || w.bare) {
-          failed.push({ path: wtPath, reason: 'not a worktree of this project' })
-          continue
-        }
-        const busy = busySessionIn(wtPath, liveSessions)
-        if (busy) {
-          failed.push({
-            path: wtPath,
-            reason: busy.waiting ? 'Claude is waiting on you in it' : 'Claude is working in it'
-          })
-          continue
-        }
-        const dirty = !w.prunable && (await hasUncommittedChanges(wtPath))
-        if (dirty && !discard.has(wtPath)) {
-          failed.push({ path: wtPath, reason: 'has uncommitted changes' })
-          continue
-        }
-        // Its sessions are stopped first and kept as done: Resume rebuilds
-        // the worktree from the branch. Only a deleted branch ends them.
-        await shelveSessionsInWorktree(wtPath)
-        await closePanesIn(wtPath, liveSessions)
-        const result = dirty
-          ? await removeWorktreeForce(project.repoPath, wtPath)
-          : await removeWorktreeClean(project.repoPath, wtPath)
-        if (!result.ok) {
-          failed.push({ path: wtPath, reason: result.error ?? 'git worktree remove failed' })
-          continue
-        }
-        removed.push(wtPath)
-
-        const branch = w.branch?.replace(/^refs\/heads\//, '')
-        if (
-          deleteBranches &&
-          branch &&
-          (merged.has(branch) || prs.get(branch)?.state === 'MERGED')
-        ) {
-          const branchResult = await deleteMergedBranch(project.repoPath, branch, prs.get(branch))
-          if (branchResult.ok) {
-            branchesDeleted.push(branch)
-            await retireSessionsInWorktree(wtPath)
-          }
-        }
-      }
-
-      await pruneWorktrees(project.repoPath)
-      return { removed, branchesDeleted, failed }
-    }
+    ) => removeProjectWorktrees(projectId, worktreePaths, deleteBranches, discardPaths)
   )
 
   // "Wrap up" for a worktree whose pull request merged: end its sessions,
@@ -370,4 +415,100 @@ export function registerProjectsIpc(): void {
     })
     return { ok: true }
   })
+
+  // The Overview's header: the branch new work starts from. The pull request
+  // and session counts come from lookups the page already makes.
+  ipcMain.handle('projects:defaultBranch', async (_evt, projectId: string) => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    if (!project) return null
+    return (
+      project.worktreeBaseBranch?.replace(/^origin\//, '') || getDefaultBranch(project.repoPath)
+    )
+  })
+
+  // The project's Markdown note. The renderer sends the id and the text; main
+  // finds the project, so nothing here acts on a path the renderer chose.
+  ipcMain.handle('projects:setNotes', (_evt, projectId: string, notes: string) => {
+    if (typeof notes !== 'string') return { ok: false, error: 'notes must be text' }
+    if (!getState().projects.some((p) => p.id === projectId))
+      return { ok: false, error: 'project not found' }
+    mutate((draft) => {
+      const target = draft.projects.find((p) => p.id === projectId)
+      if (target) target.notes = notes.slice(0, MAX_NOTES_CHARS)
+    })
+    return { ok: true }
+  })
+
+  // Pinned links, saved whole in the order the person arranged them. Only web
+  // links are kept: they open through app:openExternal, which refuses the rest.
+  ipcMain.handle('projects:setPinnedLinks', (_evt, projectId: string, links: PinnedLink[]) => {
+    if (!Array.isArray(links)) return { ok: false, error: 'links must be a list' }
+    if (!getState().projects.some((p) => p.id === projectId))
+      return { ok: false, error: 'project not found' }
+    const clean: PinnedLink[] = []
+    for (const l of links.slice(0, 50)) {
+      let url: URL
+      try {
+        url = new URL(String(l?.url ?? ''))
+      } catch {
+        return { ok: false, error: `"${String(l?.url ?? '')}" is not a web link` }
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:')
+        return { ok: false, error: 'only http and https links can be pinned' }
+      clean.push({
+        id: typeof l.id === 'string' && l.id ? l.id : randomUUID(),
+        title:
+          String(l.title ?? '')
+            .trim()
+            .slice(0, 200) || url.hostname,
+        url: url.toString()
+      })
+    }
+    mutate((draft) => {
+      const target = draft.projects.find((p) => p.id === projectId)
+      if (target) target.pinnedLinks = clean
+    })
+    return { ok: true, links: clean }
+  })
+
+  // Disk size of one worktree, for its card and the cleanup total. Real size,
+  // node_modules included: it is what removing the folder frees.
+  ipcMain.handle('worktrees:size', async (_evt, projectId: string, worktreePath: string) => {
+    if (!(await projectWorktree(projectId, worktreePath))) return null
+    return worktreeSizeKb(worktreePath)
+  })
+}
+
+const MAX_NOTES_CHARS = 200_000
+const SIZE_CACHE_MS = 10 * 60 * 1000
+const sizeCache = new Map<string, { at: number; kb: number | null }>()
+const sizeInFlight = new Map<string, Promise<number | null>>()
+// A few `du` runs at once: a project with 30 worktrees must not start 30.
+let sizeRunning = 0
+const sizeQueue: Array<() => void> = []
+
+/** `du -sk` of a folder, in kilobytes, cached 10 minutes. null when du cannot read it. */
+async function worktreeSizeKb(dir: string): Promise<number | null> {
+  const hit = sizeCache.get(dir)
+  if (hit && Date.now() - hit.at < SIZE_CACHE_MS) return hit.kb
+  const pending = sizeInFlight.get(dir)
+  if (pending) return pending
+  const job = (async () => {
+    if (sizeRunning >= 3) await new Promise<void>((resolve) => sizeQueue.push(resolve))
+    sizeRunning++
+    try {
+      const res = await run('du', ['-sk', dir], { timeoutMs: 120_000 })
+      // du exits 1 when it could not read one subfolder but still prints a total.
+      const kb = Number(res.stdout.trim().split(/\s+/)[0])
+      const value = Number.isFinite(kb) && res.stdout.trim() !== '' ? kb : null
+      sizeCache.set(dir, { at: Date.now(), kb: value })
+      return value
+    } finally {
+      sizeRunning--
+      sizeQueue.shift()?.()
+      sizeInFlight.delete(dir)
+    }
+  })()
+  sizeInFlight.set(dir, job)
+  return job
 }

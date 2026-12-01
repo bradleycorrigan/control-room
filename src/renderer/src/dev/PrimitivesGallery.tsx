@@ -130,6 +130,7 @@ export default function PrimitivesGallery(): React.JSX.Element {
             <StatusDot status="done" size={8} />
             <StatusDot status="idle" size={8} />
             <StatusDot status="errored" size={8} />
+            <StatusDot status="errored" size={8} read />
             <StatusDot status="working" size={10} />
             <StatusDot status="needs_attention" size={10} />
             <StatusDot status="done" size={10} />
@@ -216,11 +217,19 @@ export default function PrimitivesGallery(): React.JSX.Element {
         </Section>
 
         <Section heading="Illustrations">
-          <Row gap={24}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
             <Illustration name="all-clear" />
             <Illustration name="no-match" />
             <Illustration name="first-session" />
-          </Row>
+            <Illustration name="nothing-running" />
+            <Illustration name="no-tickets" />
+            <Illustration name="no-artifacts" />
+            <Illustration name="no-skills" />
+            <Illustration name="no-rules" />
+            <Illustration name="no-results" />
+            <Illustration name="error" />
+            <Illustration name="offline" />
+          </div>
         </Section>
 
         <Section heading="Modal">

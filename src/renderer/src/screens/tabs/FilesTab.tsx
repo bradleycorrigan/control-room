@@ -8,6 +8,8 @@ import {
   type FileTreeEntry
 } from '../../api'
 import { onRequestOpenFile } from './openFileBus'
+import { Input } from '../../components/primitives'
+import { rankFiles, type FileMatch } from '../../lib/fuzzy-files'
 import './FilesTab.css'
 
 interface Props {
@@ -42,6 +44,82 @@ function buildTree(entries: FileTreeEntry[]): TreeDir {
     node.files.push(entry.path)
   }
   return root
+}
+
+const MAX_FILE_RESULTS = 50
+const MAX_CONTENT_RESULTS = 20
+
+/** A path with the characters the search matched in bold. `offset` is where `text` starts in the full path. */
+function Highlighted({
+  text,
+  offset,
+  hits
+}: {
+  text: string
+  offset: number
+  hits: Set<number>
+}): React.JSX.Element {
+  const parts: React.ReactNode[] = []
+  let run = ''
+  let runHit = false
+  const flush = (): void => {
+    if (!run) return
+    parts.push(
+      runHit ? (
+        <b key={parts.length} className="files-tab-hit">
+          {run}
+        </b>
+      ) : (
+        run
+      )
+    )
+    run = ''
+  }
+  for (let i = 0; i < text.length; i++) {
+    const hit = hits.has(offset + i)
+    if (hit !== runHit) flush()
+    runHit = hit
+    run += text[i]
+  }
+  flush()
+  return <>{parts}</>
+}
+
+function FileResult({
+  match,
+  active,
+  onOpen,
+  onHover
+}: {
+  match: FileMatch
+  active: boolean
+  onOpen: () => void
+  onHover: () => void
+}): React.JSX.Element {
+  const hits = new Set(match.positions)
+  const name = match.path.slice(match.nameStart)
+  const dir = match.path.slice(0, match.nameStart).replace(/\/$/, '')
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={active}
+      tabIndex={-1}
+      data-file-result={match.path}
+      className={'files-tab-file-result' + (active ? ' files-tab-file-result-active' : '')}
+      onClick={onOpen}
+      onMouseMove={onHover}
+    >
+      <span className="files-tab-file-result-name">
+        <Highlighted text={name} offset={match.nameStart} hits={hits} />
+      </span>
+      {dir && (
+        <span className="files-tab-file-result-dir">
+          <Highlighted text={dir} offset={0} hits={hits} />
+        </span>
+      )}
+    </button>
+  )
 }
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -96,6 +174,12 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
   // knows to scroll to and select that line once the content arrives.
   const [jumpLine, setJumpLine] = useState<number | null>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
+
+  // Find a file by name: matches every path in the project, not only the
+  // folders that are open. ⌘P focuses the box while this tab is showing.
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const resultsRef = useRef<HTMLDivElement>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
 
   // Mount + refresh on project/session change. setState only ever happens
   // inside a promise callback, mirroring GitTab/RulesTab's pattern
@@ -211,8 +295,55 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
 
   const tree = useMemo(() => buildTree(entries), [entries])
 
+  const fileMatches = useMemo(
+    () =>
+      rankFiles(
+        entries.map((e) => e.path),
+        query,
+        MAX_FILE_RESULTS
+      ),
+    [entries, query]
+  )
+  const active = Math.min(activeIndex, Math.max(fileMatches.length - 1, 0))
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  useEffect(() => {
+    resultsRef.current
+      ?.querySelector('.files-tab-file-result-active')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [active, fileMatches])
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'ArrowDown' && fileMatches.length > 0) {
+      e.preventDefault()
+      setActiveIndex(Math.min(active + 1, fileMatches.length - 1))
+    } else if (e.key === 'ArrowUp' && fileMatches.length > 0) {
+      e.preventDefault()
+      setActiveIndex(Math.max(active - 1, 0))
+    } else if (e.key === 'Enter' && fileMatches[active]) {
+      e.preventDefault()
+      openFile(fileMatches[active].path)
+    } else if (e.key === 'Escape' && query) {
+      e.preventDefault()
+      e.stopPropagation()
+      void runSearch('')
+    }
+  }
+
   const runSearch = async (q: string): Promise<void> => {
     setQuery(q)
+    setActiveIndex(0)
     if (q.trim().length === 0) {
       setSearchResults([])
       setSearchError(null)
@@ -275,34 +406,55 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
     >
       <div className="files-tab-tree-pane">
         <div className="files-tab-search">
-          <input
+          <Input
+            ref={searchInputRef}
             type="text"
             className="files-tab-search-input"
-            placeholder="Search files…"
+            placeholder="Find a file  ⌘P"
+            aria-label="Find a file"
             value={query}
             onChange={(e) => runSearch(e.target.value)}
+            onKeyDown={onSearchKeyDown}
+            spellCheck={false}
           />
-          {searching && <span className="files-tab-muted">Searching…</span>}
-          {searchError && <div className="files-tab-error">{searchError}</div>}
-          {query.trim().length > 0 && !searching && !searchError && (
-            <div className="files-tab-search-results">
-              {searchResults.length === 0 && <div className="files-tab-empty">No matches.</div>}
-              {searchResults.slice(0, 50).map((match, i) => (
-                <button
-                  type="button"
-                  key={`${match.path}:${match.line}:${i}`}
-                  className="files-tab-search-result"
-                  onClick={() => jumpToMatch(match)}
-                >
-                  <span className="files-tab-search-result-path">
-                    {match.path}:{match.line}
-                  </span>
-                  <span className="files-tab-search-result-text">{match.text}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
+
+        {query.trim().length > 0 && (
+          <div className="files-tab-search-results" ref={resultsRef} role="listbox">
+            {!treeLoading && fileMatches.length === 0 && (
+              <div className="files-tab-empty">No file names match.</div>
+            )}
+            {fileMatches.map((match, i) => (
+              <FileResult
+                key={match.path}
+                match={match}
+                active={i === active}
+                onOpen={() => openFile(match.path)}
+                onHover={() => setActiveIndex(i)}
+              />
+            ))}
+            {searchError && <div className="files-tab-error">{searchError}</div>}
+            {!searchError && searchResults.length > 0 && (
+              <>
+                <div className="files-tab-search-heading">In file contents</div>
+                {searchResults.slice(0, MAX_CONTENT_RESULTS).map((match, i) => (
+                  <button
+                    type="button"
+                    key={`${match.path}:${match.line}:${i}`}
+                    className="files-tab-search-result"
+                    onClick={() => jumpToMatch(match)}
+                  >
+                    <span className="files-tab-search-result-path">
+                      {match.path}:{match.line}
+                    </span>
+                    <span className="files-tab-search-result-text">{match.text}</span>
+                  </button>
+                ))}
+              </>
+            )}
+            {searching && <span className="files-tab-muted">Searching contents…</span>}
+          </div>
+        )}
 
         {treeLoading && <div className="files-tab-muted">Loading files…</div>}
         {!treeLoading && treeError && <div className="files-tab-error">{treeError}</div>}

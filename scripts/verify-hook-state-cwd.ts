@@ -104,7 +104,15 @@ async function main(): Promise<void> {
   ])
   check('two id-less sessions in one folder: no fallback', getHookState(null, loose) === null)
 
-  rmSync(root, { recursive: true, force: true })
+  // The store can still be writing its file into the temp folder as the
+  // checks end; on a busy machine (parallel gate shards) the delete then hit
+  // ENOTEMPTY and failed a run whose checks all passed. Retry, and never let
+  // tidying up decide the result.
+  try {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch {
+    // A temp folder left behind is harmless; the OS clears it.
+  }
   console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) FAILED.`)
   process.exit(failures === 0 ? 0 : 1)
 }

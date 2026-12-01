@@ -78,7 +78,11 @@ function listSkillsIn(dir: string, scope: SkillInfo['scope']): SkillInfo[] {
 // guessing a path — same "degrade rather than break the list" principle
 // CLAUDE.md asks for in claude.ts's session parsing.
 export function listSkills(repoPath: string | null): SkillInfo[] {
-  const global = listSkillsIn(join(homedir(), '.claude', 'skills'), 'global')
+  // CR_GLOBAL_SKILLS_DIR lets the fixture stand in for ~/.claude/skills.
+  const global = listSkillsIn(
+    process.env.CR_GLOBAL_SKILLS_DIR ?? join(homedir(), '.claude', 'skills'),
+    'global'
+  )
   const project = repoPath ? listSkillsIn(join(repoPath, '.claude', 'skills'), 'project') : []
   return [...global, ...project]
 }

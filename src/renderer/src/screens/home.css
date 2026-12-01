@@ -505,8 +505,9 @@
   margin: 0 0 var(--space-16);
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: var(--space-4) var(--space-8);
+  gap: var(--space-4) var(--space-4);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line);
   color: var(--text-muted);
@@ -536,6 +537,38 @@ button.home-summary-clause:focus-visible {
   border-radius: var(--radius-sm);
 }
 
+/* The counts in the summary: tinted chips in their status's colour, the
+   sentence's words around them plain. */
+button.home-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-sm);
+  font-weight: var(--text-label-weight);
+  background: color-mix(in srgb, var(--chip-tone) 18%, transparent);
+  color: color-mix(in srgb, var(--chip-tone) 65%, var(--text));
+  transition: background var(--motion-fast) var(--motion-easing);
+}
+
+button.home-summary-chip:hover {
+  background: color-mix(in srgb, var(--chip-tone) 30%, transparent);
+  color: color-mix(in srgb, var(--chip-tone) 65%, var(--text));
+  text-decoration: none;
+}
+
+.home-summary-chip--attention {
+  --chip-tone: var(--status-attention);
+}
+
+.home-summary-chip--done {
+  --chip-tone: var(--status-done);
+}
+
+.home-summary-chip--working {
+  --chip-tone: var(--status-working);
+}
+
 /* "View all projects" sits close under the composer it belongs to. */
 .home-composer > .home-view-all {
   margin-top: var(--space-12);
@@ -562,3 +595,4 @@ button.home-summary-clause:focus-visible {
   gap: var(--space-4);
   font-size: var(--text-caption-size);
 }
+

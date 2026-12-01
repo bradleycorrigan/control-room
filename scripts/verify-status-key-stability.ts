@@ -28,6 +28,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
+import { isolateTestTmux } from './test-tmux'
+isolateTestTmux()
+
 let failures = 0
 function check(name: string, condition: boolean): void {
   if (condition) {

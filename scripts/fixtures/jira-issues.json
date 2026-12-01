@@ -103,6 +103,7 @@
       "assignee": "You",
       "assignedToMe": true,
       "updated": "2026-09-24T09:00:00.000Z",
+      "statusChanged": "2026-09-27T00:00:00.000Z",
       "sprint": {
         "id": 1,
         "name": "honey-buzzard",
@@ -141,6 +142,7 @@
       "assignee": "You",
       "assignedToMe": true,
       "updated": "2026-09-23T15:00:00.000Z",
+      "statusChanged": "2026-09-30T00:00:00.000Z",
       "sprint": {
         "id": 1,
         "name": "honey-buzzard",
@@ -174,6 +176,7 @@
       "assignee": "You",
       "assignedToMe": true,
       "updated": "2026-09-20T10:00:00.000Z",
+      "statusChanged": "2026-09-22T00:00:00.000Z",
       "sprint": {
         "id": 1,
         "name": "honey-buzzard",
@@ -227,6 +230,7 @@
       "assignee": null,
       "assignedToMe": false,
       "updated": "2026-09-18T10:00:00.000Z",
+      "statusChanged": "2026-09-23T00:00:00.000Z",
       "sprint": null,
       "parent": {
         "key": "TEAM-50",

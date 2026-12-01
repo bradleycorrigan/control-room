@@ -12,8 +12,8 @@ import {
 } from '../api'
 import './terminal-frame.css'
 
-// Plan 7, Stage B5 — terminal fills the session detail pane edge to edge,
-// with focus hint moved below. The raw xterm surface lives in Terminal.tsx;
+// Plan 7, Stage B5 — terminal fills the session detail pane edge to edge.
+// Focus shows as a ring, the actions sit in a toolbar that appears on hover. The raw xterm surface lives in Terminal.tsx;
 // this file only handles layout (maximize/shrink). tmux's own status bar is
 // hidden in the grouped view session by src/main/exec/tmux-pty.ts, once, when
 // that session is created — there is nothing to do here per-render.
@@ -74,6 +74,32 @@ export default function TerminalFrame({
   const paneBusyRef = useRef(false)
 
   const handleFallback = useCallback((reason: string) => setFallback(reason), [])
+  // Focus events don't fire while the window is in the background, so the
+  // ring also follows where focus actually is after any click or key, read
+  // from document.activeElement. Keeps the ring true when you come back to
+  // the app, and lets the checks run in a window that isn't frontmost.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const sync = (): void => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const inside = Boolean(bodyRef.current?.contains(document.activeElement))
+        setFocused((f) => (f === inside ? f : inside))
+      })
+    }
+    document.addEventListener('mousedown', sync, true)
+    document.addEventListener('mouseup', sync, true)
+    document.addEventListener('keydown', sync, true)
+    window.addEventListener('focus', sync)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('mousedown', sync, true)
+      document.removeEventListener('mouseup', sync, true)
+      document.removeEventListener('keydown', sync, true)
+      window.removeEventListener('focus', sync)
+    }
+  }, [])
   const jumpToLatest = useCallback(() => termRef.current?.scrollToBottom(), [])
   const handleFocusChange = useCallback(
     (f: boolean) => {
@@ -199,18 +225,40 @@ export default function TerminalFrame({
     }
   }, [secondPaneId, flashPaneError])
 
-  const focusTargetLabel = activeTab === 'shell' ? 'the shell' : 'the agent'
+  const focusTargetLabel = activeTab === 'shell' ? 'shell' : 'agent'
+  // What the footer used to say when something went wrong, now a quiet line
+  // across the top, and only then.
+  const note = paneError
+    ? { text: paneError, error: true }
+    : fallback
+      ? {
+          text: `Live terminal unavailable (${fallback}). Showing read-only output.`,
+          error: false
+        }
+      : null
 
   return (
     <div className={maximized ? 'terminal-frame terminal-frame-maximized' : 'terminal-frame'}>
-      <div className="terminal-frame-body">
+      {note && (
+        <div
+          className={
+            note.error ? 'terminal-frame-note terminal-frame-note-error' : 'terminal-frame-note'
+          }
+          role={note.error ? 'alert' : 'status'}
+        >
+          {note.text}
+        </div>
+      )}
+      <div
+        ref={bodyRef}
+        className={
+          focused && !fallback
+            ? 'terminal-frame-body terminal-frame-body-focused'
+            : 'terminal-frame-body'
+        }
+      >
         {fallback ? (
-          <>
-            <div className="terminal-frame-fallback-note">
-              Live terminal unavailable ({fallback}) - showing read-only output.
-            </div>
-            <PaneOutput paneId={paneId} />
-          </>
+          <PaneOutput paneId={paneId} />
         ) : (
           <Terminal
             ref={termRef}
@@ -229,69 +277,77 @@ export default function TerminalFrame({
             Jump to latest ↓
           </button>
         )}
-      </div>
-      <div className="terminal-frame-footer">
-        <span
-          className={
-            paneError
-              ? 'terminal-frame-focus-hint terminal-frame-focus-hint-error'
-              : 'terminal-frame-focus-hint'
-          }
-        >
-          {paneError ??
-            (fallback
-              ? 'Read-only: live output unavailable'
-              : focused
-                ? 'Terminal focused: press Esc twice to release'
-                : `Click to type into ${focusTargetLabel}`)}
-        </span>
-        <div className="terminal-frame-footer-right">
-          {!fallback &&
-            (secondPaneId ? (
-              <>
-                <SegmentedControl<PaneTab>
-                  aria-label="Terminal pane"
-                  options={PANE_TAB_OPTIONS}
-                  value={activeTab}
-                  onChange={(tab) => void handleTabChange(tab)}
-                />
-                <IconButton
-                  icon={sideBySide ? 'PanelRightClose' : 'Columns2'}
-                  label={sideBySide ? 'Show one at a time' : 'Show both side by side'}
-                  size={28}
-                  variant="ghost"
-                  aria-pressed={sideBySide}
-                  data-side-by-side={sideBySide ? 'on' : 'off'}
-                  onClick={() => void handleSideBySide()}
-                  disabled={paneBusy}
-                />
-                <IconButton
-                  icon="X"
-                  label="Close second terminal"
-                  size={28}
-                  variant="ghost"
-                  onClick={() => void handleClosePane()}
-                  disabled={paneBusy}
-                />
-              </>
-            ) : (
+        {focused && !fallback && (
+          <span className="terminal-frame-focus-label">
+            Typing to {focusTargetLabel} · Esc Esc to release
+          </span>
+        )}
+        <div className="terminal-frame-toolbar" role="toolbar" aria-label="Terminal actions">
+          {!fallback && (
+            <>
               <IconButton
-                icon="SquareTerminal"
-                label="Add terminal"
-                tooltip="Add a second terminal in this session"
+                icon="Search"
+                label="Find"
+                tooltip="Find in terminal (⌘F)"
                 size={28}
                 variant="ghost"
-                onClick={() => void handleAddPane()}
-                disabled={paneBusy}
+                onClick={() => termRef.current?.openFind()}
               />
-            ))}
+              <IconButton
+                icon="Copy"
+                label="Copy all"
+                tooltip="Copy everything in the terminal"
+                size={28}
+                variant="ghost"
+                onClick={() => void termRef.current?.copyAll()}
+              />
+              {secondPaneId ? (
+                <>
+                  <SegmentedControl<PaneTab>
+                    aria-label="Terminal pane"
+                    options={PANE_TAB_OPTIONS}
+                    value={activeTab}
+                    onChange={(tab) => void handleTabChange(tab)}
+                  />
+                  <IconButton
+                    icon={sideBySide ? 'PanelRightClose' : 'Columns2'}
+                    label={sideBySide ? 'Show one at a time' : 'Show both side by side'}
+                    size={28}
+                    variant="ghost"
+                    aria-pressed={sideBySide}
+                    data-side-by-side={sideBySide ? 'on' : 'off'}
+                    onClick={() => void handleSideBySide()}
+                    disabled={paneBusy}
+                  />
+                  <IconButton
+                    icon="X"
+                    label="Close second terminal"
+                    size={28}
+                    variant="ghost"
+                    onClick={() => void handleClosePane()}
+                    disabled={paneBusy}
+                  />
+                </>
+              ) : (
+                <IconButton
+                  icon="SquareTerminal"
+                  label="Add terminal"
+                  tooltip="Add a second terminal in this session"
+                  size={28}
+                  variant="ghost"
+                  onClick={() => void handleAddPane()}
+                  disabled={paneBusy}
+                />
+              )}
+            </>
+          )}
           <IconButton
             icon={maximized ? 'Minimize2' : 'Maximize2'}
             label={maximized ? 'Shrink' : 'Expand'}
             size={28}
             variant="ghost"
             onClick={onToggleMaximize}
-            title={maximized ? 'Shrink (⌘⏎)' : 'Expand (⌘⏎)'}
+            keys="⌘⏎"
           />
         </div>
       </div>

@@ -51,6 +51,8 @@ export interface Artifact {
   preview: boolean
   /** You hid it: it shows only under Hidden. */
   hidden: boolean
+  /** When you pinned it; null when not pinned. Pinned ones keep this order. */
+  pinnedAt: string | null
   /** The folder you filed it in; null when unfiled. */
   folder: string | null
   /** Your tags on it, in the order added. */
@@ -65,6 +67,8 @@ interface Saved {
   names: Record<string, string>
   /** Artifacts you hid, by url. */
   hidden: string[]
+  /** When you pinned each artifact, by url. */
+  pinned: Record<string, string>
   folders: ArtifactFolder[]
   /** Folder id by url. */
   folderOf: Record<string, string>
@@ -83,6 +87,7 @@ const EMPTY = (): Saved => ({
   added: [],
   names: {},
   hidden: [],
+  pinned: {},
   folders: [],
   folderOf: {},
   tags: {}
@@ -102,6 +107,11 @@ function readSaved(): Saved {
       added: Array.isArray(raw.added) ? raw.added : [],
       names: raw.names && typeof raw.names === 'object' ? raw.names : {},
       hidden: Array.isArray(raw.hidden) ? raw.hidden.filter((u) => typeof u === 'string') : [],
+      pinned: isRecord(raw.pinned)
+        ? (Object.fromEntries(
+            Object.entries(raw.pinned).filter(([, v]) => typeof v === 'string')
+          ) as Record<string, string>)
+        : {},
       folders: Array.isArray(raw.folders)
         ? raw.folders.filter(
             (f) => isRecord(f) && typeof f.id === 'string' && typeof f.name === 'string'
@@ -156,6 +166,7 @@ export function listArtifacts(): Artifact[] {
       kind: a.kind,
       preview: previewable(a),
       hidden: saved.hidden.includes(a.url),
+      pinnedAt: saved.pinned[a.url] ?? null,
       folder: folderOf(saved, a.url),
       tags: saved.tags[a.url] ?? [],
       sessions
@@ -183,6 +194,7 @@ export function listArtifacts(): Artifact[] {
       kind: null,
       preview: false,
       hidden: saved.hidden.includes(a.url),
+      pinnedAt: saved.pinned[a.url] ?? null,
       folder: folderOf(saved, a.url),
       tags: saved.tags[a.url] ?? [],
       sessions: []
@@ -250,6 +262,14 @@ export function hideArtifact(url: string, hide: boolean): void {
   const saved = readSaved()
   saved.hidden = saved.hidden.filter((u) => u !== url)
   if (hide) saved.hidden.push(url)
+  writeSaved(saved)
+}
+
+/** Pins an artifact, or (pin false) unpins it. Pinning again keeps the first time. */
+export function pinArtifact(url: string, pin: boolean): void {
+  const saved = readSaved()
+  if (!pin) delete saved.pinned[url]
+  else if (!saved.pinned[url]) saved.pinned[url] = new Date().toISOString()
   writeSaved(saved)
 }
 

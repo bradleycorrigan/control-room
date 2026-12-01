@@ -32,6 +32,7 @@ export interface WorktreeDefaultsPatch {
   preDeleteCommand?: string
   sparseDirectories?: string[]
   ignoredFilesMode?: 'symlink' | 'copy' | 'none'
+  autoTidyMerged?: boolean
 }
 
 export interface WorktreeDefaultsResult {
@@ -217,6 +218,8 @@ export interface SessionDiffFile {
 
 export interface SessionDiff {
   base: string | null
+  /** The branch the base commit was found against, such as origin/main. */
+  baseRef?: string
   files: SessionDiffFile[]
   patch: string
   untracked: string[]
@@ -400,6 +403,37 @@ export function openDataFolder(): Promise<string> {
   return window.api.invoke<string>('app:openDataFolder')
 }
 
+/** The app's version, for bug reports. */
+export function appVersion(): Promise<string> {
+  return window.api.invoke<string>('app:version')
+}
+
+// A path from one of Claude's replies. Asked once per path: replies repeat them.
+const pathChecks = new Map<string, Promise<boolean>>()
+export function pathExists(path: string): Promise<boolean> {
+  let known = pathChecks.get(path)
+  if (!known) {
+    known = window.api.invoke<boolean>('path:exists', path).catch(() => false)
+    pathChecks.set(path, known)
+  }
+  return known
+}
+
+/** Shows a file or folder in Finder. '' on success, an error message on failure. */
+export function revealPath(path: string): Promise<string> {
+  return window.api.invoke<string>('path:reveal', path)
+}
+
+/** Opens a file or folder in its default app. '' on success, an error message on failure. */
+export function openPath(path: string): Promise<string> {
+  return window.api.invoke<string>('path:open', path)
+}
+
+/** Shows the app's log file in Finder. '' on success, an error message on failure. */
+export function openLog(): Promise<string> {
+  return window.api.invoke<string>('app:openLog')
+}
+
 /** Opens a link from terminal output in the default browser. '' on success. */
 export function openExternal(url: string): Promise<string> {
   return window.api.invoke<string>('app:openExternal', url)
@@ -575,6 +609,32 @@ export interface GitLogCommit {
 export interface GitLogResult {
   commits: GitLogCommit[]
   hasMore: boolean
+  /** "https://github.com/owner/name" when origin is on GitHub. */
+  repoUrl?: string | null
+}
+
+/** Fast-forward-only pull of the checkout. Never creates a merge. */
+export function pullGit(
+  projectId: string,
+  sessionId?: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke('git:pull', projectId, sessionId)
+}
+
+export interface SessionBranch {
+  sessionId: string
+  title: string
+  branch: string
+  hasUpstream: boolean
+  ahead: number
+  behind: number
+  /** With no upstream: commits beyond the base branch. */
+  unpushed: number | null
+}
+
+/** Every session of the project that has a branch of its own, with where it stands. */
+export function getSessionBranches(projectId: string): Promise<SessionBranch[]> {
+  return window.api.invoke<SessionBranch[]>('git:sessionBranches', projectId)
 }
 
 export function getGitLog(
@@ -657,6 +717,11 @@ export function listSkills(projectId?: string): Promise<SkillInfo[]> {
   return window.api.invoke<SkillInfo[]>('skills:list', projectId)
 }
 
+/** Sessions that used each skill in the last 30 days, by skill name. A skill missing here was not used. */
+export function getSkillUsage(): Promise<Record<string, number>> {
+  return window.api.invoke<Record<string, number>>('skills:usage')
+}
+
 export interface CreateSkillResult {
   ok: boolean
   error?: string
@@ -691,6 +756,9 @@ export interface RuleInfo {
   // Project-root-relative path for opening this file in the Files editor;
   // omitted for 'global', which sits outside every registered project.
   relPath?: string
+  /** Line count and last change (epoch ms) of a file that exists. */
+  lines?: number
+  mtimeMs?: number
 }
 
 /** A skill's SKILL.md, whole, to read in the app. `skillDir` is the path skills:list returned. */
@@ -705,6 +773,20 @@ export function readRule(projectId: string, rulePath: string): Promise<ReadFileR
 
 export function listRules(projectId?: string): Promise<RuleInfo[]> {
   return window.api.invoke<RuleInfo[]>('rules:list', projectId)
+}
+
+export interface RuleSuggestion {
+  text: string
+  reason: string
+  sessions: number
+}
+
+export type RuleSuggestResult =
+  { ok: true; suggestions: RuleSuggestion[]; sessionsRead: number } | { ok: false; error: string }
+
+/** Haiku reads this project's recent user prompts and proposes durable rules. */
+export function suggestRules(projectId: string): Promise<RuleSuggestResult> {
+  return window.api.invoke<RuleSuggestResult>('rules:suggest', projectId)
 }
 
 export interface AppendRuleResult {
@@ -874,6 +956,7 @@ export type {
   JiraBoardData,
   JiraIssueDetail,
   JiraComment,
+  JiraActivity,
   JiraSprint,
   JiraLink,
   JiraBlockLink,
@@ -1174,6 +1257,10 @@ export function listArtifactFolders(): Promise<FolderRow[]> {
 export function hideArtifact(url: string, hide: boolean): Promise<void> {
   return window.api.invoke('artifacts:hide', url, hide)
 }
+/** Pins an artifact (pin true) or unpins it. */
+export function pinArtifact(url: string, pin: boolean): Promise<void> {
+  return window.api.invoke('artifacts:pin', url, pin)
+}
 export function createArtifactFolder(
   name: string,
   parent: string | null
@@ -1195,4 +1282,59 @@ export function fileArtifacts(urls: string[], folder: string | null): Promise<vo
 }
 export function setArtifactTags(url: string, tags: string[]): Promise<void> {
   return window.api.invoke('artifacts:tags', url, tags)
+}
+
+/** The session's latest reply, for the sidebar's hover peek. */
+export function getLastReply(id: string): Promise<string | null> {
+  return window.api.invoke<string | null>('sessions:lastReply', id)
+}
+
+/** A file as it was at the diff's base commit; null when it didn't exist there. */
+export function getFileAtBase(
+  sessionId: string,
+  base: string,
+  path: string
+): Promise<string | null> {
+  return window.api.invoke<string | null>('session:fileAtBase', sessionId, base, path)
+}
+
+/** Marks from the last hour for each Claude session id, for the grid's Activity lanes. */
+export function getSessionActivity(
+  claudeSessionIds: string[]
+): Promise<Record<string, import('../../main/exec/activityEvents').ActivityEvent[]>> {
+  return window.api.invoke('sessions:activity', claudeSessionIds)
+}
+
+// ---------------------------------------------------------------------------
+// The Inbox: a row for every finished turn, question, pull request change and
+// ticket move (main/engine/inbox.ts).
+
+export type { InboxItem, InboxKind } from '../../main/engine/inboxEvents'
+export type { InboxView } from '../../main/engine/inbox'
+
+export function getInbox(): Promise<import('../../main/engine/inbox').InboxView> {
+  return window.api.invoke('inbox:get')
+}
+/** Looks at pull requests and tickets first, so the list is current. */
+export function refreshInbox(): Promise<import('../../main/engine/inbox').InboxView> {
+  return window.api.invoke('inbox:refresh')
+}
+export function readInboxRows(ids: string[]): Promise<void> {
+  return window.api.invoke<void>('inbox:read', ids)
+}
+export function clearInboxRows(ids: string[]): Promise<void> {
+  return window.api.invoke<void>('inbox:clear', ids)
+}
+export function clearAllInboxRows(): Promise<void> {
+  return window.api.invoke<void>('inbox:clearAll')
+}
+export function dismissInboxDigest(): Promise<void> {
+  return window.api.invoke<void>('inbox:dismissDigest')
+}
+export function onInboxChanged(
+  fn: (view: import('../../main/engine/inbox').InboxView) => void
+): () => void {
+  return window.api.on('inbox:changed', (payload) =>
+    fn(payload as import('../../main/engine/inbox').InboxView)
+  )
 }

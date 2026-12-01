@@ -1,17 +1,19 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { Button } from './primitives'
+import { Component, Fragment, type ErrorInfo, type ReactNode } from 'react'
+import ErrorScreen from './ErrorScreen'
 
 /**
  * Catches a crash in the screen it wraps: the rest of the app keeps working,
  * the screen says what happened with a way back, and the error goes to the
  * app's log with the screen's name, instead of a blank or frozen pane.
- * `resetKey` changes as you move between screens, which clears it.
+ * `resetKey` changes as you move between screens, which clears it. Reload
+ * clears it too, and remounts the screen under a new key so its own data
+ * hooks fetch again; `onReload` refreshes data held above the screen.
  */
 export default class ScreenBoundary extends Component<
-  { screen: string; resetKey: string; children: ReactNode },
-  { error: Error | null; key: string }
+  { screen: string; resetKey: string; onReload?: () => void; children: ReactNode },
+  { error: Error | null; key: string; attempt: number }
 > {
-  state = { error: null as Error | null, key: this.props.resetKey }
+  state = { error: null as Error | null, key: this.props.resetKey, attempt: 0 }
 
   static getDerivedStateFromError(error: Error): { error: Error } {
     return { error }
@@ -33,19 +35,17 @@ export default class ScreenBoundary extends Component<
     })
   }
 
+  reload = (): void => {
+    this.props.onReload?.()
+    this.setState((s) => ({ error: null, attempt: s.attempt + 1 }))
+  }
+
   render(): ReactNode {
-    if (!this.state.error) return this.props.children
-    return (
-      <div className="screen-boundary" role="alert">
-        <h2>This screen hit an error</h2>
-        <p>
-          The rest of the app is fine. Reload the screen to carry on; the details are in the log.
-        </p>
-        <p className="screen-boundary-detail">{this.state.error.message}</p>
-        <Button variant="filled" onClick={() => this.setState({ error: null })}>
-          Reload screen
-        </Button>
-      </div>
-    )
+    if (this.state.error) {
+      return (
+        <ErrorScreen screen={this.props.screen} error={this.state.error} onReload={this.reload} />
+      )
+    }
+    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
   }
 }

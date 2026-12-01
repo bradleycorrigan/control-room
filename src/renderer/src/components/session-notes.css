@@ -1,0 +1,26 @@
+/* The notes pane: sits between a session's header and its terminal or chat. */
+.session-notes {
+  position: relative;
+  flex: 0 0 auto;
+  max-height: 40%;
+  overflow-y: auto;
+  margin-top: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.session-notes-close {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+}
+
+.session-notes .project-note-head {
+  margin-bottom: var(--space-4);
+}
+
+.session-notes .project-note-input,
+.session-notes .project-note-read {
+  font-size: var(--text-label-size);
+}

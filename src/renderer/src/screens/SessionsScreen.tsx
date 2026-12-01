@@ -8,14 +8,13 @@ import {
   type SessionStatus
 } from '../../../main/store/types'
 import { STATUS_WORDS } from '../components/primitives/Badge'
-import DeleteSessionDialog from '../components/DeleteSessionDialog'
+import InlineRename from '../components/InlineRename'
 import DeleteSessionsDialog from '../components/DeleteSessionsDialog'
 import { useDismissible } from '../keyboard'
 import { PickCheck, SelectionAction, SelectionBar } from '../components/selection'
 import { useSessionActions } from '../components/useSessionActions'
 import { useFold } from '../components/useFold'
 import Illustration from '../components/Illustration'
-import { useTitleSuggestion } from '../components/useTitleSuggestion'
 import { MenuItems, type MenuItem } from '../components/MenuItems'
 import {
   Button,
@@ -32,7 +31,6 @@ import {
   listSessions,
   updateProject,
   removeProject,
-  renameSession,
   getAppSettings,
   listWorktreePullRequests,
   archiveSession,
@@ -269,6 +267,7 @@ function TicketPill({
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
+      <Icon name="Ticket" size={12} />
       {key}
     </button>
   )
@@ -620,8 +619,8 @@ interface SessionListRowProps {
   onOpen: (background?: boolean) => void
   onAdopt?: () => void
   onOpenInIde?: () => void
-  onDeleted?: () => void
   onRenamed?: () => void
+  pushToast?: PushToast
 }
 
 // Plan 7 B4 — session row: two-line layout with fixed-width columns, one flex
@@ -630,8 +629,8 @@ function SessionListRow({
   session,
   onOpen,
   onAdopt,
-  onDeleted,
-  onRenamed
+  onRenamed,
+  pushToast
 }: SessionListRowProps): React.JSX.Element {
   const title = sessionTitle(session)
   const prs = useContext(SessionPrs)(session)
@@ -650,22 +649,8 @@ function SessionListRow({
   // "active 12m ago". The same number, but the one that matters here.
   const since = waitingSince(session)
   const longWait = since !== null && isLongWait(since)
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameBusy, setRenameBusy] = useState(false)
   const [renameError, setRenameError] = useState<string | null>(null)
-  const renameField = useRef<HTMLInputElement>(null)
-  const titleSuggestion = useTitleSuggestion(
-    renaming ? (session.record?.id ?? null) : null,
-    (t) => {
-      setRenameValue(t)
-      requestAnimationFrame(() => {
-        renameField.current?.focus()
-        renameField.current?.select()
-      })
-    }
-  )
   // Job 2 — sub-agents nested under this session. Collapsed by default: the
   // count on the row is the thing that must not be missed, the list itself
   // is opt-in detail.
@@ -673,7 +658,6 @@ function SessionListRow({
   const activeSubagentCount = session.subagents.filter((s) => s.active).length
 
   const startRename = (): void => {
-    setRenameValue(title)
     setRenameError(null)
     setRenaming(true)
   }
@@ -681,38 +665,10 @@ function SessionListRow({
   // Renames in place: this row turns its own title into a field, which beats
   // a dialog when there is a title right there to borrow.
   const [sessionActionNode, sessionActions] = useSessionActions({
+    pushToast,
     onChanged: () => onRenamed?.(),
     onRename: startRename
   })
-
-  const cancelRename = (): void => {
-    setRenaming(false)
-    setRenameError(null)
-  }
-
-  const submitRename = async (): Promise<void> => {
-    if (!session.record) return
-    const trimmed = renameValue.trim()
-    if (!trimmed) {
-      setRenameError('name cannot be empty')
-      return
-    }
-    setRenameBusy(true)
-    setRenameError(null)
-    try {
-      const result = await renameSession(session.record.id, trimmed)
-      if (!result.ok) {
-        setRenameError(result.error ?? 'failed to rename session')
-        return
-      }
-      setRenaming(false)
-      onRenamed?.()
-    } catch {
-      setRenameError('failed to rename session')
-    } finally {
-      setRenameBusy(false)
-    }
-  }
 
   // The one shared menu: the same actions, in the same order, as Home's cards
   // and the session screen, for every kind of session. Adopt sits in front of
@@ -753,48 +709,39 @@ function SessionListRow({
             column sized for "external session", so a short chip like "done"
             left a wide hole; it now leads the second line instead. */}
         <div className="sessions-row-line1">
+          {/* The one status dot: filled when unread (StatusDot's read prop). */}
+          <StatusDot
+            status={session.status}
+            size={8}
+            read={!session.unread}
+            aria-label={session.unread ? 'unread' : undefined}
+          />
           {renaming ? (
-            <form
+            <InlineRename
+              recordId={session.record?.id ?? ''}
+              title={title}
               className="sessions-row-rename-form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void submitRename()
+              onRenamed={() => {
+                setRenaming(false)
+                onRenamed?.()
               }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <input
-                ref={renameField}
-                autoFocus
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') cancelRename()
-                }}
-                disabled={renameBusy}
-              />
-              <button
-                type="button"
-                onClick={titleSuggestion.suggest}
-                disabled={renameBusy || titleSuggestion.state === 'waiting'}
-                title={titleSuggestion.error ?? 'A name from what this session asked and did'}
-              >
-                {titleSuggestion.state === 'waiting'
-                  ? 'Suggesting…'
-                  : titleSuggestion.state === 'error'
-                    ? 'Try again'
-                    : 'Suggest'}
-              </button>
-              <button type="submit" disabled={renameBusy}>
-                {renameBusy ? 'Saving…' : 'Save'}
-              </button>
-              <button type="button" onClick={cancelRename} disabled={renameBusy}>
-                Cancel
-              </button>
-            </form>
+              onCancel={() => {
+                setRenaming(false)
+                setRenameError(null)
+              }}
+              onError={setRenameError}
+            />
           ) : (
             <>
               <SessionLabel sessionKey={session.key} part="swatch" />
-              <span className="sessions-row-title" title={branch ? `${title}\n${branch}` : title}>
+              <span
+                className={
+                  session.status === 'working'
+                    ? 'sessions-row-title cr-working-title'
+                    : 'sessions-row-title'
+                }
+                title={branch ? `${title}\n${branch}` : title}
+              >
                 {title}
               </span>
               <SessionLabel sessionKey={session.key} part="group" />
@@ -857,11 +804,14 @@ function SessionListRow({
             session came from). */}
         <div className="sessions-row-line2">
           <div className="sessions-row-badge">
-            <Badge status={session.status} variant="bare" />
+            <Badge status={session.status} variant="bare" read={!session.unread} dot={false} />
           </div>
           {branch && (
             <span className="sessions-row-branch" title={branch}>
-              {branch}
+              {/* Only a real branch gets the icon: a session started
+                  elsewhere says so in the same place. */}
+              {session.record && <Icon name="GitBranch" size={12} />}
+              <span className="sessions-row-branch-name">{branch}</span>
             </span>
           )}
         </div>
@@ -884,17 +834,6 @@ function SessionListRow({
       {renameError && <p className="sessions-row-inline-error">{renameError}</p>}
 
       {sessionActionNode}
-      {confirmingDelete && session.record && (
-        <DeleteSessionDialog
-          record={session.record}
-          branch={branch}
-          onCancel={() => setConfirmingDelete(false)}
-          onDeleted={() => {
-            setConfirmingDelete(false)
-            onDeleted?.()
-          }}
-        />
-      )}
     </>
   )
 }
@@ -1136,6 +1075,7 @@ function ProjectContainer({
           onAdopt={onAdopt}
           onRowChanged={onRowChanged}
           onOpenInIde={onOpenInIde}
+          pushToast={pushToast}
         />
       )}
     </section>
@@ -1154,7 +1094,8 @@ function SessionGroupBody({
   onOpenSession,
   onAdopt,
   onRowChanged,
-  onOpenInIde
+  onOpenInIde,
+  pushToast
 }: {
   sessions: LiveSession[]
   view: 'list' | 'grid'
@@ -1164,6 +1105,7 @@ function SessionGroupBody({
   onAdopt: (session: LiveSession, projectId: string) => void
   onRowChanged: () => void
   onOpenInIde?: (session: LiveSession) => void
+  pushToast?: PushToast
 }): React.JSX.Element {
   const prsOf = useContext(SessionPrs)
   const adoptFor = (session: LiveSession): (() => void) | undefined => {
@@ -1183,6 +1125,7 @@ function SessionGroupBody({
             onOpen={(background) => onOpenSession(session.key, background)}
             onAdopt={adoptFor(session)}
             onChanged={onRowChanged}
+            pushToast={pushToast}
           />
         ))}
       </div>
@@ -1197,8 +1140,8 @@ function SessionGroupBody({
           onOpen={(background) => onOpenSession(session.key, background)}
           onAdopt={adoptFor(session)}
           onOpenInIde={onOpenInIde ? () => onOpenInIde(session) : undefined}
-          onDeleted={onRowChanged}
           onRenamed={onRowChanged}
+          pushToast={pushToast}
         />
       ))}
     </div>
@@ -1243,9 +1186,11 @@ export function SessionCard({
   const openPr = useContext(SessionPrOpen)
   // The same menu as a list row, and its most-used action on its own: on
   // hover, in place of the time, so the card needn't be opened to do it.
+  const [renaming, setRenaming] = useState(false)
   const [sessionActionNode, sessionActions] = useSessionActions({
     pushToast,
-    onChanged: () => onChanged?.()
+    onChanged: () => onChanged?.(),
+    onRename: () => setRenaming(true)
   })
   const actions: OverflowAction[] = sessionActions(session)
   const quick = actions.find((a) => a.label === 'Mark as done' && !a.disabled)
@@ -1279,7 +1224,7 @@ export function SessionCard({
         <div className="session-card-top">
           <span className="session-card-lead">
             {check}
-            <Badge status={session.status} />
+            <Badge status={session.status} read={!session.unread} dot={false} />
           </span>
           {activityLabel(session) && (
             <span className="session-card-time">{activityLabel(session)}</span>
@@ -1303,8 +1248,47 @@ export function SessionCard({
           )}
         </div>
         <div className="session-card-title" title={title}>
+          <StatusDot
+            status={session.status}
+            size={8}
+            read={!session.unread}
+            aria-label={session.unread ? 'unread' : undefined}
+            className="session-card-dot"
+          />
           <SessionLabel sessionKey={session.key} part="swatch" />
-          {title}
+          {renaming && session.record ? (
+            <span
+              className="session-card-title-edit"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <InlineRename
+                compact
+                className="inline-rename-field"
+                recordId={session.record.id}
+                title={title}
+                onRenamed={() => {
+                  setRenaming(false)
+                  onChanged?.()
+                }}
+                onCancel={() => setRenaming(false)}
+                onError={(message) => message && pushToast?.(message, { tone: 'error' })}
+              />
+            </span>
+          ) : (
+            <span
+              onDoubleClick={
+                session.record
+                  ? (e) => {
+                      e.stopPropagation()
+                      setRenaming(true)
+                    }
+                  : undefined
+              }
+            >
+              {title}
+            </span>
+          )}
           <SessionLabel sessionKey={session.key} part="group" />
           {session.record?.pinned && (
             <span className="sessions-row-pinned" aria-label="Pinned">
@@ -1312,11 +1296,11 @@ export function SessionCard({
             </span>
           )}
         </div>
-        {branch && (
-          <div className="session-card-branch" title={branch}>
-            {branch}
-          </div>
-        )}
+        {/* Always rendered: the row is reserved, so cards without a branch
+            keep the same rows as their neighbours. */}
+        <div className="session-card-branch" title={branch || undefined}>
+          {branch}
+        </div>
         <div className="session-card-bottom">
           <TicketPill session={session} ticketKey={ticketKey} onOpenTicket={onOpenTicket} />
           {/* Everything else sits on the right, ticket or no ticket, so a PR
@@ -2183,6 +2167,7 @@ export default function SessionsScreen({
                           onAdopt={handleAdopt}
                           onRowChanged={handleSessionRowChanged}
                           onOpenInIde={onOpenInIde}
+                          pushToast={pushToast}
                         />
                       </section>
                     )}

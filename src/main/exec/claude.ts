@@ -10,7 +10,7 @@ import {
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { run, runTmux } from './run'
-import { newWindow, sendKeys } from './tmux'
+import { newWindowOrSession, sendKeys } from './tmux'
 import { log } from '../log'
 import type { SessionStartKind, LiveSubagentSummary } from '../store/types'
 import { findSessionTranscriptPath } from './transcripts'
@@ -622,7 +622,7 @@ export async function resumeSession(input: ResumeSessionInput): Promise<ResumeSe
   const pollStartedAt = Date.now()
 
   try {
-    const created = await newWindow(tmuxSessionName, windowName, cwd)
+    const created = await newWindowOrSession(tmuxSessionName, windowName, cwd)
     if (!created) {
       return { ok: false, error: `failed to create a tmux window in session '${tmuxSessionName}'` }
     }
@@ -704,7 +704,7 @@ export async function relaunchInSession(input: RelaunchInput): Promise<ResumeSes
     let paneId = shellPaneId
     let windowId: string | undefined
     if (!paneId) {
-      const created = await newWindow(tmuxSessionName, windowName, cwd)
+      const created = await newWindowOrSession(tmuxSessionName, windowName, cwd)
       if (!created) {
         return {
           ok: false,

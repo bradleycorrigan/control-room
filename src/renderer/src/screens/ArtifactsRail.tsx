@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { MenuItems } from '../components/MenuItems'
+import { Popover } from '../components/primitives'
 import Icon from '../components/primitives/Icon'
 import type { IconName } from '../components/primitives'
 import type { MenuItem } from '../components/MenuItems'
@@ -162,39 +164,60 @@ export default function ArtifactsRail(): React.JSX.Element {
       .then(() => say(`Moved ${f.name} out of ${parent?.name ?? 'its folder'}.`))
   }
 
+  const folderActions = (f: ArtifactFolder): MenuItem[] => [
+    { label: 'New folder inside', icon: 'FolderPlus', onClick: () => startNew(f.id) },
+    { label: 'Rename', icon: 'Pencil', onClick: () => setNaming({ kind: 'rename', id: f.id }) },
+    ...(above(f)
+      ? [
+          {
+            label: `Move into ${above(f)!.name}`,
+            icon: 'CornerDownRight' as const,
+            shortcut: '⌘→',
+            onClick: () => moveIn(f)
+          }
+        ]
+      : []),
+    ...(f.parent
+      ? [
+          {
+            label: 'Move out a level',
+            icon: 'CornerLeftUp' as const,
+            shortcut: '⌘←',
+            onClick: () => moveOut(f)
+          }
+        ]
+      : []),
+    {
+      label: 'Delete folder',
+      icon: 'Trash2',
+      group: 'delete',
+      onClick: () => void lib.deleteFolder(f.id)
+    }
+  ]
+
+  // Right-click anywhere in the library: on a folder, that folder's menu; on
+  // anything else, New folder. Opens at the pointer.
+  const [context, setContext] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const contextAnchor = useRef<HTMLSpanElement>(null)
+  const onContextMenu = (e: React.MouseEvent): void => {
+    if ((e.target as HTMLElement).closest('input, textarea')) return
+    e.preventDefault()
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-artifact-folder]')?.dataset
+      .artifactFolder
+    const folder = id ? lib.folders.find((f) => f.id === id) : undefined
+    setContext({
+      x: e.clientX,
+      y: e.clientY,
+      items: folder
+        ? folderActions(folder)
+        : [{ label: 'New folder', icon: 'FolderPlus', onClick: () => startNew(null) }]
+    })
+  }
+
   const folderRow = (f: ArtifactFolder, depth: number): React.JSX.Element => {
     const kids = children(f.id)
     const open = expanded.includes(f.id)
-    const actions: MenuItem[] = [
-      { label: 'New folder inside', icon: 'FolderPlus', onClick: () => startNew(f.id) },
-      { label: 'Rename', icon: 'Pencil', onClick: () => setNaming({ kind: 'rename', id: f.id }) },
-      ...(above(f)
-        ? [
-            {
-              label: `Move into ${above(f)!.name}`,
-              icon: 'CornerDownRight' as const,
-              shortcut: '⌘→',
-              onClick: () => moveIn(f)
-            }
-          ]
-        : []),
-      ...(f.parent
-        ? [
-            {
-              label: 'Move out a level',
-              icon: 'CornerLeftUp' as const,
-              shortcut: '⌘←',
-              onClick: () => moveOut(f)
-            }
-          ]
-        : []),
-      {
-        label: 'Delete folder',
-        icon: 'Trash2',
-        group: 'delete',
-        onClick: () => void lib.deleteFolder(f.id)
-      }
-    ]
+    const actions = folderActions(f)
     return (
       <div key={f.id} className="projects-rail-project" data-artifact-folder={f.id}>
         <div
@@ -273,8 +296,29 @@ export default function ArtifactsRail(): React.JSX.Element {
   }
 
   const hidden = all.filter((a) => a.hidden).length
+  const pinned = visible.filter((a) => a.pinnedAt).length
   return (
-    <div className="projects-rail artifacts-rail" data-artifacts-rail>
+    <div className="projects-rail artifacts-rail" data-artifacts-rail onContextMenu={onContextMenu}>
+      <span
+        ref={contextAnchor}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: context?.x ?? 0,
+          top: context?.y ?? 0,
+          width: 0,
+          height: 0
+        }}
+      />
+      <Popover
+        open={Boolean(context)}
+        onClose={() => setContext(null)}
+        anchorRef={contextAnchor}
+        placement="bottom-start"
+        aria-label="Library actions"
+      >
+        <MenuItems items={context?.items ?? []} onPicked={() => setContext(null)} />
+      </Popover>
       <span className="cr-visually-hidden" role="status" aria-live="polite">
         {said}
       </span>
@@ -298,6 +342,13 @@ export default function ArtifactsRail(): React.JSX.Element {
           <span className="projects-rail-disclosure-slot" />
           {item({ type: 'unfiled' }, 'Inbox', 'Unfiled', visible.filter((a) => !a.folder).length)}
         </div>
+
+        {(pinned > 0 || lib.place.type === 'pinned') && (
+          <div className="projects-rail-row">
+            <span className="projects-rail-disclosure-slot" />
+            {item({ type: 'pinned' }, 'Pin', 'Pinned', pinned)}
+          </div>
+        )}
 
         <h3 className="artifacts-rail-section">Folders</h3>
         {children(null).map((f) => folderRow(f, 0))}

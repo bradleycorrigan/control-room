@@ -21,9 +21,6 @@
 }
 
 .projects-list-screen > * {
-  max-width: 1100px;
-  margin-left: auto;
-  margin-right: auto;
   width: 100%;
 }
 
@@ -39,7 +36,6 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-24);
-  margin-bottom: var(--space-32);
 }
 
 .projects-list-title-block {
@@ -67,52 +63,57 @@
 
 .projects-list-header-buttons {
   display: flex;
-  gap: var(--space-12);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-16);
 }
 
-/* Sort controls */
+/* Sort control: compact, beside Add project. */
 .projects-list-sort {
   display: flex;
   align-items: center;
-  gap: var(--space-12);
-  color: var(--text);
-  margin-bottom: var(--space-24);
+  gap: var(--space-8);
+  color: var(--text-muted);
 }
 
 .projects-list-sort > svg {
-  color: var(--text-muted);
   flex-shrink: 0;
 }
 
-.projects-list-sort-label {
-  font-family: var(--font-ui);
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  font-weight: var(--text-label-weight);
-  color: var(--text);
-  white-space: nowrap;
+.projects-list-sort .cr-segmented__option {
+  height: 24px;
+  padding: 0 var(--space-8);
+  font-size: var(--text-caption-size);
 }
 
-/* Project card grid */
-.project-card-list {
+/* Project card grid: the full page width, every card the height of its row. */
+.project-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: var(--space-16);
+}
+
+/* A project card is a flex column of fixed slots (head, path, strip, footer,
+   tidy chip), so every card's rows share the same edges and baselines.
+   .cr-card in the selector so it wins over the Card primitive's own level
+   background, whichever stylesheet loads last. */
+.cr-card.project-row-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-}
-
-/* Project row card — a Linear-density list row, not a spaced-out card:
-   smaller padding and radius than plan 7's original spec, which read as
-   sparse once there were more than a couple of rows. */
-.project-row-card {
+  min-width: 0;
   background: var(--surface);
   border-radius: var(--radius-lg);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-16);
   cursor: pointer;
   transition: background var(--motion-fast) var(--motion-easing);
   outline-offset: 2px;
 }
 
-.project-row-card:hover {
+.cr-card.project-row-card:hover {
   background: var(--surface-raised);
 }
 
@@ -121,38 +122,25 @@
   outline-offset: 2px;
 }
 
-.project-row-container {
+.project-row-head {
   display: flex;
-  gap: var(--space-12);
   align-items: center;
-}
-
-.project-row-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-8);
   min-width: 0;
-  flex: 1;
-}
-
-.project-row-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-16);
+  /* As tall as the action buttons, so showing them moves nothing. */
+  min-height: 28px;
 }
 
 .project-row-name {
   font-family: var(--font-ui);
-  font-size: var(--text-card-size);
-  line-height: var(--text-card-line);
-  font-weight: var(--text-card-weight);
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: var(--text-heading-weight);
   color: var(--text);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
   min-width: 0;
 }
 
@@ -160,8 +148,7 @@
   font-family: var(--font-mono);
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line);
-  font-weight: var(--text-meta-weight);
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -170,56 +157,141 @@
   text-align: left;
 }
 
+/* Over the top-right corner, on the head's line. */
 .project-row-actions {
-  display: none;
-  gap: var(--space-8);
-  flex-shrink: 0;
+  position: absolute;
+  top: var(--space-16);
+  right: var(--space-16);
+  display: flex;
+  gap: var(--space-4);
+  padding-left: var(--space-8);
+  background: inherit;
+  opacity: 0;
 }
 
 .project-row-card:hover .project-row-actions,
 .project-row-card:focus-within .project-row-actions {
+  opacity: 1;
+}
+
+/* Activity: a GitHub-style heat map of sessions started per day. */
+.project-strip-head {
   display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-8);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
 }
 
-.project-row-branch {
-  color: var(--accent);
+/* Fixed 10px squares with 3px gaps, as on GitHub (lib/activity-strip.ts
+   HEATMAP_CELL/GAP): a wider card shows more weeks, never bigger squares. */
+.project-heatmap {
+  display: grid;
+  grid-template-rows: repeat(7, 10px);
+  grid-auto-flow: column;
+  grid-auto-columns: 10px;
+  justify-content: end;
+  gap: 3px;
+  margin-top: var(--space-4);
 }
 
-.project-row-active {
-  color: var(--status-working);
+.project-heatmap-day {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border-strong) 45%, transparent);
+}
+.project-heatmap-day--none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-strong) 35%, transparent);
+}
+.project-heatmap-day--1 {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.project-heatmap-day--2 {
+  background: color-mix(in srgb, var(--accent) 52%, transparent);
+}
+.project-heatmap-day--3 {
+  background: color-mix(in srgb, var(--accent) 76%, transparent);
+}
+.project-heatmap-day--4 {
+  background: var(--accent);
+}
+
+/* Foot: pinned to the bottom, then the chip row under it. */
+.project-row-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-top: auto;
+  padding-top: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.project-row-running {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.project-row-changed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reserved whether or not the project has anything to tidy. */
+.project-row-tidy {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+/* No session in 30 days: quieter text. The card keeps its fill and the text
+   stays muted or better, so contrast holds; opacity would not. */
+.project-row-card--quiet .project-row-name {
+  color: var(--text-muted);
+}
+
+.project-row-card--quiet .project-heatmap-day:not(.project-heatmap-day--0) {
+  background: var(--text-faint);
 }
 
 .project-row-rename-form {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  min-width: 0;
 }
 
 .project-row-rename-form input {
   font-family: var(--font-ui);
-  font-size: var(--text-card-size);
-  font-weight: var(--text-card-weight);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
   padding: 0 var(--space-8);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
-  height: var(--space-36);
+  height: var(--space-28, 28px);
+  min-width: 0;
+  flex: 1;
 }
 
 .project-row-rename-form button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--space-12);
-  height: var(--space-36);
+  padding: 0 var(--space-8);
+  height: 28px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface-raised);
   color: var(--text);
   cursor: pointer;
   font-family: var(--font-ui);
-  font-size: var(--text-label-size);
+  font-size: var(--text-caption-size);
   font-weight: var(--text-label-weight);
   transition: background var(--motion-fast) var(--motion-easing);
 }
@@ -293,43 +365,18 @@
   border-bottom-color: var(--accent);
 }
 
-/* Visible without hovering — the pin action itself only appears on hover. */
-.project-row-pinned {
-  display: inline-flex;
-  align-items: center;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
 .project-row-title-group {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
+  /* Clear of the actions that appear over the corner. */
+  flex: 1;
 }
 
-/* Tidy-up strip under each project row's metadata. */
-.project-row-strip {
-  display: flex;
+.project-row-pinned {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-16);
-  margin-top: var(--space-4);
-}
-
-.project-tidy {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-12);
-  min-width: 0;
-}
-
-.project-tidy-count {
-  font-family: var(--font-ui);
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  font-weight: var(--text-meta-weight);
-  color: var(--text-muted);
-  white-space: nowrap;
+  color: var(--accent);
+  flex-shrink: 0;
 }

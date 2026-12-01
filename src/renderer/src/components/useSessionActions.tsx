@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { MenuItem as SessionCardAction } from './MenuItems'
-import DeleteSessionDialog from './DeleteSessionDialog'
-import RenameSessionDialog from './RenameSessionDialog'
 import HandoffNoteDialog from './HandoffNoteDialog'
 import {
+  archiveSession,
   unarchiveSession,
+  resumeSession,
+  deleteSession,
+  getGitStatus,
   openSessionInIde,
   copyWorktreePath,
   copyAttachCommand,
@@ -30,12 +32,11 @@ interface Options {
   /** Called after anything here changes a record, so the caller's list reloads. */
   onChanged: () => void
   /**
-   * Renames in place instead of opening the dialog. The session detail screen
-   * and the sessions list both turn their own title into a field, which is
-   * better than a dialog where there is a title to borrow — but the action
-   * still belongs to the one menu rather than being bolted on beside it.
+   * Turns the session's own title into a field, wherever that title is: the
+   * session screen, a list row, a card. The action still belongs to the one
+   * menu rather than being bolted on beside it.
    */
-  onRename?: (session: LiveSession) => void
+  onRename: (session: LiveSession) => void
 }
 
 /**
@@ -92,16 +93,15 @@ export function readAction(session: LiveSession, onChanged?: () => void): Sessio
  * you happened to be looking at, for no reason a user could work out. The
  * actions live here; the surfaces only decide where the menu hangs.
  *
- * Returns the dialogs to render as well: Rename and Delete both need one, and
- * a card is too small to host either inline.
+ * Returns the confirm dialog to render as well, for the few things that still
+ * ask first: ending a session Control Room didn't start, and removing a
+ * worktree that has uncommitted changes.
  */
 export function useSessionActions({
   pushToast,
   onChanged,
   onRename
 }: Options): [React.ReactNode, (session: LiveSession) => SessionCardAction[]] {
-  const [deleting, setDeleting] = useState<LiveSession | null>(null)
-  const [renaming, setRenaming] = useState<LiveSession | null>(null)
   const [writingHandoff, setWritingHandoff] = useState<LiveSession | null>(null)
 
   const [confirmNode, confirm] = useConfirm()
@@ -215,6 +215,80 @@ export function useSessionActions({
     onChanged()
   }
 
+  // Archive: stops Claude, closes its terminal and files the session under
+  // Done. The branch and worktree stay. Undo files it back under Active and
+  // starts Claude again where it left off.
+  const archive = async (
+    session: LiveSession,
+    record: NonNullable<LiveSession['record']>
+  ): Promise<void> => {
+    const hadTerminal = Boolean(session.tmux)
+    // Undo resumes the conversation but not a turn cut off halfway, so a
+    // working agent gets asked about first.
+    if (session.status === 'working') {
+      const ok = await confirm({
+        title: 'Archive a session that’s working?',
+        body: 'Claude stops mid-turn. Undo brings the session back, but not the unfinished turn.',
+        confirmLabel: 'Stop and archive',
+        danger: true
+      })
+      if (!ok) return
+    }
+    if (session.tmux) {
+      const killed = await killSessionWindow(session.tmux.windowId)
+      if (!killed.ok) {
+        pushToast?.(killed.error ?? 'Could not close its terminal.', { tone: 'error' })
+        return
+      }
+    }
+    const result = await archiveSession(record.id)
+    if (!result.ok) {
+      pushToast?.(result.error ?? 'Could not archive it.', { tone: 'error' })
+      return
+    }
+    onChanged()
+    pushToast?.(`${record.title} archived.`, {
+      tone: 'success',
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          void (async () => {
+            const back = await unarchiveSession(record.id)
+            if (!back.ok) {
+              pushToast?.(back.error ?? 'Could not undo that.', { tone: 'error' })
+              return
+            }
+            if (hadTerminal) await resumeSession(record.id)
+            onChanged()
+          })()
+      }
+    })
+  }
+
+  // Removes a session's worktree. A clean one goes straight away: its branch
+  // keeps the work. One with uncommitted changes asks first, because those
+  // are the only copy.
+  const removeWorktree = async (record: NonNullable<LiveSession['record']>): Promise<void> => {
+    const status = await getGitStatus(record.projectId, record.id)
+    const changed = status?.files.length ?? 0
+    if (changed > 0) {
+      const ok = await confirm({
+        title: 'Remove a worktree with uncommitted changes?',
+        body: `${changed} changed ${changed === 1 ? 'file' : 'files'} in ${record.branch ?? record.title} will be lost for good.`,
+        confirmLabel: 'Remove and discard',
+        danger: true
+      })
+      if (!ok) return
+    }
+    const result = await deleteSession(record.id, true, changed > 0)
+    if (!result.ok) {
+      pushToast?.(result.error ?? 'Could not remove the worktree.', { tone: 'error' })
+      return
+    }
+    pushToast?.(result.warning ?? 'Worktree removed.', { tone: 'success' })
+    onChanged()
+  }
+
   const recordActions = (
     session: LiveSession,
     record: NonNullable<LiveSession['record']>
@@ -257,10 +331,10 @@ export function useSessionActions({
           ]),
       // Organise it.
       {
-        label: onRename ? 'Rename' : 'Rename…',
+        label: 'Rename',
         icon: 'Pencil',
         group: 'organise',
-        onClick: () => (onRename ? onRename(session) : setRenaming(session))
+        onClick: () => onRename(session)
       },
       {
         label: record.pinned ? 'Unpin' : 'Pin',
@@ -328,41 +402,35 @@ export function useSessionActions({
               }
             }
           ]),
-      // End it.
-      {
-        label: 'Delete…',
-        icon: 'Trash2',
-        group: 'end',
-        danger: true,
-        onClick: () => setDeleting(session)
-      }
+      // End it. Archive puts it away and can be undone; removing the worktree
+      // can't be, so it is the one thing here that asks first.
+      ...(record.archivedAt
+        ? []
+        : [
+            {
+              label: 'Archive',
+              icon: 'Archive',
+              group: 'end',
+              onClick: () => void archive(session, record)
+            } satisfies SessionCardAction
+          ]),
+      ...(record.investigation || record.deletedAt || record.worktreeRemovedAt
+        ? []
+        : [
+            {
+              label: 'Remove worktree…',
+              icon: 'Trash2',
+              group: 'end',
+              danger: true,
+              onClick: () => void removeWorktree(record)
+            } satisfies SessionCardAction
+          ])
     ]
   }
 
   const node = (
     <>
       {confirmNode}
-      {renaming?.record && (
-        <RenameSessionDialog
-          record={renaming.record}
-          onCancel={() => setRenaming(null)}
-          onRenamed={() => {
-            setRenaming(null)
-            onChanged()
-          }}
-        />
-      )}
-      {deleting?.record && (
-        <DeleteSessionDialog
-          record={deleting.record}
-          branch={deleting.record.branch ?? null}
-          onCancel={() => setDeleting(null)}
-          onDeleted={() => {
-            setDeleting(null)
-            onChanged()
-          }}
-        />
-      )}
       {writingHandoff?.record && (
         <HandoffNoteDialog
           record={writingHandoff.record}

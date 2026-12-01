@@ -224,9 +224,14 @@
 
 /* How long since anyone committed here. Past two weeks it reads as
    abandoned, so it takes the attention colour. */
-.wt-cleanup-row-age {
+.wt-cleanup-row-age,
+.wt-cleanup-row-size {
   flex: none;
   color: var(--text-muted);
+}
+
+.wt-cleanup-row-size {
+  font-variant-numeric: tabular-nums;
 }
 
 .wt-cleanup-row-age--old {

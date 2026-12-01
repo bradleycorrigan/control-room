@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { OPEN_SETTINGS_EVENT } from './lib/openSettings'
 import type { PrPanelTarget } from './components/prPanelTarget'
 import type { LiveSession } from '../../main/store/types'
 import ProjectRail from './screens/ProjectRail'
@@ -9,14 +10,17 @@ import GridView from './screens/GridView'
 import SettingsScreen from './screens/SettingsScreen'
 import SessionDetail from './screens/SessionDetail'
 import HomeScreen from './screens/HomeScreen'
-import { Modal, Badge, Button, Card } from './components/primitives'
+import { Modal, Badge, Button } from './components/primitives'
 import ToastStack from './components/ToastStack'
+import InboxTray from './screens/InboxPanel'
+import { useInbox } from './state/useInbox'
 import AppShell, { type AppView, type MainView } from './components/AppShell'
 import CommandPalette from './components/CommandPalette'
 import KeyboardHelp from './components/KeyboardHelp'
 import { useSessions } from './state/useSessions'
 import { useProjects } from './state/useProjects'
 import { useToasts } from './state/useToasts'
+import { onWorktreesTidied, undoWorktreeTidy } from './api-projects'
 import {
   onNavigate,
   openSessionInIde,
@@ -38,9 +42,12 @@ import ScreenBoundary from './components/ScreenBoundary'
 import BacklogScreen, { type ComposerSeed } from './screens/BacklogScreen'
 import ArtifactsScreen from './screens/ArtifactsScreen'
 import ArtifactsRail from './screens/ArtifactsRail'
+import { SidebarSlotContext } from './components/sidebarSlotContext'
+import { TicketDockContext } from './components/ticketDockContext'
 import { ArtifactLibraryProvider } from './state/ArtifactLibraryProvider'
 import { useStoredState } from './state/useStoredState'
 import { useTabLayout } from './state/useTabLayout'
+import { useTabsPlace } from './state/useTabsPlace'
 import { TabLayoutContext } from './state/TabLayoutContext'
 import { hiddenTabs } from './lib/tabLayout'
 import { initShotListener, registerShotScreen, registerShotReset } from './dev/shot'
@@ -59,6 +66,15 @@ const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 420
 const SIDEBAR_DEFAULT = 260
 
+// The ticket column on the right. Below TICKET_DOCK_MIN_WINDOW the window is
+// too narrow to share, so the panel floats over the page instead.
+const TICKET_MIN = 340
+const TICKET_DEFAULT = 420
+const TICKET_DOCK_MIN_WINDOW = 1000
+// Frame showing between the main panel and the ticket sidebar, so the panel's
+// rounded corners show against it. Matches --space-8 in styles.css.
+const TICKET_GAP = 8
+
 function App(): React.JSX.Element {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [openProjectId, setOpenProjectId] = useState<string | null>(null)
@@ -68,6 +84,8 @@ function App(): React.JSX.Element {
     target: PrPanelTarget
   } | null>(null)
   const [view, setView] = useState<AppView>('home')
+  // The Inbox is a tray over whatever screen is showing, not a screen of its own.
+  const [inboxOpen, setInboxOpen] = useState(false)
   const [openSessionKey, setOpenSessionKey] = useState<string | null>(null)
   const [lastOpenedSessionKey, setLastOpenedSessionKey] = useState<string | null>(null)
   const [showNewSessionForm, setShowNewSessionForm] = useState(false)
@@ -103,6 +121,97 @@ function App(): React.JSX.Element {
     }
   })
 
+  // Tickets and Settings draw their own sidebar into the shared column (see
+  // SidebarSlot). `sidebarClaims` counts the screens that have content for it.
+  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
+  const [sidebarClaims, setSidebarClaims] = useState(0)
+  const claimSidebar = useCallback((claimed: boolean) => {
+    setSidebarClaims((n) => Math.max(0, n + (claimed ? 1 : -1)))
+  }, [])
+  const sidebarSlotValue = useMemo(
+    () => ({ slot: sidebarSlot, claim: claimSidebar }),
+    [sidebarSlot, claimSidebar]
+  )
+  const hostedSidebar = (view === 'backlog' || view === 'settings') && sidebarClaims > 0
+
+  // The ticket column: a ticket opened on Tickets, or peeked at over another
+  // screen, docks here and the main panel shrinks to make room.
+  const [ticketSlot, setTicketSlot] = useState<HTMLElement | null>(null)
+  const [ticketClaims, setTicketClaims] = useState(0)
+  const claimTicket = useCallback((claimed: boolean) => {
+    setTicketClaims((n) => Math.max(0, n + (claimed ? 1 : -1)))
+  }, [])
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const onResize = (): void => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const [ticketWidthPref, setTicketWidthPref] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('cr:ticket-width'))
+      return Number.isFinite(saved) && saved >= TICKET_MIN ? saved : TICKET_DEFAULT
+    } catch {
+      return TICKET_DEFAULT
+    }
+  })
+  // Remember the width as it changes (a drag, or the reset), per user.
+  const ticketWidthSeen = useRef(ticketWidthPref)
+  useEffect(() => {
+    if (ticketWidthSeen.current === ticketWidthPref) return
+    ticketWidthSeen.current = ticketWidthPref
+    try {
+      localStorage.setItem('cr:ticket-width', String(ticketWidthPref))
+    } catch {
+      /* a remembered width is a convenience, never a requirement */
+    }
+  }, [ticketWidthPref])
+  const ticketMax = Math.max(TICKET_MIN, Math.floor(windowWidth / 2))
+  const ticketWidth = Math.min(ticketMax, Math.max(TICKET_MIN, ticketWidthPref))
+  const ticketDocked = ticketClaims > 0
+  const ticketDockValue = useMemo(
+    () => ({
+      slot: ticketSlot,
+      enabled: windowWidth >= TICKET_DOCK_MIN_WINDOW,
+      claim: claimTicket
+    }),
+    [ticketSlot, windowWidth, claimTicket]
+  )
+  const startTicketResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      const handle = event.currentTarget
+      handle.setPointerCapture(event.pointerId)
+      const startX = event.clientX
+      const startWidth = ticketWidth
+      const max = Math.max(TICKET_MIN, Math.floor(window.innerWidth / 2))
+      document.documentElement.dataset.sidebarResizing = '1'
+      let latest = startWidth
+      // The handle is on the column's left edge: dragging left makes it wider.
+      const onMove = (move: PointerEvent): void => {
+        latest = Math.min(max, Math.max(TICKET_MIN, startWidth + startX - move.clientX))
+        setTicketWidthPref(latest)
+      }
+      const onUp = (up: PointerEvent): void => {
+        // The release carries the final position; a last move can be coalesced
+        // into it and never arrive on its own.
+        onMove(up)
+        delete document.documentElement.dataset.sidebarResizing
+        try {
+          localStorage.setItem('cr:ticket-width', String(latest))
+        } catch {
+          /* a remembered width is a convenience, never a requirement */
+        }
+        handle.removeEventListener('pointermove', onMove)
+        handle.removeEventListener('pointerup', onUp)
+        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+      }
+      handle.addEventListener('pointermove', onMove)
+      handle.addEventListener('pointerup', onUp)
+    },
+    [ticketWidth]
+  )
+
   const toggleSidebar = useCallback(() => {
     setSidebarHidden((hidden) => {
       const next = !hidden
@@ -123,12 +232,15 @@ function App(): React.JSX.Element {
     handle.setPointerCapture(event.pointerId)
     const startX = event.clientX
     const startWidth = handle.parentElement?.getBoundingClientRect().width ?? SIDEBAR_DEFAULT
+    // The sidebar slides when it hides; while you drag it, it follows the pointer.
+    document.documentElement.dataset.sidebarResizing = '1'
 
     const onMove = (move: PointerEvent): void => {
       const next = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, startWidth + move.clientX - startX))
       setSidebarWidth(next)
     }
     const onUp = (): void => {
+      delete document.documentElement.dataset.sidebarResizing
       handle.releasePointerCapture(event.pointerId)
       handle.removeEventListener('pointermove', onMove)
       handle.removeEventListener('pointerup', onUp)
@@ -175,6 +287,12 @@ function App(): React.JSX.Element {
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false)
   // First launch opens setup; after that, only the ⋯ menu or the palette does.
   const [setupOpen, setSetupOpen] = useState(false)
+  // "Manage…" links (snippets menu, Home templates) open a Settings section.
+  useEffect(() => {
+    const go = (): void => setView('settings')
+    window.addEventListener(OPEN_SETTINGS_EVENT, go)
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, go)
+  }, [])
   useEffect(() => {
     void getAppSettings().then((s) => {
       if (s.setupCompletedAt === null) setSetupOpen(true)
@@ -182,9 +300,37 @@ function App(): React.JSX.Element {
   }, [])
   const { projects, refresh: refreshProjects } = useProjects()
   const { sessions, refresh: refreshSessions } = useSessions()
+  const inbox = useInbox()
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
+
+  // Auto-tidy removed merged worktrees in the background: say so, and keep
+  // Undo for as long as main keeps the list (24 hours; the toast itself is brief).
+  useEffect(
+    () =>
+      onWorktreesTidied(({ projectId, projectName, count }) => {
+        pushToast(`Tidied ${count} merged worktree${count === 1 ? '' : 's'} in ${projectName}`, {
+          tone: 'success',
+          // Nobody is watching when the poller tidies; it waits to be seen.
+          sticky: true,
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              void undoWorktreeTidy(projectId).then((r) => {
+                pushToast(
+                  r.failed > 0
+                    ? `Restored ${r.restored}, ${r.failed} could not be restored`
+                    : `Restored ${r.restored} worktree${r.restored === 1 ? '' : 's'}`
+                )
+                refreshSessions()
+              })
+            }
+          }
+        })
+      }),
+    [pushToast, refreshSessions]
+  )
 
   // Shell responsiveness (plan 3, 1.5): a ResizeObserver on the shell itself,
   // not viewport media queries — the app is a window, not a page. Three
@@ -329,6 +475,7 @@ function App(): React.JSX.Element {
   const [openTabs, setOpenTabs] = useStoredState<string[]>('session-tabs', [])
   // Pins, colours and groups; also keeps openTabs in the order the strip shows.
   const tabLayout = useTabLayout(openTabs, setOpenTabs)
+  const tabsPlace = useTabsPlace()
   const replaceTabLayout = tabLayout.replace
   // The session you were on before this one, so a new tab lands beside it
   // rather than at the far end — as a browser does.
@@ -355,11 +502,22 @@ function App(): React.JSX.Element {
         .filter((s): s is LiveSession => Boolean(s)),
     [openTabs, sessions]
   )
-  // Tabs in a collapsed group are off the strip, so the keyboard skips them.
+  // Tabs in a collapsed group are off the strip, so the keyboard skips them;
+  // the one on screen stays in the order, so ⌘⇧[ and ] move on from it.
   const visibleTabSessions = useMemo(() => {
-    const hidden = hiddenTabs(openTabs, tabLayout.layout, openSessionKey)
-    return tabSessions.filter((s) => !hidden.has(s.key))
+    const hidden = hiddenTabs(openTabs, tabLayout.layout)
+    return tabSessions.filter((s) => !hidden.has(s.key) || s.key === openSessionKey)
   }, [tabSessions, openTabs, tabLayout.layout, openSessionKey])
+  // Opening a session whose tab is folded away (from the list, the sidebar or
+  // ⌘K) opens its group, so you can see where you are. Folding it again from
+  // inside stays folded: this only runs when the session on screen changes.
+  useEffect(() => {
+    if (!openSessionKey) return
+    const groupId = tabLayout.layout.groupOf[openSessionKey]
+    const group = tabLayout.layout.groups.find((g) => g.id === groupId)
+    if (group?.collapsed) tabLayout.updateGroup(group.id, { collapsed: false })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when you move to another session
+  }, [openSessionKey])
 
   // Tabs you've closed, newest last, for Reopen closed tab (tab menu, ⌘K).
   const [closedTabs, setClosedTabs] = useState<string[]>([])
@@ -367,6 +525,26 @@ function App(): React.JSX.Element {
     (keys: string[]) =>
       setClosedTabs((prev) => [...prev.filter((k) => !keys.includes(k)), ...keys].slice(-20)),
     []
+  )
+
+  // A session made from the composer with a tab group chosen: its tab opens
+  // inside that group, at the group's end, the same as moving it there after.
+  // The tab and its place are set together; the layout would otherwise drop
+  // the place of a key that isn't an open tab yet.
+  const openSessionInGroup = useCallback(
+    (liveKey: string, groupId?: string) => {
+      const { layout } = tabLayout
+      if (groupId && layout.groups.some((g) => g.id === groupId) && !openTabs.includes(liveKey)) {
+        const members = openTabs.filter((k) => layout.groupOf[k] === groupId)
+        const last = members[members.length - 1]
+        const next = [...openTabs]
+        next.splice(last ? next.indexOf(last) + 1 : next.length, 0, liveKey)
+        setOpenTabs(next)
+        replaceTabLayout({ ...layout, groupOf: { ...layout.groupOf, [liveKey]: groupId } })
+      }
+      openSessionByKey(liveKey)
+    },
+    [tabLayout, openTabs, setOpenTabs, replaceTabLayout, openSessionByKey]
   )
 
   const closeTabs = useCallback(
@@ -619,17 +797,71 @@ function App(): React.JSX.Element {
       document.querySelector<HTMLButtonElement>('.git-tab-checkout-picker')?.click()
       await new Promise((resolve) => setTimeout(resolve, 150))
     })
+    // The Git tab's commit log, which sits below the fold at shot height.
+    registerShotScreen('project-detail-git-log', async () => {
+      await landOnProjectDetail('git')
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      for (
+        let el: HTMLElement | null | undefined = document.querySelector<HTMLElement>('.git-tab');
+        el;
+        el = el.parentElement
+      ) {
+        if (el.scrollHeight > el.clientHeight + 1) el.scrollTop = el.scrollHeight
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
     registerShotScreen('project-detail-skills', () => landOnProjectDetail('skills'))
     registerShotScreen('project-detail-rules', () => landOnProjectDetail('rules'))
     registerShotScreen('project-detail-skill-reader', async () => {
       await landOnProjectDetail('skills')
-      for (let i = 0; i < 40 && !document.querySelector('.doc-row'); i++) {
+      for (let i = 0; i < 40 && !document.querySelector('.skill-card'); i++) {
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      document.querySelector<HTMLElement>('.doc-row[role="button"]')?.click()
+      document.querySelector<HTMLElement>('.skill-card')?.click()
       await new Promise((resolve) => setTimeout(resolve, 400))
     })
+    registerShotScreen('error-screen', async () => {
+      setPaletteOpen(false)
+      setOpenSessionKey(null)
+      setView('backlog')
+      await new Promise((r) => setTimeout(r, 300))
+      setCrashTest(true)
+      await new Promise((r) => setTimeout(r, 300))
+    })
     registerShotScreen('project-detail-cli', () => landOnProjectDetail('overview', 'cli'))
+    // The PR panel on the fixture's Ready session (a clean PR), and on the
+    // Working session's linked PR (a conflict and a failing check).
+    registerShotScreen('pr-panel', async () => {
+      setView('sessions')
+      setPaletteOpen(false)
+      const key = sessions.find((s) => s.record?.id === 'fixture-rec-ready')?.key
+      if (!key) return
+      setPrPanelRequest({ key, target: { kind: 'branch' } })
+      openSessionByKey(key)
+      await new Promise((r) => setTimeout(r, 1500))
+    })
+    registerShotScreen('pr-panel-conflict', async () => {
+      setView('sessions')
+      setPaletteOpen(false)
+      const key = sessions.find((s) => s.record?.title === 'Working session')?.key
+      if (!key) return
+      setPrPanelRequest({
+        key,
+        target: {
+          kind: 'linked',
+          pr: {
+            number: 7,
+            url: 'https://github.com/example/other-repo/pull/7',
+            repository: 'example/other-repo',
+            state: null,
+            title: null,
+            isDraft: false
+          }
+        }
+      })
+      openSessionByKey(key)
+      await new Promise((r) => setTimeout(r, 1500))
+    })
     registerShotScreen('sessions', () => {
       setView('sessions')
       setOpenSessionKey(null)
@@ -876,12 +1108,95 @@ function App(): React.JSX.Element {
       setView('backlog')
       await new Promise((r) => setTimeout(r, 800))
     })
+    registerShotScreen('inbox-tray', async () => {
+      // A few rows of each kind, and a "since" band, so the screenshot shows the screen at work.
+      const now = Date.now()
+      const row = (over: Record<string, unknown>): Record<string, unknown> => ({
+        at: now,
+        sessionKey: null,
+        sessionId: null,
+        url: null,
+        ticketKey: null,
+        prNumber: null,
+        read: false,
+        cleared: false,
+        ...over
+      })
+      await window.api.invoke(
+        'dev:inbox-seed',
+        [
+          row({
+            id: 's1',
+            kind: 'question',
+            at: now - 90_000,
+            title: 'CDC source',
+            detail: 'Which of the two tables is the source of truth?'
+          }),
+          row({
+            id: 's2',
+            kind: 'finished',
+            at: now - 4 * 60_000,
+            title: 'Verifications v2 fraud checks',
+            detail: 'Finished its turn'
+          }),
+          row({
+            id: 's3',
+            kind: 'pr',
+            at: now - 22 * 60_000,
+            title: 'Add fraud checks to verifications v2',
+            detail: 'Merged',
+            url: 'https://github.com/example/app/pull/1597',
+            prNumber: 1597
+          }),
+          row({
+            id: 's4',
+            kind: 'ticket',
+            at: now - 50 * 60_000,
+            title: 'PROJ-718 Review partner reporting',
+            detail: 'Moved from In Progress to In Review',
+            ticketKey: 'PROJ-718',
+            read: true
+          }),
+          row({
+            id: 's5',
+            kind: 'failed',
+            at: now - 2 * 3600_000,
+            title: 'Partner reporting',
+            detail: 'Stopped with an error',
+            read: true
+          })
+        ],
+        now - 3 * 3600_000
+      )
+      setPaletteOpen(false)
+      setInboxOpen(true)
+      await new Promise((r) => setTimeout(r, 600))
+    })
     registerShotScreen('artifacts', async () => {
       localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))
       setPaletteOpen(false)
       setView('artifacts')
       await new Promise((r) => setTimeout(r, 4000))
     })
+    for (const [name, mode, pick] of [
+      ['artifacts-gallery', 'Gallery view', false],
+      ['artifacts-list', 'List view', false],
+      ['artifacts-picked', 'Grid view', true]
+    ] as const) {
+      registerShotScreen(name, async () => {
+        setPaletteOpen(false)
+        setView('artifacts')
+        await new Promise((r) => setTimeout(r, 4000))
+        document.querySelector<HTMLElement>(`.artifacts-screen [aria-label="${mode}"]`)?.click()
+        await new Promise((r) => setTimeout(r, 600))
+        if (pick) {
+          const cards = [...document.querySelectorAll<HTMLElement>('[data-artifact-row]')]
+          for (const el of cards.slice(0, 2))
+            el.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }))
+          await new Promise((r) => setTimeout(r, 500))
+        }
+      })
+    }
     registerShotScreen('artifacts-preview', async () => {
       localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))
       setPaletteOpen(false)
@@ -1039,11 +1354,16 @@ function App(): React.JSX.Element {
           setShowNewSessionForm(false)
           setPeekTicket(null)
           setCrashTest(false)
+          setInboxOpen(false)
           ;(document.activeElement as HTMLElement | null)?.blur()
           setOpenSessionKey(null)
           setGridView(false)
           setView(target)
           await new Promise((r) => setTimeout(r, 150))
+        },
+        openInbox: async () => {
+          setInboxOpen(true)
+          await new Promise((r) => setTimeout(r, 250))
         },
         openFirstSession: async () => {
           const list = sessions.length > 0 ? sessions : await listSessions()
@@ -1105,6 +1425,27 @@ function App(): React.JSX.Element {
         groupOf: { [k[2]]: 'shot-a', [k[3]]: 'shot-a', [k[4]]: 'shot-b', [k[5]]: 'shot-b' }
       })
       setOpenSessionKey(k[3] ?? null)
+      await new Promise((r) => setTimeout(r, 800))
+    })
+    // The sidebar's Open page with a named group holding the active tab and
+    // a folded one (tabs in the sidebar, so the page is Open).
+    registerShotScreen('sidebar-open-groups', async () => {
+      setView('sessions')
+      setPaletteOpen(false)
+      await setAppSettings({ sessionTabsPlace: 'sidebar' })
+      const list = sessions.length > 0 ? sessions : await listSessions()
+      const k = list.filter((s) => s.record).map((s) => s.key)
+      setOpenTabs(k.slice(0, 7))
+      replaceTabLayout({
+        pinned: [],
+        colour: {},
+        groups: [
+          { id: 'shot-a', name: 'Review', colour: 'blue', collapsed: false },
+          { id: 'shot-b', name: 'Later', colour: 'green', collapsed: true }
+        ],
+        groupOf: { [k[1]]: 'shot-a', [k[2]]: 'shot-a', [k[3]]: 'shot-a', [k[4]]: 'shot-b' }
+      })
+      setOpenSessionKey(k[2] ?? null)
       await new Promise((r) => setTimeout(r, 800))
     })
     // The same pins, colours and groups, seen from Home's cards and the
@@ -1182,6 +1523,26 @@ function App(): React.JSX.Element {
       const list = sessions.length > 0 ? sessions : await listSessions()
       setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
       await new Promise((r) => setTimeout(r, 800))
+    })
+    // The diff's code editor, opened on the Working session's first file.
+    registerShotScreen('session-diff-edit', async () => {
+      setView('sessions')
+      setPaletteOpen(false)
+      const list = sessions.length > 0 ? sessions : await listSessions()
+      setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-working')?.key ?? null)
+      const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+      for (let i = 0; i < 40 && !document.querySelector('[aria-label="View diff"]'); i++)
+        await wait(100)
+      document.querySelector<HTMLButtonElement>('[aria-label="View diff"]')?.click()
+      const edit = (): HTMLButtonElement | undefined =>
+        [...document.querySelectorAll<HTMLButtonElement>('.diff-file-head button')].find(
+          (b) => b.textContent === 'Edit'
+        )
+      for (let i = 0; i < 40 && !edit(); i++) await wait(100)
+      edit()?.click()
+      for (let i = 0; i < 40 && !document.querySelector('.code-editor .cm-editor'); i++)
+        await wait(100)
+      await wait(400)
     })
     // The chat view while Claude works: the working line at the foot.
     registerShotScreen('session-chat-working', async () => {
@@ -2169,6 +2530,8 @@ function App(): React.JSX.Element {
         document.querySelectorAll<HTMLButtonElement>('.cr-disclosure-header')
       ).find((el) => /worktree settings/i.test(el.textContent ?? ''))
       toggle?.click()
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      document.querySelector('.cr-worktree-preview')?.scrollIntoView({ block: 'center' })
     })
     registerShotScreen('project-detail-worktree-overlay', async () => {
       setView('projects')
@@ -2198,7 +2561,7 @@ function App(): React.JSX.Element {
       const list = projects.length > 0 ? projects : await listProjects()
       setOpenProjectId(list[0]?.id ?? null)
       await new Promise((resolve) => setTimeout(resolve, 900))
-      document.querySelector('.history-tabs')?.scrollIntoView({ block: 'start' })
+      document.querySelector('.history-bar')?.scrollIntoView({ block: 'start' })
     })
     registerShotScreen('project-detail-worktrees', async () => {
       setView('projects')
@@ -2271,19 +2634,8 @@ function App(): React.JSX.Element {
         .find((b) => b.textContent?.trim() === 'Token usage')
         ?.click()
     })
-    // Verification shots for the Modal-conversion milestone (delete/add-rule/
-    // new-skill/keyboard-help dialogs) — none of these four had a shot entry
-    // before, so there was no way to look at them in the real app.
-    registerShotScreen('delete-session-dialog', async () => {
-      setView('sessions')
-      setPaletteOpen(false)
-      const list = sessions.length > 0 ? sessions : await listSessions()
-      setOpenSessionKey(list[0]?.key ?? null)
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.click()
-      await new Promise((resolve) => setTimeout(resolve, 150))
-      document.querySelector<HTMLButtonElement>('.session-detail-menu-destructive')?.click()
-    })
+    // Shots for the add-rule and new-skill bars and the keyboard help, so
+    // each can be looked at in the real app.
     registerShotScreen('add-rule-dialog', async () => {
       await landOnProjectDetail('rules')
       await new Promise((resolve) => setTimeout(resolve, 300))
@@ -2306,12 +2658,20 @@ function App(): React.JSX.Element {
       setPaletteOpen(false)
       setSetupOpen(true)
     })
-    registerShotScreen('grid', () => {
-      setView('sessions')
-      setOpenSessionKey(null)
-      setGridView(true)
-      setPaletteOpen(false)
-    })
+    // The terminal-tile grid, in each of its layouts. The layout is remembered
+    // in localStorage, so the shot sets it before the grid mounts.
+    for (const layout of ['urgency', 'activity'] as const) {
+      registerShotScreen(layout === 'urgency' ? 'grid' : 'grid-activity', async () => {
+        localStorage.setItem('grid-layout', JSON.stringify(layout))
+        setView('sessions')
+        setOpenSessionKey(null)
+        setGridView(false)
+        setPaletteOpen(false)
+        await new Promise((r) => setTimeout(r, 100))
+        setGridView(true)
+        await new Promise((r) => setTimeout(r, 1500))
+      })
+    }
     registerShotScreen('gallery', () => {
       setView('gallery')
       setPaletteOpen(false)
@@ -2322,7 +2682,15 @@ function App(): React.JSX.Element {
     })
     // One Settings section per shot: the screen remembers the last section
     // it showed, so the shot sets it before opening the screen.
-    for (const section of ['views', 'sessions', 'editor', 'containers', 'appearance', 'hooks']) {
+    for (const section of [
+      'views',
+      'sessions',
+      'editor',
+      'containers',
+      'appearance',
+      'hooks',
+      'health'
+    ]) {
       registerShotScreen(`settings-${section}`, () => {
         try {
           localStorage.setItem('settings-section', JSON.stringify(section))
@@ -2400,6 +2768,7 @@ function App(): React.JSX.Element {
   // still do something, and "up a level" is the only thing it can mean.
   const handleSelectView = useCallback(
     (next: MainView) => {
+      setInboxOpen(false)
       if (next === view) {
         if (next === 'sessions') setOpenSessionKey(null)
         if (next === 'projects') setOpenProjectId(null)
@@ -2459,8 +2828,10 @@ function App(): React.JSX.Element {
   const moveSessionFocus = useCallback(
     (delta: number) => {
       if (paletteOpen || keyboardHelpOpen || setupOpen || showNewSessionForm) return
+      // With the Inbox tray open, J and K walk its rows and nothing behind it.
+      const scope = document.querySelector('[data-inbox-tray]') ?? document
       const items = [
-        ...document.querySelectorAll<HTMLElement>('[data-session-item], [data-nav-item]')
+        ...scope.querySelectorAll<HTMLElement>('[data-session-item], [data-nav-item]')
       ].filter((el) => el.offsetParent !== null && !el.closest('[aria-hidden="true"]'))
       if (items.length === 0) return
       const current = items.indexOf(document.activeElement as HTMLElement)
@@ -2483,6 +2854,7 @@ function App(): React.JSX.Element {
     palette: () => setPaletteOpen(true),
     projects: () => setView('projects'),
     sessions: () => setView('sessions'),
+    inbox: () => setInboxOpen((o) => !o),
     'new-session': () => setShowNewSessionForm(true),
     'open-ide': handleOpenInIde,
     grid: () => {
@@ -2522,20 +2894,31 @@ function App(): React.JSX.Element {
 
   return (
     <TabLayoutContext.Provider value={tabLayout.layout}>
-      <div className="app-root" data-shell-size={shellSize} ref={appRootRef}>
+      <div
+        className="app-root"
+        data-shell-size={shellSize}
+        ref={appRootRef}
+        style={
+          {
+            '--ticket-dock-width': ticketDocked ? `${ticketWidth + TICKET_GAP}px` : '0px'
+          } as React.CSSProperties
+        }
+      >
         <AppShell
           view={view}
           onSelectView={handleSelectView}
           sessions={sessions}
+          inboxUnread={inbox.view.unread}
           size={shellSize}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSettings={() => setView('settings')}
           onOpenDataFolder={handleOpenDataFolder}
           onNewSession={() => setShowNewSessionForm(true)}
-          onShowUnread={handleShowUnread}
+          inboxOpen={inboxOpen}
+          onToggleInbox={() => setInboxOpen((o) => !o)}
           onToggleSidebar={toggleSidebar}
           sidebarHidden={sidebarHidden}
-          sidebarAvailable={view === 'sessions' || view === 'backlog' || view === 'artifacts'}
+          sidebarAvailable={view === 'sessions' || view === 'artifacts' || hostedSidebar}
           onViewSessions={() => {
             setView('sessions')
             setOpenProjectId(null)
@@ -2551,259 +2934,358 @@ function App(): React.JSX.Element {
         />
 
         <ArtifactLibraryProvider active={view === 'artifacts'}>
-          <div className="app-layout">
-            {view === 'artifacts' && !sidebarHidden && (
-              <Card
-                level="floating"
-                className="sidebar-column"
-                style={{ flexBasis: `${sidebarWidth}px` }}
-              >
-                <ArtifactsRail />
-                <div
-                  className="sidebar-resize-handle"
-                  onPointerDown={startSidebarResize}
-                  onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize sidebar"
-                />
-              </Card>
-            )}
-            {view === 'sessions' && !sidebarHidden && (
-              <Card
-                level="floating"
-                className="sidebar-column"
-                style={{ flexBasis: `${sidebarWidth}px` }}
-              >
-                <ProjectRail
-                  projects={projects}
-                  sessions={sessions}
-                  selectedProjectId={selectedProjectId}
-                  onSelectProject={handleSelectRailProject}
-                  onProjectsChanged={refreshProjects}
-                  onNewSession={() => setShowNewSessionForm(true)}
-                  onOpenSession={openSessionFrom}
-                  openSessionKey={openSessionKey}
-                  onShowNeedsYou={handleShowNeedsYou}
-                />
-                <div
-                  className="sidebar-resize-handle"
-                  onPointerDown={startSidebarResize}
-                  onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize sidebar"
-                />
-              </Card>
-            )}
-
-            {/* Names the screen actually on show. The shot harness reports this
-            back to main, so a capture of the wrong screen is visible in the
-            run output rather than only in the image. */}
-            <div className="main-pane" data-screen={view}>
-              <ScreenBoundary
-                screen={openSessionKey ? 'session' : view}
-                resetKey={`${view}:${openSessionKey ?? ''}`}
-              >
-                {crashTest && <CrashForTest />}
-                {view === 'home' ? (
-                  <HomeScreen
-                    onViewTickets={() => {
-                      setOpenSessionKey(null)
-                      setGridView(false)
-                      setView('backlog')
-                    }}
-                    onSessionCreated={(record) => {
-                      refreshSessions()
-                      // `LiveSession.key` comes from sessionIdentityCandidates()
-                      // (engine/status.ts), which puts `record:<id>` first whenever a
-                      // record exists — and a session we just created always has one.
-                      // Building the key any other way here matched nothing, so Start
-                      // silently dropped you back on the Sessions list.
-                      openSessionByKey(`record:${record.id}`)
-                    }}
-                    onViewAllProjects={() => setView('projects')}
-                    sessions={sessions}
-                    onOpenSession={openSessionFrom}
-                    onViewAllSessions={() => setView('sessions')}
-                    onSessionsChanged={refreshSessions}
-                    pushToast={pushToast}
-                    onStartTicketSession={(seed) => {
-                      setComposerSeed(seed)
-                      setShowNewSessionForm(true)
-                    }}
-                    onOpenTicket={openPeek}
-                  />
-                ) : view === 'backlog' ? (
-                  <BacklogScreen
-                    previewSetup={jiraSetupPreview}
-                    sidebarHidden={sidebarHidden}
-                    sidebarWidth={sidebarWidth}
-                    onSidebarResizeStart={startSidebarResize}
-                    onSidebarResizeReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
-                    sessions={sessions}
-                    pushToast={pushToast}
-                    onOpenSession={openSessionByKey}
-                    openTicket={openTicket}
-                    onTicketOpened={clearOpenTicket}
-                    onStartSession={(seed) => {
-                      setComposerSeed(seed)
-                      setShowNewSessionForm(true)
-                    }}
-                  />
-                ) : view === 'artifacts' ? (
-                  <ArtifactsScreen
-                    onOpenTicket={(key) => openPeek(key)}
-                    onOpenSession={(key) => {
-                      setView('sessions')
-                      openSessionByKey(key)
-                    }}
-                    onStartSession={(seed) => {
-                      setComposerSeed(seed)
-                      setShowNewSessionForm(true)
-                    }}
-                    pushToast={pushToast}
-                  />
-                ) : view === 'settings' ? (
-                  <SettingsScreen theme={theme} onOpenSetup={() => setSetupOpen(true)} />
-                ) : view === 'gallery' ? (
-                  <Suspense fallback={null}>
-                    <PrimitivesGallery />
-                  </Suspense>
-                ) : view === 'projects' ? (
-                  openProjectId && projects.find((p) => p.id === openProjectId) ? (
-                    <ProjectDetail
-                      project={projects.find((p) => p.id === openProjectId)!}
-                      sessions={sessions}
-                      onBack={() => setOpenProjectId(null)}
-                      onSessionsChanged={refreshSessions}
-                      onProjectsChanged={refreshProjects}
-                      onOpenSession={openSessionFrom}
-                      pushToast={pushToast}
-                      initialTab={shotProjectTab}
-                      initialHistoryTab={shotHistoryTab}
-                      onOpenTicket={openPeek}
-                    />
-                  ) : (
-                    <ProjectsListScreen
-                      projects={projects}
-                      sessions={sessions}
-                      onProjectsChanged={refreshProjects}
-                      onOpenProject={setOpenProjectId}
-                      pushToast={pushToast}
-                    />
-                  )
-                ) : (
-                  // Sessions: one strip of tabs, the list pinned first under a house.
-                  // The list stays mounted beneath an open session (hidden, not
-                  // removed), so its filters, sort and scroll are where you left
-                  // them when you come back — switching tabs, not reloading a page.
-                  <div className="cr-session-screen">
-                    <SessionTabs
-                      tabs={tabSessions}
-                      activeKey={openSession?.key ?? null}
-                      homeUnread={sessions.filter((s) => s.unread).length}
-                      onHome={goToSessionsList}
-                      onShowUnread={handleShowUnread}
-                      onSelect={openSessionByKey}
-                      onClose={closeTab}
-                      onCloseOthers={closeOtherTabs}
-                      onCloseToRight={closeTabsToRight}
-                      onReorder={reorderTabs}
-                      tabLayout={tabLayout}
-                      onCloseGroup={closeTabGroup}
-                      onCloseTabs={closeTabs}
-                      onChanged={refreshSessions}
-                      onReopenClosed={reopenableKey ? reopenClosedTab : undefined}
-                      pushToast={pushToast}
-                    />
-                    <div className="cr-session-body">
-                      <div
-                        className={
-                          openSession
-                            ? 'cr-sessions-home cr-sessions-home--behind'
-                            : 'cr-sessions-home'
-                        }
-                        aria-hidden={openSession ? true : undefined}
-                      >
-                        {gridView ? (
-                          // Grid tiles poll their panes; no point while hidden.
-                          !openSession && (
-                            <GridView
-                              sessions={sessions}
-                              projects={projects}
-                              onOpenSession={openSessionFrom}
-                              onExitGrid={() => setGridView(false)}
-                            />
-                          )
-                        ) : (
-                          <SessionsScreen
-                            sessions={sessions}
-                            projects={projects}
-                            selectedProjectId={selectedProjectId}
-                            pushToast={pushToast}
-                            unreadOnly={unreadOnly}
-                            onUnreadOnlyChange={setUnreadOnly}
-                            statusFilter={statusFilter}
-                            onStatusFilterChange={setStatusFilter}
-                            onOpenTicket={openPeek}
-                            onAdopted={refreshSessions}
-                            onOpenSession={openSessionFrom}
-                            onOpenSessionPr={(key, target) => {
-                              setPrPanelRequest({ key, target })
-                              openSessionByKey(key)
-                            }}
-                            onClearFilter={() => {
-                              setSelectedProjectId(null)
-                            }}
-                            onNewSession={(projectId) => {
-                              setNewSessionProjectId(projectId ?? null)
-                              setShowNewSessionForm(true)
-                            }}
-                            onProjectsChanged={refreshProjects}
-                            onOpenInIde={handleOpenInIde}
-                          />
-                        )}
-                      </div>
-                      {openSession && (
-                        <SessionDetail
-                          // A fresh detail per tab, so nothing — a half-typed rename,
-                          // an open menu, the terminal — carries over from the last.
-                          key={openSession.key}
-                          session={openSession}
-                          projectName={
-                            projects.find((p) => p.id === openSession.record?.projectId)?.name ??
-                            projects.find(
-                              (p) =>
-                                openSession.cwd === p.repoPath ||
-                                openSession.cwd.startsWith(`${p.worktreeRoot}/`)
-                            )?.name ??
-                            null
-                          }
-                          // Deleted or ended from inside: its tab goes with it.
-                          onClose={() => closeTab(openSession.key)}
-                          onDeleted={refreshSessions}
-                          onSessionUpdated={refreshSessions}
-                          pushToast={pushToast}
-                          // Opens over the session, so you stay in it; the panel's
-                          // "Open on Backlog" carries on there.
-                          // The pill toggles: open, or closed if it's the one open.
-                          onOpenTicket={(key) =>
-                            peekTicket === key ? setPeekTicket(null) : openPeek(key)
-                          }
-                          openPrPanel={
-                            prPanelRequest?.key === openSession.key ? prPanelRequest.target : null
-                          }
-                          onPrPanelOpened={() => setPrPanelRequest(null)}
+          <SidebarSlotContext.Provider value={sidebarSlotValue}>
+            <TicketDockContext.Provider value={ticketDockValue}>
+              <div className="app-layout">
+                {/* The sidebar sits on the window frame, not on a card over it.
+                Hiding it slides it shut and the main panel grows into the
+                space; it stays mounted so it can slide back. */}
+                {(view === 'artifacts' || view === 'sessions' || hostedSidebar) && (
+                  <div
+                    className={
+                      sidebarHidden ? 'sidebar-column sidebar-column--hidden' : 'sidebar-column'
+                    }
+                    style={{ flexBasis: sidebarHidden ? 0 : `${sidebarWidth}px` }}
+                    inert={sidebarHidden || undefined}
+                    aria-hidden={sidebarHidden || undefined}
+                    data-sidebar
+                  >
+                    <div className="sidebar-column-inner" style={{ width: `${sidebarWidth}px` }}>
+                      {view === 'backlog' || view === 'settings' ? (
+                        <div className="sidebar-slot" ref={setSidebarSlot} />
+                      ) : view === 'artifacts' ? (
+                        <ArtifactsRail />
+                      ) : (
+                        <ProjectRail
+                          projects={projects}
+                          sessions={sessions}
+                          selectedProjectId={selectedProjectId}
+                          onSelectProject={handleSelectRailProject}
+                          onProjectsChanged={refreshProjects}
+                          onNewSession={() => setShowNewSessionForm(true)}
+                          onOpenSession={openSessionFrom}
+                          openSessionKey={openSessionKey}
+                          onShowNeedsYou={handleShowNeedsYou}
+                          openTabs={{
+                            tabs: tabSessions,
+                            activeKey: openSession?.key ?? null,
+                            homeUnread: sessions.filter((s) => s.unread).length,
+                            onHome: goToSessionsList,
+                            onSelect: openSessionByKey,
+                            onClose: closeTab,
+                            tabLayout
+                          }}
+                          tabsPlace={tabsPlace}
                         />
                       )}
+                      <div
+                        className="sidebar-resize-handle"
+                        onPointerDown={startSidebarResize}
+                        onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label="Resize sidebar"
+                      />
                     </div>
                   </div>
                 )}
-              </ScreenBoundary>
-            </div>
-          </div>
+
+                {/* Names the screen actually on show. The shot harness reports this
+            back to main, so a capture of the wrong screen is visible in the
+            run output rather than only in the image. */}
+                <div className="main-pane" data-screen={view}>
+                  <ScreenBoundary
+                    screen={openSessionKey ? 'session' : view}
+                    resetKey={`${view}:${openSessionKey ?? ''}`}
+                    onReload={() => {
+                      setCrashTest(false)
+                      refreshSessions()
+                    }}
+                  >
+                    {crashTest && <CrashForTest />}
+                    {view === 'home' ? (
+                      <HomeScreen
+                        onViewTickets={() => {
+                          setOpenSessionKey(null)
+                          setGridView(false)
+                          setView('backlog')
+                        }}
+                        onSessionCreated={(record, groupId) => {
+                          refreshSessions()
+                          // `LiveSession.key` comes from sessionIdentityCandidates()
+                          // (engine/status.ts), which puts `record:<id>` first whenever a
+                          // record exists — and a session we just created always has one.
+                          // Building the key any other way here matched nothing, so Start
+                          // silently dropped you back on the Sessions list.
+                          openSessionInGroup(`record:${record.id}`, groupId)
+                        }}
+                        onViewAllProjects={() => setView('projects')}
+                        sessions={sessions}
+                        onOpenSession={openSessionFrom}
+                        onViewAllSessions={() => setView('sessions')}
+                        onSessionsChanged={refreshSessions}
+                        pushToast={pushToast}
+                        onStartTicketSession={(seed) => {
+                          setComposerSeed(seed)
+                          setShowNewSessionForm(true)
+                        }}
+                        onOpenTicket={openPeek}
+                      />
+                    ) : view === 'backlog' ? (
+                      <BacklogScreen
+                        previewSetup={jiraSetupPreview}
+                        sidebarHidden={sidebarHidden}
+                        sidebarWidth={sidebarWidth}
+                        sessions={sessions}
+                        pushToast={pushToast}
+                        onOpenSession={openSessionByKey}
+                        openTicket={openTicket}
+                        onTicketOpened={clearOpenTicket}
+                        onStartSession={(seed) => {
+                          setComposerSeed(seed)
+                          setShowNewSessionForm(true)
+                        }}
+                      />
+                    ) : view === 'artifacts' ? (
+                      <ArtifactsScreen
+                        onOpenTicket={(key) => openPeek(key)}
+                        onOpenSession={(key) => {
+                          setView('sessions')
+                          openSessionByKey(key)
+                        }}
+                        onStartSession={(seed) => {
+                          setComposerSeed(seed)
+                          setShowNewSessionForm(true)
+                        }}
+                        pushToast={pushToast}
+                      />
+                    ) : view === 'settings' ? (
+                      <SettingsScreen theme={theme} onOpenSetup={() => setSetupOpen(true)} />
+                    ) : view === 'gallery' ? (
+                      <Suspense fallback={null}>
+                        <PrimitivesGallery />
+                      </Suspense>
+                    ) : view === 'projects' ? (
+                      openProjectId && projects.find((p) => p.id === openProjectId) ? (
+                        <ProjectDetail
+                          project={projects.find((p) => p.id === openProjectId)!}
+                          sessions={sessions}
+                          onBack={() => setOpenProjectId(null)}
+                          onSessionsChanged={refreshSessions}
+                          onProjectsChanged={refreshProjects}
+                          onOpenSession={openSessionFrom}
+                          pushToast={pushToast}
+                          initialTab={shotProjectTab}
+                          initialHistoryTab={shotHistoryTab}
+                          onOpenTicket={openPeek}
+                        />
+                      ) : (
+                        <ProjectsListScreen
+                          projects={projects}
+                          sessions={sessions}
+                          onProjectsChanged={refreshProjects}
+                          onOpenProject={setOpenProjectId}
+                          pushToast={pushToast}
+                        />
+                      )
+                    ) : (
+                      // Sessions: one strip of tabs, the list pinned first under a house.
+                      // The list stays mounted beneath an open session (hidden, not
+                      // removed), so its filters, sort and scroll are where you left
+                      // them when you come back — switching tabs, not reloading a page.
+                      <div
+                        className={
+                          tabsPlace === 'sidebar'
+                            ? 'cr-session-screen cr-session-screen--no-strip'
+                            : 'cr-session-screen'
+                        }
+                      >
+                        {tabsPlace === 'top' && (
+                          <SessionTabs
+                            tabs={tabSessions}
+                            activeKey={openSession?.key ?? null}
+                            homeUnread={sessions.filter((s) => s.unread).length}
+                            onHome={goToSessionsList}
+                            onShowUnread={handleShowUnread}
+                            onSelect={openSessionByKey}
+                            onClose={closeTab}
+                            onCloseOthers={closeOtherTabs}
+                            onCloseToRight={closeTabsToRight}
+                            onReorder={reorderTabs}
+                            tabLayout={tabLayout}
+                            onCloseGroup={closeTabGroup}
+                            onCloseTabs={closeTabs}
+                            onChanged={refreshSessions}
+                            onReopenClosed={reopenableKey ? reopenClosedTab : undefined}
+                            pushToast={pushToast}
+                          />
+                        )}
+                        <div className="cr-session-body">
+                          <div
+                            className={
+                              openSession
+                                ? 'cr-sessions-home cr-sessions-home--behind'
+                                : 'cr-sessions-home'
+                            }
+                            aria-hidden={openSession ? true : undefined}
+                          >
+                            {gridView ? (
+                              // Grid tiles poll their panes; no point while hidden.
+                              !openSession && (
+                                <GridView
+                                  sessions={sessions}
+                                  projects={projects}
+                                  onOpenSession={openSessionFrom}
+                                  onExitGrid={() => setGridView(false)}
+                                />
+                              )
+                            ) : (
+                              <SessionsScreen
+                                sessions={sessions}
+                                projects={projects}
+                                selectedProjectId={selectedProjectId}
+                                pushToast={pushToast}
+                                unreadOnly={unreadOnly}
+                                onUnreadOnlyChange={setUnreadOnly}
+                                statusFilter={statusFilter}
+                                onStatusFilterChange={setStatusFilter}
+                                onOpenTicket={openPeek}
+                                onAdopted={refreshSessions}
+                                onOpenSession={openSessionFrom}
+                                onOpenSessionPr={(key, target) => {
+                                  setPrPanelRequest({ key, target })
+                                  openSessionByKey(key)
+                                }}
+                                onClearFilter={() => {
+                                  setSelectedProjectId(null)
+                                }}
+                                onNewSession={(projectId) => {
+                                  setNewSessionProjectId(projectId ?? null)
+                                  setShowNewSessionForm(true)
+                                }}
+                                onProjectsChanged={refreshProjects}
+                                onOpenInIde={handleOpenInIde}
+                              />
+                            )}
+                          </div>
+                          {openSession && (
+                            <SessionDetail
+                              // A fresh detail per tab, so nothing — a half-typed rename,
+                              // an open menu, the terminal — carries over from the last.
+                              key={openSession.key}
+                              session={openSession}
+                              projectName={
+                                projects.find((p) => p.id === openSession.record?.projectId)
+                                  ?.name ??
+                                projects.find(
+                                  (p) =>
+                                    openSession.cwd === p.repoPath ||
+                                    openSession.cwd.startsWith(`${p.worktreeRoot}/`)
+                                )?.name ??
+                                null
+                              }
+                              // Deleted or ended from inside: its tab goes with it.
+                              onClose={() => closeTab(openSession.key)}
+                              sessions={sessions}
+                              projectId={
+                                projects.find((p) => p.id === openSession.record?.projectId)?.id ??
+                                null
+                              }
+                              onOpenSession={openSessionByKey}
+                              onOpenProject={(id) => {
+                                setView('projects')
+                                setOpenProjectId(id)
+                              }}
+                              onSessionUpdated={refreshSessions}
+                              pushToast={pushToast}
+                              // Opens over the session, so you stay in it; the panel's
+                              // "Open on Backlog" carries on there.
+                              // The pill toggles: open, or closed if it's the one open.
+                              onOpenTicket={(key) =>
+                                peekTicket === key ? setPeekTicket(null) : openPeek(key)
+                              }
+                              onShowTicket={openPeek}
+                              openPrPanel={
+                                prPanelRequest?.key === openSession.key
+                                  ? prPanelRequest.target
+                                  : null
+                              }
+                              onPrPanelOpened={() => setPrPanelRequest(null)}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </ScreenBoundary>
+                </div>
+
+                {/* The ticket column: the mirror of the sidebar, on the window
+              frame. A ticket panel draws into the slot (TicketDock); with none
+              open the column takes no room. */}
+                <div
+                  className="ticket-column"
+                  style={{ flexBasis: ticketDocked ? `${ticketWidth + TICKET_GAP}px` : 0 }}
+                  data-ticket-column={ticketDocked ? 'docked' : 'closed'}
+                >
+                  {ticketDocked && (
+                    <div
+                      className="ticket-resize-handle"
+                      onPointerDown={startTicketResize}
+                      onDoubleClick={() => {
+                        setTicketWidthPref(TICKET_DEFAULT)
+                        try {
+                          localStorage.setItem('cr:ticket-width', String(TICKET_DEFAULT))
+                        } catch {
+                          /* see above */
+                        }
+                      }}
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label="Resize ticket"
+                    />
+                  )}
+                  <div className="ticket-slot" ref={setTicketSlot} />
+                </div>
+              </div>
+              {/* A ticket's panel over whatever's on screen: a session's ticket, or
+          one from Home. The Backlog shows its own. */}
+              {peekTicket && view !== 'backlog' && (
+                <BacklogScreen
+                  panelOnly
+                  sessions={sessions}
+                  pushToast={pushToast}
+                  onOpenSession={openSessionByKey}
+                  openTicket={peekTicket}
+                  stepKeys={peekList}
+                  onStepTo={setPeekTicket}
+                  onPanelClose={() => setPeekTicket(null)}
+                  onExpand={(key) => {
+                    setPeekTicket(null)
+                    setOpenTicket(key)
+                    setOpenSessionKey(null)
+                    setGridView(false)
+                    setView('backlog')
+                  }}
+                  onStartSession={(seed) => {
+                    setPeekTicket(null)
+                    setComposerSeed(seed)
+                    setShowNewSessionForm(true)
+                  }}
+                />
+              )}
+            </TicketDockContext.Provider>
+          </SidebarSlotContext.Provider>
         </ArtifactLibraryProvider>
+
+        {inboxOpen && (
+          <InboxTray
+            inbox={inbox}
+            sessions={sessions}
+            onClose={() => setInboxOpen(false)}
+            onOpenSession={openSessionByKey}
+            onOpenTicket={(key) => openPeek(key)}
+          />
+        )}
 
         {(() => {
           const card = sessions.find((s) => s.key === externalCardKey)
@@ -2847,33 +3329,6 @@ function App(): React.JSX.Element {
           )
         })()}
 
-        {/* A ticket's panel over whatever's on screen: a session's ticket, or
-          one from Home. The Backlog shows its own. */}
-        {peekTicket && view !== 'backlog' && (
-          <BacklogScreen
-            panelOnly
-            sessions={sessions}
-            pushToast={pushToast}
-            onOpenSession={openSessionByKey}
-            openTicket={peekTicket}
-            stepKeys={peekList}
-            onStepTo={setPeekTicket}
-            onPanelClose={() => setPeekTicket(null)}
-            onExpand={(key) => {
-              setPeekTicket(null)
-              setOpenTicket(key)
-              setOpenSessionKey(null)
-              setGridView(false)
-              setView('backlog')
-            }}
-            onStartSession={(seed) => {
-              setPeekTicket(null)
-              setComposerSeed(seed)
-              setShowNewSessionForm(true)
-            }}
-          />
-        )}
-
         {showNewSessionForm && (
           <Modal
             title={composerSeed ? composerSeed.title : 'New session'}
@@ -2900,7 +3355,7 @@ function App(): React.JSX.Element {
               initialBranch={composerSeed?.branch}
               initialRunBranch={paletteBranchSeed?.branch}
               initialTitle={composerSeed?.title}
-              onSessionCreated={(record) => {
+              onSessionCreated={(record, groupId) => {
                 // Next time, an issue from this Jira project starts in this repo.
                 if (composerSeed?.jiraProject) {
                   setRepoForJiraProject({
@@ -2913,7 +3368,7 @@ function App(): React.JSX.Element {
                 setShowNewSessionForm(false)
                 setNewSessionProjectId(null)
                 refreshSessions()
-                openSessionByKey(`record:${record.id}`)
+                openSessionInGroup(`record:${record.id}`, groupId)
                 // The sheet closing and a screen changing underneath is not, on its
                 // own, confirmation that anything happened. Say so.
                 pushToast(`Session created: ${record.title}. The agent is starting.`)
@@ -2937,9 +3392,16 @@ function App(): React.JSX.Element {
           onOpenInIde={handleOpenInIde}
           onInstallHooks={handleInstallHooks}
           onOpenSettings={() => setView('settings')}
+          onOpenInbox={() => setInboxOpen(true)}
           onOpenDataFolder={handleOpenDataFolder}
           onOpenSetup={() => setSetupOpen(true)}
           onOpenKeyboardHelp={() => setKeyboardHelpOpen(true)}
+          onToggleGrid={() => {
+            setView('sessions')
+            setOpenSessionKey(null)
+            setGridView((v) => !v)
+          }}
+          gridViewActive={gridView}
           onSelectTicket={(key) => {
             // Same path as a session header's ticket pill (onOpenTicket below).
             setOpenTicket(key)

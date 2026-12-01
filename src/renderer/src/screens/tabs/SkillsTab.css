@@ -20,9 +20,9 @@
   gap: var(--space-3);
 }
 
-.skills-tab-filters {
-  display: flex;
-  gap: var(--space-2);
+.skills-tab-search {
+  flex: 1;
+  min-width: 0;
 }
 
 .skills-tab-new-button {
@@ -38,31 +38,87 @@
   cursor: pointer;
 }
 
-.skills-tab-pill {
-  font: inherit;
+.skills-tab-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skills-tab-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-body-size);
+  font-weight: var(--text-label-weight);
+  color: var(--text);
+}
+
+.skills-tab-count {
   font-size: var(--text-caption-size);
+  font-weight: 400;
   color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  padding: var(--space-1) var(--space-3);
+}
+
+/* Two columns, one when the window is narrow. Every card in a row is as tall
+   as the tallest, and its footer sits at the bottom. */
+.skills-tab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+@media (max-width: 760px) {
+  .skills-tab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   cursor: pointer;
+  text-align: left;
 }
 
-.skills-tab-pill:hover {
-  background: var(--surface-raised);
+.skill-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.skill-card-name {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  font-weight: var(--text-label-weight);
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.skills-tab-pill:focus-visible {
-  outline: 2px solid var(--border-strong);
-  outline-offset: 2px;
+.skill-card-desc {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
-.skills-tab-pill-active {
-  color: var(--text);
-  background: var(--accent-soft);
-  border-color: var(--accent);
+.skill-card-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  min-height: calc(var(--text-caption-line) + var(--space-3));
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .skills-tab-muted {
@@ -79,4 +135,43 @@
   color: var(--text-faint);
   font-size: var(--text-caption-size);
   padding: var(--space-2) 0;
+}
+
+/* Reading a skill: the cards become a single column and the document opens
+   beside them, as the Rules tab's file list and pane do (RulesTab.css). */
+.skills-tab--reading {
+  overflow: hidden;
+}
+
+.skills-body {
+  display: contents;
+}
+
+.skills-body--reading {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: var(--space-16);
+}
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.skills-body--reading .skills-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.skills-body--reading .skills-tab-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.skill-card[aria-current='true'] {
+  background: var(--surface-raised);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
 }

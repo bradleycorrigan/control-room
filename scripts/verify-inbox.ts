@@ -1,0 +1,151 @@
+// The Inbox's rules, with no app: which moves make a row, and what the
+// digest do with them.
+import {
+  prEvents,
+  type PrSnapshot,
+  type TicketSnapshot,
+  sessionEvents,
+  ticketEvents,
+  type InboxItem,
+  type SessionSnapshot
+} from '../src/main/engine/inboxEvents'
+import { digestLines } from '../src/renderer/src/lib/inboxDigest'
+
+let failed = 0
+const check = (name: string, ok: boolean, detail = ''): void => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  (${detail})`}`)
+  if (!ok) failed++
+}
+
+const snap = (key: string, status: string, note: string | null = null): SessionSnapshot => ({
+  key,
+  status,
+  title: `Session ${key}`,
+  sessionId: `id-${key}`,
+  note
+})
+
+// Sessions
+const kinds = (a: SessionSnapshot[], b: SessionSnapshot[]): string =>
+  sessionEvents(a, b, 1000)
+    .map((i) => i.kind)
+    .join(',')
+check(
+  'working to ready is a finished turn',
+  kinds([snap('a', 'working')], [snap('a', 'ready')]) === 'finished'
+)
+check(
+  'working to done is a finished turn',
+  kinds([snap('a', 'working')], [snap('a', 'done')]) === 'finished'
+)
+check(
+  'working to a question is a question, with what it asked',
+  sessionEvents([snap('a', 'working')], [snap('a', 'needs_attention', 'Which table?')], 1)[0]
+    ?.detail === 'Which table?'
+)
+check(
+  'working to errored is a failure',
+  kinds([snap('a', 'working')], [snap('a', 'errored')]) === 'failed'
+)
+check('an unchanged session is not news', kinds([snap('a', 'ready')], [snap('a', 'ready')]) === '')
+check(
+  'ready to idle is not a second finish',
+  kinds([snap('a', 'ready')], [snap('a', 'idle')]) === ''
+)
+check('a session seen for the first time is not news', kinds([], [snap('a', 'ready')]) === '')
+check('stopping is not news', kinds([snap('a', 'working')], [snap('a', 'stopped')]) === '')
+check(
+  'answering a question and finishing is a finished turn',
+  kinds([snap('a', 'needs_attention')], [snap('a', 'ready')]) === 'finished'
+)
+
+// Pull requests
+const pr = (
+  state: 'OPEN' | 'MERGED' | 'CLOSED' | null,
+  checks: 'passing' | 'running' | 'failing' | null
+): PrSnapshot => ({
+  url: 'https://github.com/o/r/pull/7',
+  number: 7,
+  title: 'Fix it',
+  state,
+  checks,
+  sessionId: null,
+  sessionKey: null
+})
+const first = prEvents({}, [pr('OPEN', 'running')], 1)
+check('the first look at a pull request records it and says nothing', first.items.length === 0)
+check(
+  'a merge is a row',
+  prEvents(first.memory, [pr('MERGED', null)], 2).items[0]?.detail === 'Merged'
+)
+check(
+  'checks failing is a row, once',
+  prEvents(first.memory, [pr('OPEN', 'failing')], 2).items.length === 1 &&
+    prEvents(prEvents(first.memory, [pr('OPEN', 'failing')], 2).memory, [pr('OPEN', 'failing')], 3)
+      .items.length === 0
+)
+check(
+  'gh not answering is not a change',
+  prEvents(first.memory, [pr(null, null)], 2).items.length === 0
+)
+const merged = prEvents({}, [pr('MERGED', null)], 1)
+const afterGap = prEvents(merged.memory, [pr(null, null)], 2)
+check(
+  'a gh failure does not make an already merged pull request look newly merged',
+  prEvents(afterGap.memory, [pr('MERGED', null)], 3).items.length === 0
+)
+check(
+  'a first look where gh fails is not a baseline',
+  prEvents(prEvents({}, [pr(null, null)], 1).memory, [pr('MERGED', null)], 2).items.length === 0
+)
+
+// Tickets
+const t = (status: string): TicketSnapshot[] => [{ key: 'PROJ-1', summary: 'Do it', status }]
+const t1 = ticketEvents({}, t('To Do'), 1)
+check('the first look at a ticket says nothing', t1.items.length === 0)
+check(
+  'a status move is a row naming both ends',
+  ticketEvents(t1.memory, t('In Review'), 2).items[0]?.detail === 'Moved from To Do to In Review'
+)
+check('the same status is not a row', ticketEvents(t1.memory, t('To Do'), 2).items.length === 0)
+
+// Digest
+const row = (over: Partial<InboxItem>): InboxItem => ({
+  id: String(Math.random()),
+  kind: 'finished',
+  at: 5000,
+  title: 'T',
+  detail: 'd',
+  sessionKey: 'k' + Math.random(),
+  sessionId: null,
+  url: null,
+  ticketKey: null,
+  prNumber: null,
+  read: false,
+  cleared: false,
+  ...over
+})
+const lines = digestLines(
+  [
+    row({}),
+    row({}),
+    row({}),
+    row({ kind: 'question' }),
+    row({ kind: 'pr', prNumber: 1597, detail: 'Merged', sessionKey: null }),
+    row({ kind: 'ticket', ticketKey: 'A-1', sessionKey: null }),
+    row({ kind: 'ticket', ticketKey: 'A-2', sessionKey: null }),
+    row({ at: 100 })
+  ],
+  1000
+).map((l) => l.text)
+check(
+  'the digest counts sessions and tickets and names a pull request',
+  lines.join('|') === '3 sessions finished|1 asked a question|PR #1597 merged|2 tickets moved',
+  lines.join('|')
+)
+check(
+  'the digest ignores what came before you left',
+  digestLines([row({ at: 100 })], 1000).length === 0
+)
+
+if (failed > 0) process.exit(1)

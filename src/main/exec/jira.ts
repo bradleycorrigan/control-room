@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { log } from '../log'
 import { validateAttachmentPath } from './attachments'
+import { activityFrom, type ChangelogHistory, type JiraActivity } from './jiraActivity'
 
 /**
  * Jira, for the Backlog screen — enough to stay out of Jira for day-to-day
@@ -88,6 +89,12 @@ export interface JiraIssue {
   assignee: string | null
   assignedToMe: boolean
   updated: string
+  /**
+   * When the ticket last changed status category (Jira's statuscategorychangedate:
+   * to do, in progress, done). Null when Jira doesn't say. Moves between two
+   * statuses of the same category don't change it.
+   */
+  statusChanged?: string | null
   sprint: JiraSprint | null
   parent: { key: string; summary: string } | null
   /** "Open in Slack" and friends — the ticket's remote links. */
@@ -161,6 +168,8 @@ export interface JiraAttachment {
   image?: boolean
 }
 
+export type { JiraActivity }
+
 export interface JiraIssueDetail {
   key: string
   /** Jira wiki markup — what the description editor edits. */
@@ -176,6 +185,8 @@ export interface JiraIssueDetail {
    * can't be assigned it, so the assignable list alone left them out.
    */
   participants?: JiraPerson[]
+  /** Status moves, assignments and the like, newest first. */
+  activity?: JiraActivity[]
 }
 
 export interface JiraBoardData {
@@ -361,6 +372,7 @@ const ISSUE_FIELDS = [
   'priority',
   'assignee',
   'updated',
+  'statuscategorychangedate',
   'parent',
   'reporter',
   'created',
@@ -430,6 +442,7 @@ function parseIssue(site: string, raw: RawIssue, me: string | null, links: JiraL
     priority?: { name?: string } | null
     assignee?: { accountId?: string; displayName?: string } | null
     updated?: string
+    statuscategorychangedate?: string | null
     parent?: { key?: string; fields?: { summary?: string } } | null
     reporter?: { displayName?: string } | null
     created?: string
@@ -462,6 +475,7 @@ function parseIssue(site: string, raw: RawIssue, me: string | null, links: JiraL
     assignee: f.assignee?.displayName ?? null,
     assignedToMe: Boolean(me && f.assignee?.accountId === me),
     updated: f.updated ?? '',
+    statusChanged: f.statuscategorychangedate ?? null,
     sprint: sprint ? { id: sprint.id, name: sprint.name, state: sprint.state } : null,
     parent: f.parent?.key
       ? { key: f.parent.key, summary: f.parent.fields?.summary ?? f.parent.key }
@@ -567,6 +581,8 @@ export function fixtureFiller(count: number): boolean {
       assignedToMe: n % 2 === 0 && n % 5 !== 0,
       status: n % 6 === 0 ? 'Done' : base.status,
       statusCategory: n % 6 === 0 ? 'done' : base.statusCategory,
+      // Sat in its status for 0 to 9 days, so the age rings show every tone.
+      statusChanged: new Date(Date.now() - (n % 10) * 86_400_000 - 3_600_000).toISOString(),
       blockedBy: [],
       blocking: [],
       links: [],
@@ -613,8 +629,20 @@ function fixtureStore(): FixtureStore | null {
       participants: [
         { accountId: 'fixture-rae', name: 'Rae Reporter' },
         { accountId: 'fixture-someone', name: 'Someone Else' }
-      ]
+      ],
+      activity: []
     }
+  }
+  // One seeded line, so the timeline has history before anything is changed.
+  if (details['PROJ-101']) {
+    details['PROJ-101'].activity = [
+      {
+        id: 'fixture-seed',
+        at: new Date(Date.parse('2026-09-24T09:00:00.000Z') + fixtureShiftMs()).toISOString(),
+        who: 'Rae Reporter',
+        text: 'Priority set to High'
+      }
+    ]
   }
   // A comment that tags someone, the way Jira stores it, and the name it
   // resolves to.
@@ -639,10 +667,27 @@ function fixtureStore(): FixtureStore | null {
   })
 }
 
-function fixtureUpdate(key: string, patch: (i: JiraIssue) => void): JiraResult<JiraIssue> {
-  const issue = fixtureStore()!.issues.find((i) => i.key === key)
+function fixtureUpdate(
+  key: string,
+  patch: (i: JiraIssue) => void,
+  activity?: string
+): JiraResult<JiraIssue> {
+  const store = fixtureStore()!
+  const issue = store.issues.find((i) => i.key === key)
   if (!issue) return { ok: false, error: `no issue ${key}` }
   patch(issue)
+  const detail = store.details[key]
+  if (activity && detail) {
+    detail.activity = [
+      {
+        id: `fx-${Date.now()}-${detail.activity?.length ?? 0}`,
+        at: new Date().toISOString(),
+        who: 'You',
+        text: activity
+      },
+      ...(detail.activity ?? [])
+    ]
+  }
   issue.updated = new Date().toISOString()
   return { ok: true, value: { ...issue } }
 }
@@ -1364,9 +1409,10 @@ export async function loadIssueDetail(key: string): Promise<JiraResult<JiraIssue
         reporter?: JiraUserRef | null
         assignee?: JiraUserRef | null
       }
+      changelog?: { histories?: ChangelogHistory[] }
     }>(
       conn,
-      `/rest/api/2/issue/${encodeURIComponent(key)}?fields=description,updated,attachment,reporter,assignee`
+      `/rest/api/2/issue/${encodeURIComponent(key)}?fields=description,updated,attachment,reporter,assignee&expand=changelog`
     )
     const comments = await callJson<{
       comments?: Array<{
@@ -1418,6 +1464,7 @@ export async function loadIssueDetail(key: string): Promise<JiraResult<JiraIssue
       people,
       participants,
       descriptionWiki: issue.fields?.description ?? '',
+      activity: activityFrom(issue.changelog?.histories ?? []),
       comments: (comments.comments ?? []).map((c) => ({
         id: c.id,
         author: c.author?.displayName ?? 'Someone',
@@ -1621,10 +1668,14 @@ export async function moveToStatus(key: string, status: string): Promise<JiraRes
   if (store) {
     const target = store.statuses.find((s) => s.name === status)
     if (!target) return { ok: false, error: `no status ${status}` }
-    return fixtureUpdate(key, (i) => {
-      i.status = target.name
-      i.statusCategory = target.category
-    })
+    return fixtureUpdate(
+      key,
+      (i) => {
+        i.status = target.name
+        i.statusCategory = target.category
+      },
+      `Moved to ${target.name}`
+    )
   }
   const conn = connection()
   if ('error' in conn) return { ok: false, error: conn.error }
@@ -1739,11 +1790,15 @@ export async function assignIssue(
   if (fixtureStore()) {
     const people = (await assignablePeople()) as { ok: true; value: JiraPerson[] }
     const person = typeof who === 'string' ? people.value.find((p) => p.accountId === who) : null
-    return fixtureUpdate(key, (i) => {
-      const toMe = who === true || who === 'fixture-me'
-      i.assignee = toMe ? 'You' : (person?.name ?? null)
-      i.assignedToMe = toMe
-    })
+    const toMe = who === true || who === 'fixture-me'
+    return fixtureUpdate(
+      key,
+      (i) => {
+        i.assignee = toMe ? 'You' : (person?.name ?? null)
+        i.assignedToMe = toMe
+      },
+      toMe || person ? `Assigned to ${toMe ? 'You' : person!.name}` : 'Unassigned'
+    )
   }
   const conn = connection()
   if ('error' in conn) return { ok: false, error: conn.error }
@@ -1782,9 +1837,13 @@ export async function setParent(
 
 export async function setPriority(key: string, priority: string): Promise<JiraResult<JiraIssue>> {
   if (fixtureStore()) {
-    return fixtureUpdate(key, (i) => {
-      i.priority = priority
-    })
+    return fixtureUpdate(
+      key,
+      (i) => {
+        i.priority = priority
+      },
+      `Priority set to ${priority}`
+    )
   }
   const conn = connection()
   if ('error' in conn) return { ok: false, error: conn.error }

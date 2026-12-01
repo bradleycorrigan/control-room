@@ -17,6 +17,15 @@ if [ -z "$schema" ]; then
   printf '{"type":"result","is_error":false,"result":"\\"Suggested: %s\\""}\n' "$current"
   exit 0
 fi
+# "Suggest rules" (schema has a "rules" list): canned suggestions. The last
+# repeats a rule the fixture's CLAUDE.md already has, which the app must drop.
+case "$schema" in
+  *'"rules"'*)
+    sleep 1
+    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"rules":[{"text":"Always run the gate before calling a task done","reason":"You asked for it in three sessions.","sessions":3},{"text":"Never use em dashes in UI copy","reason":"Corrected twice in review.","sessions":2},{"text":"Keep tests in the pages run, not a private harness","reason":"Came up when checks were added.","sessions":2},{"text":"Fixture rule that already exists","reason":"Already written down.","sessions":2}]}}'
+    exit 0
+    ;;
+esac
 # Slow enough that the form's waiting state can be checked.
 sleep 2
 title=$(printf '%s\n' "$prompt" | sed -n 's/^Session title: //p' | head -n 1)

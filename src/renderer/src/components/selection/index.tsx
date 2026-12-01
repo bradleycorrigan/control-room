@@ -53,9 +53,12 @@ export function SelectionBar({
   label,
   onClear,
   className = '',
+  noun = 'selected',
   children
 }: {
   count: number
+  /** The word after the count: "selected" (default), "picked". */
+  noun?: string
   /** Names the toolbar for a screen reader: "Selected tickets". */
   label: string
   onClear: () => void
@@ -65,7 +68,9 @@ export function SelectionBar({
 }): React.JSX.Element {
   return (
     <div className={`cr-selection-bar ${className}`.trim()} role="toolbar" aria-label={label}>
-      <span className="cr-selection-bar-count">{count} selected</span>
+      <span className="cr-selection-bar-count">
+        {count} {noun}
+      </span>
       {children}
       <IconButton
         icon="X"

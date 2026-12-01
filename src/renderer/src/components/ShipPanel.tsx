@@ -11,6 +11,7 @@ import {
   closePullRequest,
   mergePullRequest,
   type MergeMethod,
+  type PrStatusResult,
   type ShipInfo
 } from '../api-sessions'
 import {
@@ -24,9 +25,10 @@ import {
   type JiraBoardData,
   type JiraIssue
 } from '../api'
-import { Button, Icon, IconButton, Popover } from './primitives'
+import { Button, Icon, IconButton, Modal, Popover, Skeleton } from './primitives'
+import PrStatusStrip from './PrStatusStrip'
+import { useShowDelay } from '../lib/useShowDelay'
 import { MenuItems } from './MenuItems'
-import { useDismissible } from '../keyboard'
 import './ship-panel.css'
 import type { PushToast } from '../state/useToasts'
 
@@ -87,7 +89,6 @@ export default function ShipPanel({
   linkedPr,
   linkedRepo
 }: Props): React.JSX.Element {
-  useDismissible(true, 'modal', onClose)
   const recordId = session.record!.id
 
   // A linked PR's panel starts with everything it will ever load; the panel
@@ -187,19 +188,27 @@ export default function ShipPanel({
   // Merge, close, back to draft. Merge shows only when GitHub would take it;
   // otherwise the line beside the buttons says why not.
   const prRef = existingPr ? (linkedPr ? existingPr.url : existingPr.number) : null
-  const [mergeStatus, setMergeStatus] = useState<{
-    method: MergeMethod | null
-    blocked: string | null
-  } | null>(null)
+  const [mergeStatus, setMergeStatus] = useState<Extract<
+    PrStatusResult,
+    { ok: true }
+  >['value'] | null>(null)
   const openNow = existingPr?.state === 'OPEN'
+  // Asked when the panel opens and whenever the PR changes, then every 30
+  // seconds while it stays open. A failed refresh keeps what it last knew.
   useEffect(() => {
     if (prRef === null || !openNow) return
     let cancelled = false
-    void getPullRequestStatus(recordId, prRef).then((r) => {
-      if (!cancelled) setMergeStatus(r.ok ? r.value : null)
-    })
+    const refresh = (): void => {
+      void getPullRequestStatus(recordId, prRef).then((r) => {
+        if (cancelled) return
+        if (r.ok) setMergeStatus(r.value)
+      })
+    }
+    refresh()
+    const timer = setInterval(refresh, 30_000)
     return () => {
       cancelled = true
+      clearInterval(timer)
     }
   }, [recordId, prRef, openNow, existingPr?.isDraft, info?.unpushed])
   const [confirming, setConfirming] = useState<'merge' | 'close' | null>(null)
@@ -297,6 +306,9 @@ export default function ShipPanel({
 
   const commits = info?.git?.commits ?? []
   const loadingReview = info === undefined
+  const showReviewSkeleton = useShowDelay(loadingReview)
+  const showPrSkeleton = useShowDelay(existingPr === undefined)
+  const showStripSkeleton = useShowDelay(openNow && mergeStatus === null)
   // Only an OPEN pull request means "already exists" — a CLOSED or MERGED one
   // for this branch shouldn't hide the create form or block a new one.
   const openPr = existingPr && existingPr.state === 'OPEN' ? existingPr : null
@@ -333,32 +345,29 @@ export default function ShipPanel({
   if (allDone && !shipped) setShipped(true)
 
   return (
-    <div className="ship-panel-backdrop" onClick={onClose}>
-      <div
-        className="ship-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={prName}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ship-panel-header">
-          {shipped ? (
-            <div key="shipped" className="ship-panel-title ship-panel-title--shipped">
-              <Icon name="Check" size={20} className="ship-panel-shipped-icon" />
-              <h2>Shipped</h2>
-            </div>
-          ) : (
-            <div key="ship" className="ship-panel-title">
-              <GitHubGlyph size={18} />
-              <h2>{existingPr === undefined && !linkedPr ? 'Pull request' : prName}</h2>
-            </div>
-          )}
-          <Button variant="ghost" size="compact" onClick={onClose}>
-            Close
-          </Button>
-        </div>
-
-        <div className="ship-panel-body">
+    <Modal
+      title={shipped ? 'Shipped' : existingPr === undefined && !linkedPr ? 'Pull request' : prName}
+      glyph={
+        shipped ? (
+          <Icon name="Check" size={20} className="ship-panel-shipped-icon" />
+        ) : (
+          <GitHubGlyph size={18} />
+        )
+      }
+      className={`ship-panel${shipped ? ' ship-panel--shipped' : ''}`}
+      trapFocus
+      onClose={onClose}
+    >
+      <div className="ship-panel-main">
+        {/* What GitHub says about it now: checks, review, mergeability. */}
+        {openNow && mergeStatus && <PrStatusStrip chips={mergeStatus.chips} />}
+        {openNow && !mergeStatus && showStripSkeleton && (
+          <div className="ship-panel-strip" aria-hidden="true">
+            <Skeleton shape="row" height={24} width={88} />
+            <Skeleton shape="row" height={24} width={72} />
+            <Skeleton shape="row" height={24} width={104} />
+          </div>
+        )}
           {/* 1. Review — this branch's commits; a linked PR's live elsewhere. */}
           {showReview && (
             <section className="ship-panel-section">
@@ -367,7 +376,13 @@ export default function ShipPanel({
                 Review
               </h3>
               {loadingReview ? (
-                <p className="ship-panel-muted">Loading commits…</p>
+                showReviewSkeleton ? (
+                  <div className="ship-panel-skeleton" aria-busy="true" aria-label="Loading commits">
+                    <Skeleton shape="row" height={18} />
+                    <Skeleton shape="row" height={18} width="80%" />
+                    <Skeleton shape="row" height={28} width={96} />
+                  </div>
+                ) : null
               ) : (
                 <>
                   <div className="ship-panel-commits">
@@ -417,7 +432,16 @@ export default function ShipPanel({
               Pull request
             </h3>
             {existingPr === undefined ? (
-              <p className="ship-panel-muted">Checking for an existing pull request…</p>
+              showPrSkeleton ? (
+                <div
+                  className="ship-panel-skeleton"
+                  aria-busy="true"
+                  aria-label="Checking for an existing pull request"
+                >
+                  <Skeleton shape="row" height={20} width="70%" />
+                  <Skeleton shape="row" height={28} width={180} />
+                </div>
+              ) : null
             ) : (
               <>
                 {existingPr && (
@@ -510,7 +534,6 @@ export default function ShipPanel({
                     {/* Never with commits still to push: they'd be left out. */}
                     {!openPr.isDraft &&
                       mergeStatus?.method &&
-                      !mergeStatus.blocked &&
                       (linkedPr || (info !== undefined && (info?.unpushed ?? 0) === 0)) && (
                         <Button
                           variant="filled"
@@ -519,7 +542,10 @@ export default function ShipPanel({
                             setPrActionError(null)
                             setConfirming('merge')
                           }}
-                          disabled={prAction !== null}
+                          disabled={prAction !== null || Boolean(mergeStatus.blocked)}
+                          aria-describedby={
+                            mergeStatus.blocked ? 'ship-panel-merge-reason' : undefined
+                          }
                         >
                           <Icon name="GitMerge" size={13} />
                           Merge
@@ -577,7 +603,9 @@ export default function ShipPanel({
                     {prAction === 'draft' ? (
                       <span className="ship-panel-muted">Converting to draft…</span>
                     ) : !openPr.isDraft && mergeStatus?.blocked ? (
-                      <span className="ship-panel-muted">{mergeStatus.blocked}</span>
+                      <span id="ship-panel-merge-reason" className="ship-panel-muted">
+                        {mergeStatus.blocked}
+                      </span>
                     ) : (
                       !linkedPr &&
                       info?.unpushed === 0 &&
@@ -683,8 +711,7 @@ export default function ShipPanel({
               </div>
             </section>
           )}
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

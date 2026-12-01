@@ -1,0 +1,200 @@
+// The Inbox's rows, worked out from what the app already knows: session
+// status, pull request state and Jira status. Pure, so scripts/verify-inbox.ts
+// can run it as it is. Nothing here reads a file or calls gh.
+
+export type InboxKind = 'finished' | 'question' | 'failed' | 'pr' | 'ticket'
+
+export interface InboxItem {
+  id: string
+  kind: InboxKind
+  at: number
+  /** The session, pull request or ticket it is about, in a few words. */
+  title: string
+  /** What happened, in a line. */
+  detail: string
+  /** Where the session lives now (its identity key), if the row is about one. */
+  sessionKey: string | null
+  /** The stored session's id: still valid when the key has changed. */
+  sessionId: string | null
+  /** A pull request's address. */
+  url: string | null
+  ticketKey: string | null
+  /** The pull request's number, for its chip. */
+  prNumber: number | null
+  /** Opened or seen. The unread count is the rows that are not read. */
+  read: boolean
+  cleared: boolean
+}
+
+/** The part of a live session the Inbox needs. */
+export interface SessionSnapshot {
+  key: string
+  status: string
+  title: string
+  sessionId: string | null
+  /** Why it stopped: the question, the error, or what it finished. */
+  note: string | null
+}
+
+const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/** One line of plain text, markdown marks removed. */
+export function oneLine(text: string | null | undefined, max = 140): string {
+  return clip(
+    (text ?? '')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/`(.+?)`/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    max
+  )
+}
+
+const FINISHED = new Set(['ready', 'done', 'idle'])
+
+/**
+ * What changed between two polls. A session starts a row when it finishes a
+ * turn, stops to ask something, or fails: the same three moments that mark
+ * it unread. A session that was already in that state before is not news.
+ */
+export function sessionEvents(
+  previous: SessionSnapshot[],
+  current: SessionSnapshot[],
+  now: number
+): InboxItem[] {
+  const before = new Map(previous.map((s) => [s.key, s]))
+  const out: InboxItem[] = []
+  for (const s of current) {
+    const was = before.get(s.key)
+    if (!was || was.status === s.status) continue
+    let kind: InboxKind | null = null
+    let detail = ''
+    if (s.status === 'needs_attention') {
+      kind = 'question'
+      detail = oneLine(s.note) || 'Waiting for you'
+    } else if (s.status === 'errored') {
+      kind = 'failed'
+      detail = oneLine(s.note) || 'Stopped with an error'
+    } else if (FINISHED.has(s.status) && !FINISHED.has(was.status)) {
+      // From working, or from a question you just answered; not from a
+      // session being ready already.
+      if (was.status !== 'working' && was.status !== 'needs_attention') continue
+      kind = 'finished'
+      detail = oneLine(s.note) || 'Finished its turn'
+    }
+    if (!kind) continue
+    out.push({
+      id: `${kind}:${s.key}:${now}`,
+      kind,
+      at: now,
+      title: s.title,
+      detail,
+      sessionKey: s.key,
+      sessionId: s.sessionId,
+      url: null,
+      ticketKey: null,
+      prNumber: null,
+      read: false,
+      cleared: false
+    })
+  }
+  return out
+}
+
+export interface PrSnapshot {
+  url: string
+  number: number
+  title: string | null
+  state: 'OPEN' | 'MERGED' | 'CLOSED' | null
+  checks: 'passing' | 'running' | 'failing' | null
+  sessionId: string | null
+  sessionKey: string | null
+}
+
+/** What we remembered about a pull request last time. */
+export type PrMemory = Record<string, { state: string | null; checks: string | null }>
+
+export function prEvents(
+  memory: PrMemory,
+  prs: PrSnapshot[],
+  now: number
+): { items: InboxItem[]; memory: PrMemory } {
+  const next: PrMemory = { ...memory }
+  const items: InboxItem[] = []
+  for (const p of prs) {
+    // gh not answering says nothing: keep what we knew, so the next real
+    // answer is compared with it (and a first look that fails is not a baseline).
+    if (p.state === null) continue
+    const old = memory[p.url]
+    next[p.url] = { state: p.state, checks: p.checks }
+    // First sight is a baseline, not news.
+    if (!old) continue
+    let detail: string | null = null
+    if (p.state !== old.state && p.state === 'MERGED') detail = 'Merged'
+    else if (p.state !== old.state && p.state === 'CLOSED') detail = 'Closed without merging'
+    else if (p.state === 'OPEN' && p.checks === 'failing' && old.checks !== 'failing')
+      detail = 'Checks failing'
+    else if (p.state === 'OPEN' && p.checks === 'passing' && old.checks === 'running')
+      detail = 'Checks passing'
+    if (!detail) continue
+    items.push({
+      id: `pr:${p.url}:${detail}:${now}`,
+      kind: 'pr',
+      at: now,
+      title: p.title ?? `Pull request #${p.number}`,
+      detail,
+      sessionKey: p.sessionKey,
+      sessionId: p.sessionId,
+      url: p.url,
+      ticketKey: null,
+      prNumber: p.number,
+      read: false,
+      cleared: false
+    })
+  }
+  return { items, memory: next }
+}
+
+export interface TicketSnapshot {
+  key: string
+  summary: string
+  status: string
+}
+
+export function ticketEvents(
+  memory: Record<string, string>,
+  tickets: TicketSnapshot[],
+  now: number
+): { items: InboxItem[]; memory: Record<string, string> } {
+  const next: Record<string, string> = { ...memory }
+  const items: InboxItem[] = []
+  for (const t of tickets) {
+    const old = memory[t.key]
+    next[t.key] = t.status
+    if (old === undefined || old === t.status) continue
+    items.push({
+      id: `ticket:${t.key}:${t.status}:${now}`,
+      kind: 'ticket',
+      at: now,
+      title: `${t.key} ${t.summary}`,
+      detail: `Moved from ${old} to ${t.status}`,
+      sessionKey: null,
+      sessionId: null,
+      url: null,
+      ticketKey: t.key,
+      prNumber: null,
+      read: false,
+      cleared: false
+    })
+  }
+  return { items, memory: next }
+}
+
+/** Keep the file small: cleared rows go after two weeks, and there are never more than 400. */
+export function prune(items: InboxItem[], now: number): InboxItem[] {
+  const cutoff = now - 14 * 24 * 60 * 60 * 1000
+  return items
+    .filter((i) => !(i.cleared && i.at < cutoff))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 400)
+}

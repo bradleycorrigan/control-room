@@ -1,0 +1,296 @@
+/* The Inbox. The header is the Sessions list's own (sessions-list.css); rows
+   are compact, like a mail list, and every colour is a token. */
+
+/* The tray: a floating panel at the right edge, under the title bar, over the
+   current screen. The scrim only catches the click that closes it. */
+.inbox-tray-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+}
+
+.inbox-tray {
+  position: fixed;
+  top: calc(56px + var(--space-8));
+  right: var(--space-8);
+  bottom: var(--space-8);
+  z-index: var(--layer-overlay-content);
+  width: min(420px, calc(100vw - var(--space-16)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+  animation: inbox-tray-in var(--motion-fast) var(--motion-easing);
+}
+
+@keyframes inbox-tray-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .inbox-tray {
+    left: var(--space-8);
+    width: auto;
+  }
+}
+
+.inbox-tray-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-16) var(--space-12);
+}
+
+.inbox-tray-heading {
+  min-width: 0;
+}
+
+.inbox-tray-title {
+  margin: 0;
+  font-size: var(--text-title-size);
+  line-height: var(--text-title-line);
+  font-weight: var(--text-title-weight);
+  color: var(--text);
+}
+
+.inbox-tray-caption {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.inbox-tray-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.inbox-tray-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: 0 var(--space-8) var(--space-12);
+}
+
+/* The tray is already on the surface colour, so bands and hovered rows step up
+   to the raised one to stay visible. */
+.inbox-tray .inbox-digest {
+  background: var(--surface-raised);
+}
+
+.inbox-tray .inbox-digest-line:hover {
+  background: var(--surface);
+}
+
+.inbox-tray .inbox-row:hover,
+.inbox-tray .inbox-row:focus-visible {
+  background: var(--surface-raised);
+}
+
+/* ---- the "Since 11:30" band ---- */
+
+.inbox-digest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.inbox-band-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: 28px;
+}
+
+.inbox-band-title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: var(--text-label-weight);
+  color: var(--text);
+}
+
+.inbox-band-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.inbox-digest-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.inbox-digest-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: var(--space-4) var(--space-8);
+  margin: 0 calc(var(--space-8) * -1);
+  width: calc(100% + var(--space-16));
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  font: inherit;
+  font-size: var(--text-card-size);
+  line-height: var(--text-card-line);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-digest-line:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.inbox-digest-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- rows ---- */
+
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.inbox-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 44px;
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.inbox-row:hover {
+  background: var(--surface);
+}
+
+/* J / K land here, so the focused row has to be unmistakable. */
+.inbox-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--surface);
+}
+
+/* A dot in its own column, so read and unread rows line up. */
+.inbox-row-unread {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.inbox-row[data-unread] .inbox-row-unread {
+  background: var(--accent);
+}
+
+.inbox-row-marker {
+  flex: 0 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.inbox-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+.inbox-row-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-card-size);
+  line-height: var(--text-card-line);
+  color: var(--text-muted);
+}
+
+.inbox-row[data-unread] .inbox-row-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.inbox-row-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-meta-color);
+}
+
+.inbox-row-time {
+  flex: none;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-meta-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Present always, so the time never moves; it shows on hover or focus. */
+.inbox-row-clear {
+  flex: 0 0 28px;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.inbox-row:hover .inbox-row-clear,
+.inbox-row:focus-within .inbox-row-clear {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-row-clear {
+    transition: none;
+  }
+}
+
+/* At tray width the title and its detail stack, so neither is cut to a stub. */
+.inbox-tray .inbox-row-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.inbox-tray .inbox-row-title,
+.inbox-tray .inbox-row-detail {
+  flex: none;
+}
+
+/* Focus lands on the tray itself when it opens; the tray is not a control, so no ring. */
+.inbox-tray.inbox-tray:focus,
+.inbox-tray.inbox-tray:focus-visible {
+  outline: none;
+}

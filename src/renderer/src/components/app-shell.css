@@ -4,7 +4,9 @@
   height: 100vh;
   overflow: hidden;
   position: relative;
-  background: var(--bg);
+  /* The window frame: title bar and sidebar sit on it, the main panel is
+     one rounded container inside it. */
+  background: var(--bg-frame);
 }
 
 .app-layout {
@@ -13,6 +15,7 @@
   min-height: 0;
   overflow: hidden;
   position: relative;
+  padding: 0 var(--space-8) var(--space-8);
 }
 
 .sidebar-column {
@@ -73,6 +76,8 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  background: var(--bg);
+  border-radius: var(--radius-xl);
 }
 
 .main-pane > * {
@@ -97,8 +102,7 @@
   align-items: center;
   column-gap: var(--space-32);
   padding: 0 var(--space-8);
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  background: var(--bg-frame);
   -webkit-app-region: drag;
   /* Above the maximized-terminal backdrop (terminal-frame.css, z-index 190)
      so the title bar never washes out behind it — "the header stays, the
@@ -220,10 +224,30 @@
      glyph; pull the number into it so it reads as the icon's. */
   margin-left: -8px;
   pointer-events: none;
+  /* The icon button is positioned, so it paints over plain content; without
+     this its hover background covers the part of the number pulled into it. */
+  position: relative;
+  z-index: var(--layer-raised);
+  /* Room for two digits whether or not there is a number, so the controls
+     beside it keep their place; it fades in and out rather than mounting. */
+  display: inline-block;
+  width: 2ch;
+  opacity: 0;
+  transition: opacity 150ms;
   /* tabular-nums already gives every digit the same advance, so the count does
      not shift as it changes. The old `min-width: 20px; text-align: center` was
      doing that job a second time and padding a single digit with ~7px of slack
      on each side, which read as a gap between the icon and its own number. */
+}
+
+.app-titlebar-icon-count[data-visible='true'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-titlebar-icon-count {
+    transition: none;
+  }
 }
 
 .app-titlebar-menu {
@@ -258,6 +282,10 @@
 }
 
 .app-titlebar-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
   padding: var(--space-2) var(--space-3);
   border: none;
   border-radius: var(--radius-sm);
@@ -272,6 +300,12 @@
 
 .app-titlebar-menu-item:hover {
   background: var(--bg-sunken);
+}
+
+.app-titlebar-menu-kbd {
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
 }
 
 /* The needs-you count is the one number in the bar that means "do something",

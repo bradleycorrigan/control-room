@@ -42,12 +42,19 @@ npm run gate -- --only=pages "--grep=Home"   # only the pages sections whose nam
                          # Shards: gate.mjs PAGE_SHARDS. Four shard apps run at once, each with
                          # its own fixture (.dev/fixture-1 to -4) and tmux session, built fresh
                          # each run, and its own hook port. Balanced by the "section times" the
-                         # gate prints. PAGE_SERIAL sections (now "Title bar tooltips", which
-                         # reads window focus) run after the shards, alone, on .dev/fixture-serial,
-                         # because parallel windows take focus from each other. "Completing a
-                         # cycle" and the two cycle sections before it sit last in their shard,
-                         # in order. A new section goes in a shard, or PAGE_SERIAL if it needs
-                         # focus, the clock or the hook ports to itself; never after "Completing".
+                         # gate prints. "Completing a cycle" and the two cycle sections before
+                         # it sit last in their shard, in order. A new section goes in a shard,
+                         # or PAGE_SERIAL if it needs focus, the clock or the hook ports to
+                         # itself; never after "Completing".
+npm run gate:focus       # the PAGE_SERIAL sections only ("Title bar tooltips", "Terminal focus
+                         # ring", "Project overview", "Shortcut hints", "Session notes"), alone,
+                         # on .dev/fixture-serial. They read window focus, so anyone typing on
+                         # the Mac fails them. The full gate leaves them out and ends with
+                         # "focus checks not run: npm run gate:focus". Run it before merging any
+                         # change that touches title bar tooltips, terminal focus, project
+                         # overview notes, shortcut hints or session notes, or those sections
+                         # themselves. Leave the Mac alone while it runs. A --grep that names
+                         # one of these sections still runs it, so targeted runs keep working.
 npm run install-app      # build, quit the installed app, swap it into /Applications, reopen
 npm run fixture          # (re)builds the seeded project/worktrees/sessions fixture AND spins up
                          # real tmux panes in a dedicated "cr-fixture-<hash>" session for terminal testing

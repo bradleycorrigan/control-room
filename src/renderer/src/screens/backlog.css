@@ -163,18 +163,14 @@
   }
 }
 
-/* Search: quiet until used, "/" to jump in. */
+/* The ticket filter: an icon until you type, then a chip (it shares
+   .backlog-active-chip's look). */
 .backlog-search {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  height: 32px;
-  width: 220px;
-  padding: 0 var(--space-8) 0 var(--space-12);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text-muted);
   margin-right: var(--space-8);
+}
+
+.backlog-search-label {
+  color: var(--text-muted);
 }
 
 .backlog-search:focus-within {
@@ -182,18 +178,14 @@
 }
 
 .backlog-search input {
-  flex: 1;
-  min-width: 0;
+  min-width: 3ch;
+  max-width: 24ch;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--text-label-size);
-}
-
-.backlog-search input::-webkit-search-cancel-button {
-  display: none;
 }
 
 .backlog kbd,
@@ -233,6 +225,19 @@
   font-size: var(--text-label-size);
   font-weight: var(--text-label-weight);
   color: var(--text);
+}
+
+/* A group's name is bold; a sub-group's stays a quiet label (below). */
+.backlog-group-title .backlog-group-name {
+  font-weight: 600;
+}
+
+/* Name, reference and count share one baseline; the marks stay centred. */
+.backlog-group-label {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
 }
 
 .backlog-group-name {
@@ -748,6 +753,23 @@
     var(--shadow-popover);
 }
 
+/* Docked: the panel sits in the ticket column on the window frame, the
+   mirror of the left sidebar. No card of its own: no background, ring or
+   shadow. It fills the column instead of floating over the list. */
+.backlog-drawer.backlog-drawer--docked {
+  position: static;
+  z-index: auto;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  /* The left sidebar's own: 8 above, 12 at each side. Room below, so the
+     last section ends clear of the window edge. */
+  padding: var(--space-8) var(--space-12) var(--space-32);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .backlog-drawer-scrim {
   position: fixed;
   inset: 0;
@@ -943,6 +965,21 @@
 /* Peek: the list stays usable beside the panel, like Linear's. */
 .backlog--peek {
   padding-right: calc(var(--backlog-panel-width) + var(--space-8) + var(--space-24));
+}
+
+/* Docked (window wide enough): the panel has its own column, so the list
+   reserves nothing, and the bars centre over the shrunken main panel. */
+@media (min-width: 1000px) {
+  /* The list keeps the page's own right padding beside the docked panel, so
+     the view toggles, "Later" and the row ends don't touch the edge. */
+  .backlog--peek {
+    padding-right: var(--space-24);
+  }
+
+  .backlog,
+  .backlog-panel-only {
+    --backlog-panel-width: var(--ticket-dock-width, 0px);
+  }
 }
 
 .backlog--peek .backlog-row-meta .backlog-pills {
@@ -1146,28 +1183,6 @@
 
 .backlog-wiki .backlog-link:hover {
   text-decoration: underline;
-}
-
-/* ---- Cycle progress ---- */
-
-.backlog-cycle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  margin-top: var(--space-8);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-}
-
-.backlog-cycle-name {
-  color: var(--text);
-  font-weight: var(--text-label-weight);
-}
-
-.backlog-cycle-bar {
-  width: 96px;
-  border-radius: var(--radius-pill);
-  overflow: hidden;
 }
 
 .backlog-link--quiet {
@@ -1637,10 +1652,6 @@
   min-width: 0;
 }
 
-.backlog-cycle {
-  margin-top: 0;
-}
-
 .backlog-loading {
   display: inline-flex;
   color: var(--text-muted);
@@ -1671,26 +1682,6 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  /* The single source of truth for the search box's full width — read by
-     BacklogScreen's collapse threshold, so the two can never drift apart. */
-  --search-width: 260px;
-}
-
-.backlog-search--floating {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  width: var(--search-width);
-  z-index: var(--layer-raised);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-popover);
-}
-
-.backlog-search {
-  width: 200px;
-  height: 30px;
-  margin-right: var(--space-4);
 }
 
 .backlog-menu-button {
@@ -2115,7 +2106,178 @@
 }
 
 .backlog-rail-section {
-  padding-top: var(--space-24);
+  padding-top: var(--space-16);
+  padding-bottom: var(--space-4);
+}
+
+.backlog-rail-section--first {
+  padding-top: var(--space-8);
+}
+
+/* A section's label folds it; the chevron shows on hover or focus. */
+.backlog-sidebar-section-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.backlog-sidebar-section-head:hover {
+  color: var(--text);
+}
+
+.backlog-sidebar-section-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.backlog-sidebar-section-head > svg {
+  opacity: 0;
+}
+
+.backlog-sidebar-section-head:hover > svg,
+.backlog-sidebar-section-head:focus-visible > svg,
+.backlog-sidebar-section-head[aria-expanded='false'] > svg {
+  opacity: 1;
+}
+
+/* Every row is 32px, the same whatever it holds. */
+.backlog-sidebar .projects-rail-item,
+.projects-rail .backlog-view-tab .backlog-filter,
+.projects-rail .backlog-filter--add {
+  height: 32px;
+  min-height: 32px;
+}
+
+.backlog-sidebar .projects-rail-count {
+  margin-left: auto;
+}
+
+.projects-rail .backlog-view-tab .backlog-filter {
+  gap: var(--space-2);
+  color: var(--text);
+}
+
+.backlog-view-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+/* Pointing at a saved view swaps its count for the delete button. */
+.projects-rail .backlog-view-tab:hover .projects-rail-count,
+.projects-rail .backlog-view-tab:focus-within .projects-rail-count {
+  visibility: hidden;
+}
+
+/* Epic progress: a ring, done out of total, where the epic's glyph was. */
+.backlog-epic-ring {
+  display: block;
+}
+
+.backlog-epic-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.backlog-epic-ring-track {
+  stroke: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+.backlog-epic-ring-done {
+  stroke: var(--status-done);
+  stroke-linecap: round;
+}
+
+/* The current cycle: a card, not a row. */
+.backlog-sidebar .projects-rail-item.backlog-sidebar-item--card {
+  display: block;
+  height: auto;
+  min-height: 0;
+  padding: var(--space-8);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+
+.backlog-sidebar .projects-rail-item.backlog-sidebar-item--card:hover {
+  background: color-mix(in srgb, var(--text) 6%, var(--surface-raised));
+}
+
+.backlog-sidebar .projects-rail-item.backlog-sidebar-item--card.projects-rail-item-selected,
+.backlog-sidebar .projects-rail-item.backlog-sidebar-item--card.projects-rail-item-selected:hover {
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+}
+
+.backlog-cycle-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.backlog-cycle-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.backlog-cycle-card-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--text-label-weight);
+}
+
+.backlog-sidebar .backlog-cycle-days {
+  flex: none;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.backlog-burnup {
+  display: block;
+  width: 100%;
+  height: 28px;
+  overflow: visible;
+}
+
+.backlog-burnup line,
+.backlog-burnup polyline {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.backlog-burnup-scope {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.backlog-burnup-done {
+  stroke: var(--status-done);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.backlog-cycle-card-done {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Epic and cycle names read from the start (the Sessions rail truncates
@@ -2132,13 +2294,6 @@
   gap: 4px;
 }
 
-.backlog-sidebar-item--tall {
-  height: auto;
-  min-height: 32px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-
 .backlog-sidebar-icon {
   flex: none;
   display: inline-flex;
@@ -2150,31 +2305,6 @@
 .backlog-sidebar-item--over {
   box-shadow: inset 0 0 0 2px var(--accent);
   background: var(--accent-soft);
-}
-
-.backlog-sidebar-bar {
-  display: block;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-}
-
-.backlog-sidebar-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--status-done);
-}
-
-.backlog-cycle--compact {
-  gap: var(--space-8);
-  margin: 0;
-  font-size: var(--text-meta-size);
-  color: var(--text-muted);
-}
-
-.backlog-cycle--compact .backlog-cycle-bar {
-  width: 56px;
 }
 
 .backlog-sidebar-more .backlog-rail-label {
@@ -2292,10 +2422,6 @@
      margin on the box itself doesn't push Filter/Display/the view toggle
      to the right. */
   margin-right: auto;
-}
-
-.backlog-filter-menus .backlog-search {
-  width: var(--search-width);
 }
 
 /* With the panel open the list is narrow: the bar fits it, and drops its
@@ -2763,6 +2889,8 @@
 
 .backlog-drawer-section-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-8);
 }
@@ -2782,8 +2910,16 @@
    heading and on its left edge. */
 .backlog-work-empty {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-4) var(--space-8);
+}
+
+/* In a narrow panel the buttons wrap onto a second line; none is cut short
+   ("Link a sessio…"). */
+.backlog-work-empty > *,
+.backlog-drawer-section-actions > * {
+  flex: none;
 }
 
 .backlog-work-empty .backlog-select--flat {
@@ -2852,14 +2988,19 @@
 
 /* ---- Where the ticket sits: epic › parent › key ---- */
 .backlog-drawer-crumbs {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
+  overflow: hidden;
 }
 
+/* Its own row under the buttons, at the panel's full width. Only the epic
+   name gives way, and only when the row is full; the keys never do. */
 .backlog-drawer-crumb {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
@@ -2867,8 +3008,17 @@
   font-size: var(--text-label-size);
 }
 
+.backlog-drawer-crumb--link,
+.backlog-drawer-key {
+  flex: none;
+}
+
+.backlog-drawer-crumbs .backlog-drawer-key {
+  margin: 0;
+}
+
 .backlog-drawer-crumb-text {
-  max-width: 180px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3543,15 +3693,6 @@
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-/* The list keeps its room: with the ticket panel open in a window too narrow
-   for sidebar, list and panel side by side, the sidebar steps aside until
-   the panel closes. The title bar's sidebar button still shows it. */
-@media (max-width: 1500px) {
-  .backlog-layout:has(.backlog--peek) > .backlog-sidebar {
-    display: none;
-  }
-}
-
 /* New ticket from a session: while Haiku drafts, the fields it will fill
    pulse; when it answers, they glow once as the text lands. */
 .backlog-create--drafting .backlog-field--draftable :is(input, textarea, button) {
@@ -3632,4 +3773,443 @@
 
 .backlog-comment-box .cr-attachments {
   padding: var(--space-8) 0 0;
+}
+
+/* ---- Tickets list: light group headers, fixed meta columns, age ring ---- */
+
+/* A top-level header is text on a hairline, not a bar. It keeps the page's
+   own colour so rows scrolling under the sticky header don't show through. */
+.backlog-group-title {
+  margin-top: var(--space-8);
+  padding: 6px var(--space-12) 6px var(--space-8);
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-label-size);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.backlog-group-title--toggle:hover {
+  background: var(--bg);
+}
+
+.backlog-group-title .backlog-group-count,
+.backlog-subgroup-title .backlog-group-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* A status inside an epic: a small muted label, nothing drawn around it. */
+.backlog-subgroup-title {
+  background: transparent;
+  box-shadow: none;
+  padding: var(--space-8) var(--space-12) var(--space-4) 40px;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-caption-line);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.backlog-subgroup-title .backlog-group-name {
+  color: var(--text-muted);
+}
+
+.backlog-subgroup + .backlog-subgroup {
+  margin-top: var(--space-4);
+}
+
+.backlog-group--over .backlog-group-title,
+.backlog-subgroup--over .backlog-subgroup-title {
+  box-shadow: none;
+  background: var(--accent-soft);
+}
+
+/* Rows: hover lifts a little; keyboard focus is a soft ring, not an edge. */
+.backlog-row:hover {
+  background: var(--surface-raised);
+}
+
+.backlog-row:focus-visible {
+  background: var(--surface-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    inset 0 0 0 3px var(--accent-soft);
+}
+
+/* Meta: one grid, the same on every row, so values line up down the list.
+   A column that has nothing to show for a ticket stays empty. */
+.backlog {
+  --w-status: 120px;
+  --w-type: 84px;
+  --w-epic: 132px;
+  --w-cycle: 100px;
+  --w-estimate: 68px;
+  --w-subtasks: 40px;
+  /* Wide enough for the longest word: "needs an answer +2" never clips. Where
+     it is narrower than 150px (beside the panel) the word goes first. */
+  --w-session: 160px;
+  --w-pr: 30px;
+  --w-slack: 30px;
+  --w-age: 52px;
+  --w-updated: 60px;
+  --w-avatar: 28px;
+  --w-start: 28px;
+}
+
+/* A column nothing in view uses (or that this width drops) takes no room;
+   the list sets these classes (see rowColumns.ts). */
+.backlog--no-status {
+  --w-status: 0px;
+}
+.backlog--no-type {
+  --w-type: 0px;
+}
+.backlog--no-epic {
+  --w-epic: 0px;
+}
+.backlog--no-cycle {
+  --w-cycle: 0px;
+}
+.backlog--no-estimate {
+  --w-estimate: 0px;
+}
+.backlog--no-subtasks {
+  --w-subtasks: 0px;
+}
+.backlog--no-session {
+  --w-session: 0px;
+}
+.backlog--no-pr {
+  --w-pr: 0px;
+}
+.backlog--no-slack {
+  --w-slack: 0px;
+}
+
+.backlog--no-status .backlog-cell--status,
+.backlog--no-type .backlog-cell--type,
+.backlog--no-epic .backlog-cell--epic,
+.backlog--no-cycle .backlog-cell--cycle,
+.backlog--no-estimate .backlog-cell--estimate,
+.backlog--no-estimate .backlog-row-estimate-input,
+.backlog--no-subtasks .backlog-cell--subtasks,
+.backlog--no-session .backlog-cell--session,
+.backlog--no-pr .backlog-cell--pr,
+.backlog--no-slack .backlog-cell--slack {
+  display: none;
+}
+
+/* A row is one grid: pick, priority, key, status mark, "carries over", the
+   title, then the attribute columns (the meta wrapper disappears into it).
+   The title's grid-column is set per row, so it runs on across the empty
+   columns to its right and only ends in an ellipsis where the row is full. */
+.backlog-row {
+  display: grid;
+  grid-template-columns:
+    auto auto auto auto auto minmax(0, 1fr)
+    var(--w-status) var(--w-type) var(--w-epic) var(--w-cycle) var(--w-estimate)
+    var(--w-subtasks) var(--w-session) var(--w-pr) var(--w-slack) var(--w-age)
+    var(--w-updated) var(--w-avatar) var(--w-start);
+  column-gap: 0;
+  align-items: center;
+}
+
+.backlog-row > :nth-child(-n + 4),
+.backlog-row > .backlog-row-carry {
+  margin-right: var(--space-12);
+}
+
+.backlog-row > :nth-child(1) {
+  grid-column: 1;
+}
+.backlog-row > :nth-child(2) {
+  grid-column: 2;
+}
+.backlog-row > .backlog-row-key {
+  grid-column: 3;
+}
+.backlog-row > :nth-child(4) {
+  grid-column: 4;
+}
+.backlog-row > .backlog-row-carry {
+  grid-column: 5;
+}
+
+/* Everything sits on the one grid row; the title overlaps the empty columns
+   to its right on purpose, so none of them may push it onto a second row. */
+.backlog-row > *,
+.backlog-row > .backlog-row-summary {
+  grid-row: 1;
+}
+
+.backlog-row-summary {
+  min-width: 0;
+  padding-right: var(--space-4);
+}
+
+/* An empty cell under the title must not catch its hover. */
+.backlog-row .backlog-cell:empty {
+  pointer-events: none;
+}
+
+.backlog-row .backlog-row-meta,
+.backlog-row .backlog-row-meta .backlog-pills,
+.backlog-row .backlog-row-meta .backlog-row-end {
+  display: contents;
+}
+
+.backlog-cell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: var(--space-8);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.backlog-row .backlog-row-meta > *,
+.backlog-row .backlog-row-meta .backlog-cell,
+.backlog-row .backlog-row-meta .backlog-row-start {
+  grid-row: 1;
+}
+
+/* Columns 1 to 6 are the row's own (pick … title); the attributes follow. */
+.backlog-cell--status {
+  grid-column: 7;
+}
+.backlog-cell--type {
+  grid-column: 8;
+}
+.backlog-cell--epic {
+  grid-column: 9;
+}
+.backlog-cell--cycle {
+  grid-column: 10;
+}
+.backlog-cell--estimate {
+  grid-column: 11;
+}
+.backlog-cell--subtasks {
+  grid-column: 12;
+}
+.backlog-cell--session {
+  grid-column: 13;
+}
+.backlog-cell--pr {
+  grid-column: 14;
+}
+.backlog-cell--slack {
+  grid-column: 15;
+}
+.backlog-cell--age {
+  grid-column: 16;
+}
+.backlog-cell--updated {
+  grid-column: 17;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.backlog-cell--avatar {
+  grid-column: 18;
+  justify-content: flex-end;
+}
+.backlog-row .backlog-row-meta .backlog-row-start {
+  grid-column: 19;
+  width: auto;
+  justify-content: flex-end;
+}
+
+.backlog-cell .backlog-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.backlog-row .backlog-row-estimate-input {
+  grid-column: 11;
+  width: calc(100% - var(--space-8));
+  margin-left: var(--space-8);
+  min-width: 0;
+}
+
+/* The sub-task count is a number here; its word is in the tooltip and the panel. */
+.backlog-row .backlog-subtask-count-word {
+  display: none;
+}
+
+/* With the panel open the list is narrow: the pill columns are dropped (the
+   list sets backlog--no-*), and the session shows its dot and "+1", whose
+   word is in the tooltip and the panel. */
+.backlog--peek:not(.backlog--no-session) {
+  --w-session: 64px;
+}
+
+/* The session cell answers to its own width: when it can't hold the word, the
+   chip drops the word and keeps the dot and "+1", so it never clips. */
+.backlog-cell--session {
+  container-type: inline-size;
+}
+
+@container (max-width: 149px) {
+  .backlog-session-chip-word {
+    display: none;
+  }
+}
+
+/* A dropped ticket settles into its new group: a short slide on transform,
+   which moves nothing around it. */
+@keyframes backlog-row-land {
+  from {
+    transform: translateY(-4px);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.backlog-row--landed {
+  animation: backlog-row-land 120ms var(--motion-easing);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backlog-row--landed {
+    animation: none;
+  }
+}
+
+/* The age ring: fills over seven days in the status. */
+.backlog-age {
+  gap: var(--space-4);
+  font-size: var(--text-meta-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.backlog-age svg {
+  flex: none;
+}
+
+.backlog-age-track,
+.backlog-age-fill {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.backlog-age-track {
+  stroke: var(--border-strong);
+}
+
+.backlog-age-fill {
+  stroke: var(--text-muted);
+  stroke-linecap: round;
+}
+
+.backlog-age--normal {
+  color: var(--text);
+}
+
+.backlog-age--normal .backlog-age-fill {
+  stroke: var(--text);
+}
+
+.backlog-age--attention {
+  color: var(--status-attention);
+}
+
+.backlog-age--attention .backlog-age-fill {
+  stroke: var(--status-attention);
+}
+
+/* The linked session, at the top of a ticket's panel. */
+.backlog-linked-session {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  /* A container that shows in every theme, including those where the
+     surface matches the panel behind it. */
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.backlog-linked-session-open {
+  flex: none;
+  margin-left: auto;
+}
+
+.backlog-linked-session-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  align-self: stretch;
+  min-width: 0;
+  font-size: var(--text-label-size);
+}
+
+.backlog-linked-session-status {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.backlog-linked-session-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: var(--text-label-weight);
+}
+
+.backlog-linked-session-more {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.backlog-linked-session-reply {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+/* Three times sit side by side on a row: the estimate ("est. 1d"), the ring
+   (days in this status) and the last update ("2d ago"). Each reads as what
+   it is, not three bare "2d"s. */
+.backlog-row [data-cell='estimate'] .backlog-pill::before {
+  content: 'est.';
+  margin-right: 3px;
+  color: var(--text-faint);
+}
+
+/* The ring in the panel, on the line under the title: "4d in In Progress",
+   written in full beside "reported this…" and "Updated …". */
+.backlog-drawer-byline .backlog-age {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-left: 0;
+  white-space: nowrap;
+}
+
+/* Beside the docked panel the toolbar stays on one line, so its buttons take
+   less padding: the view toggle then ends inside the list's right padding
+   instead of running out to the edge. */
+.backlog--peek .backlog-filters .backlog-menu-button {
+  padding: 0 var(--space-8);
+}
+
+.backlog--peek .backlog-filters .backlog-filter-menus {
+  gap: 0;
 }

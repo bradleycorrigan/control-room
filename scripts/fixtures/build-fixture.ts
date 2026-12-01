@@ -11,7 +11,7 @@
 // Then:  CR_SESSIONS_DIR=.dev/fixture/sessions npm run shot -- sessions tokyo-night
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defaultFixtureRoot, fixtureTmuxName } from './fixture-name'
@@ -67,17 +67,87 @@ writeFileSync(
 )
 writeFileSync(
   join(repoPath, 'CLAUDE.md'),
-  '# fixture-project — build conventions\n\nSynthetic CLAUDE.md for the Rules tab fixture.\n'
+  [
+    '# fixture-project — build conventions',
+    '',
+    'Synthetic CLAUDE.md for the Rules tab fixture.',
+    '',
+    '## Checks',
+    '',
+    '- Fixture rule that already exists',
+    '- Run the gate before merging',
+    '',
+    '### Pages',
+    '',
+    'Every new screen gets a check.',
+    '',
+    '## Copy',
+    '',
+    'Plain British English.',
+    ''
+  ].join('\n')
+)
+mkdirSync(join(repoPath, 'models', 'v2'), { recursive: true })
+writeFileSync(
+  join(repoPath, 'models', 'v2', 'CLAUDE.md'),
+  '# models/v2\n\n## Naming\n\nPrefix every model with its layer.\n'
 )
 mkdirSync(join(repoPath, 'src'), { recursive: true })
 writeFileSync(join(repoPath, 'src', 'index.js'), "console.log('hello from the fixture project')\n")
 mkdirSync(join(repoPath, '.claude', 'skills', 'demo-skill'), { recursive: true })
 writeFileSync(
   join(repoPath, '.claude', 'skills', 'demo-skill', 'SKILL.md'),
-  '---\nname: demo-skill\ndescription: Synthetic project skill for the Skills tab fixture.\n---\n\nDemo skill body.\n'
+  '---\nname: demo-skill\ndescription: Synthetic project skill for the Skills tab fixture.\n---\n\nDemo skill body.\n\n## Steps\n\nDo the thing.\n\n## Notes\n\nMind the edges.\n'
+)
+// A global skill and a second project skill, so the Skills tab has both
+// sections. CR_GLOBAL_SKILLS_DIR points the app here instead of ~/.claude/skills.
+mkdirSync(join(repoPath, '.claude', 'skills', 'release-notes'), { recursive: true })
+writeFileSync(
+  join(repoPath, '.claude', 'skills', 'release-notes', 'SKILL.md'),
+  '---\nname: release-notes\ndescription: Draft release notes from the merged pull requests since the last tag, grouped by area, in plain language a customer can read without knowing the code.\n---\n\nRelease notes body.\n'
+)
+mkdirSync(join(fixtureRoot, 'global-skills', 'tidy-commits'), { recursive: true })
+writeFileSync(
+  join(fixtureRoot, 'global-skills', 'tidy-commits', 'SKILL.md'),
+  '---\nname: tidy-commits\ndescription: Squash and reword a messy branch history into a few clear commits.\n---\n\nTidy commits body.\n'
 )
 git(['add', '-A'], repoPath)
-git(['commit', '-q', '-m', 'Initial fixture commit'], repoPath)
+{
+  const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+  const res = spawnSync('git', ['commit', '-q', '-m', 'Initial fixture commit'], {
+    cwd: repoPath,
+    stdio: 'inherit',
+    env: { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old }
+  })
+  if (res.status !== 0) throw new Error('fixture initial commit failed')
+}
+
+// Conventional-commit subjects, PR numbers and a few authors on different
+// days, so the Git tab's log has day headings, prefix tags and avatars.
+{
+  const days = 24 * 60 * 60 * 1000
+  const commitAs = (name: string, daysBack: number, file: string, subject: string): void => {
+    writeFileSync(join(repoPath, file), `${subject}\n`)
+    git(['add', file], repoPath)
+    const when = new Date(Date.now() - daysBack * days).toISOString()
+    const res = spawnSync('git', ['commit', '-q', '-m', subject], {
+      cwd: repoPath,
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: name,
+        GIT_AUTHOR_EMAIL: 'fixture@control-room.local',
+        GIT_AUTHOR_DATE: when,
+        GIT_COMMITTER_DATE: when
+      }
+    })
+    if (res.status !== 0) throw new Error(`fixture commit failed: ${subject}`)
+  }
+  commitAs('Sam Rivers', 20, 'docs-a.md', 'docs: describe the setup (#3)')
+  commitAs('Priya Nair', 9, 'perf-a.md', 'perf(engine): cache the session list (#9)')
+  commitAs('Sam Rivers', 3, 'feat-a.md', 'feat(v2): add the banner (#12)')
+  commitAs('Priya Nair', 1, 'fix-a.md', 'fix: stop the list flickering (#15)')
+}
 
 // A second commit so the Git tab's log section has more than one entry.
 writeFileSync(join(repoPath, 'src', 'index.js'), "console.log('hello again from the fixture')\n")
@@ -610,6 +680,27 @@ cliTranscript('cli-session-2', [
 // something to show. Without one it only ever rendered "No usage data
 // available yet" in every screenshot, which says nothing about the numbers it
 // is supposed to display.
+// What the user typed to three finished sessions, for "Suggest rules" (the
+// fake Haiku ignores the text; the app only sends sessions that have some).
+for (const [sid, asks] of [
+  [
+    'fixture-claude-resumable',
+    ['always run the gate before you say done', 'no em dashes in UI copy']
+  ],
+  ['fixture-done', ['you forgot the gate again, always run it']],
+  ['fixture-idle', ['never use em dashes in copy']]
+] as const) {
+  cliTranscript(
+    sid,
+    asks.map((text, i) => ({
+      type: 'user',
+      cwd: repoPath,
+      message: { role: 'user', content: text },
+      timestamp: new Date(now - (5 - i) * 3_600_000).toISOString()
+    }))
+  )
+}
+
 cliTranscript('fixture-working', [
   {
     type: 'user',
@@ -759,6 +850,53 @@ cliTranscript('fixture-working', [
       ]
     }
   },
+  // Tool calls on files in this session's diff (they open in the diff's
+  // editor), then one of each other kind, last, so the chat view shows them.
+  {
+    type: 'assistant',
+    timestamp: new Date(now - 7.2 * 60_000).toISOString(),
+    message: {
+      content: [
+        {
+          type: 'tool_use',
+          id: 'toolu_fixture_edit',
+          name: 'Edit',
+          input: {
+            file_path: join(worktreeRoot, 'feature-working', 'src', 'index.js'),
+            old_string: "console.log('a second line')",
+            new_string: "console.log('a second line, so the diff has context')"
+          }
+        },
+        {
+          type: 'tool_use',
+          id: 'toolu_fixture_read',
+          name: 'Read',
+          input: {
+            file_path: join(worktreeRoot, 'feature-working', 'src', 'engine', 'status.js'),
+            offset: 3
+          }
+        },
+        {
+          type: 'tool_use',
+          id: 'toolu_fixture_grep',
+          name: 'Grep',
+          input: { pattern: 'statusOf' }
+        },
+        {
+          type: 'tool_use',
+          id: 'toolu_fixture_fetch',
+          name: 'WebFetch',
+          input: { url: 'https://example.com/docs/status', prompt: 'Summarise' }
+        },
+        {
+          type: 'tool_use',
+          id: 'toolu_fixture_task',
+          name: 'Task',
+          input: { description: 'Review the status tests', prompt: 'Review them' }
+        }
+      ]
+    }
+  },
   // What it last said: the Sessions rows and cards show it under the title.
   {
     type: 'assistant',
@@ -840,9 +978,21 @@ claudeSaid('fixture-errored', [
             id: 'toolu_chat_3',
             name: 'Edit',
             input: {
-              file_path: '/fixture/src/main/exec/git.ts',
+              // A real file of this worktree, so its path is a link: it isn't
+              // in the session's diff, so it opens read-only.
+              file_path: join(worktreeRoot, 'feature-waiting', 'README.md'),
               old_string: 'a\nb\nc',
-              new_string: 'a\nb\nc\nd\ne'
+              new_string: 'a\nB\nc\nd\ne\nf\ng\nh'
+            }
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_chat_4',
+            name: 'Read',
+            input: {
+              file_path: join(worktreeRoot, 'feature-waiting', 'CLAUDE.md'),
+              offset: 5,
+              limit: 10
             }
           }
         ]
@@ -856,7 +1006,8 @@ claudeSaid('fixture-errored', [
         content: [
           { type: 'tool_result', tool_use_id: 'toolu_chat_1', content: 'ok' },
           { type: 'tool_result', tool_use_id: 'toolu_chat_2', content: 'ok', is_error: true },
-          { type: 'tool_result', tool_use_id: 'toolu_chat_3', content: 'ok' }
+          { type: 'tool_result', tool_use_id: 'toolu_chat_3', content: 'ok' },
+          { type: 'tool_result', tool_use_id: 'toolu_chat_4', content: 'ok' }
         ]
       }
     },
@@ -912,6 +1063,53 @@ claudeSaid('fixture-errored', [
       'Should the cleanup also delete branches whose pull request was closed without merging, or only merged ones?'
     )
   ])
+}
+
+// Recent tool calls for the grid's Activity lanes, which draw the last hour.
+// Only tool calls and edits, appended: no words and no typed prompts, so what
+// the chat view, the last-reply peek and "Suggest rules" read stays as it was.
+// No `cwd`, so History's CLI list keeps its count.
+for (const [sid, toolMinutes, editMinutes] of [
+  ['fixture-working', [30, 27, 22, 18, 14, 9, 5, 2], [24, 11, 4]],
+  ['fixture-ready', [40, 36, 33, 20], [34, 21]],
+  ['fixture-idle', [50, 44, 41], [43]],
+  ['fixture-done', [28, 25, 17, 16], [26]]
+] as const) {
+  const line = (min: number, name: string): string =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: new Date(now - min * 60_000).toISOString(),
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: `toolu_lane_${min}`, name, input: {} }]
+      }
+    })
+  const lines = [
+    ...toolMinutes.map((m) => line(m, 'Bash')),
+    ...editMinutes.map((m) => line(m, 'Edit'))
+  ]
+  appendFileSync(join(cliProjectDir, `${sid}.jsonl`), lines.join('\n') + '\n')
+}
+
+// Claude's prompt history, for the Projects heat map: prompts typed in the
+// project and its worktrees on a few days, and the history starting 60 days
+// ago, so older squares read as "no data". Beside claude-projects, where the
+// app looks for it when CR_CLAUDE_PROJECTS_DIR is set.
+{
+  const day = 24 * 3_600_000
+  const prompt = (daysAgo: number, project: string): string =>
+    JSON.stringify({ display: 'fixture prompt', timestamp: now - daysAgo * day, project })
+  writeFileSync(
+    join(fixtureRoot, 'claude-history.jsonl'),
+    [
+      prompt(60, join(fixtureRoot, 'elsewhere')),
+      prompt(1, repoPath),
+      prompt(1, repoPath),
+      prompt(1, join(worktreeRoot, 'feature-working')),
+      prompt(3, join(worktreeRoot, 'feature-waiting')),
+      prompt(10, repoPath)
+    ].join('\n') + '\n'
+  )
 }
 
 console.log(`fixture: built at ${fixtureRoot}`)

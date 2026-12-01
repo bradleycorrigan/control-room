@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from 'react'
-import { Icon, Popover, type IconName } from './primitives'
+import { Icon, KeyChips, Popover, type IconName } from './primitives'
 
 export interface MenuItem {
   label: string
@@ -21,8 +21,10 @@ export interface MenuItem {
   icon?: IconName
   /** Items with the same group sit together; a line separates groups. */
   group?: string
-  /** The key that does the same from the keyboard, shown at the row's end. */
+  /** The keys that do the same from the keyboard, as chips at the row's end: "⌘W", "O". */
   shortcut?: string
+  /** Sits before the label (a status dot and word), in place of an icon. */
+  lead?: React.ReactNode
 }
 
 /**
@@ -48,7 +50,7 @@ export function MenuItems({
   return (
     <>
       {items.map((item, i) => (
-        <Fragment key={item.label}>
+        <Fragment key={`${i}:${item.label}`}>
           {i > 0 && item.group !== items[i - 1].group && (
             <div role="separator" className="cr-popover-separator" />
           )}
@@ -95,8 +97,13 @@ export function MenuItems({
                 {item.icon && <Icon name={item.icon} size={14} />}
               </span>
             )}
-            {item.label}
-            {item.shortcut && <kbd className="cr-popover-item-kbd">{item.shortcut}</kbd>}
+            {item.lead}
+            {item.lead ? <span className="cr-popover-item-label">{item.label}</span> : item.label}
+            {item.shortcut && (
+              <span className="cr-popover-item-kbd" data-menu-keys={item.shortcut}>
+                <KeyChips keys={item.shortcut} />
+              </span>
+            )}
             {item.submenu && (
               <span className="cr-popover-item-kbd" aria-hidden="true">
                 <Icon name="ChevronRight" size={14} />

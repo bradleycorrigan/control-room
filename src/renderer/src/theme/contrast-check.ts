@@ -3,7 +3,7 @@
 // body text >= 4.5:1, muted text >= 3:1, status dots >= 3:1. Run via
 // `npm run contrast-check`. Prints PASS/FAIL per check and exits non-zero on
 // any failure — never weaken this, fix the theme instead.
-import { themes } from './themes'
+import { themes, ANSI_TEXT_KEYS, ANSI_TEXT_MIN, ANSI_DIM_MIN } from './themes'
 import { contrastRatio } from './color'
 
 interface Check {
@@ -21,7 +21,9 @@ for (const theme of themes) {
   const surfaces: Array<[string, string]> = [
     ['bg', theme.bg],
     ['surface', theme.surface],
-    ['surface-raised', theme.surfaceRaised]
+    ['surface-raised', theme.surfaceRaised],
+    // The window frame: the title bar and the sidebar sit on it.
+    ['bg-frame', theme.bgFrame]
   ]
 
   for (const [surfaceName, surfaceHex] of surfaces) {
@@ -51,6 +53,15 @@ for (const theme of themes) {
       minRatio: 3
     })
   }
+
+  // The read-your-turn dot also has to show on the app ground.
+  checks.push({
+    theme: theme.name,
+    label: 'status-seen dot on bg',
+    fg: theme.status.seen,
+    bg: theme.bg,
+    minRatio: 3
+  })
 
   // A Switch: the on track is the accent against the card it sits on, and
   // its thumb is --accent-fg on that track. The off outline is --text-muted,
@@ -93,6 +104,27 @@ for (const theme of themes) {
     fg: theme.accent,
     bg: theme.bg,
     minRatio: 3
+  })
+}
+
+// Terminal colours on the terminal background: the ones Claude Code's output
+// uses for diffs, accents and links, and its dim grey.
+for (const theme of themes) {
+  for (const key of ANSI_TEXT_KEYS) {
+    checks.push({
+      theme: theme.name,
+      label: `terminal ${key}`,
+      fg: theme.ansi[key],
+      bg: theme.termBg,
+      minRatio: ANSI_TEXT_MIN
+    })
+  }
+  checks.push({
+    theme: theme.name,
+    label: 'terminal brightBlack (dim)',
+    fg: theme.ansi.brightBlack,
+    bg: theme.termBg,
+    minRatio: ANSI_DIM_MIN
   })
 }
 

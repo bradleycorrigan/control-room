@@ -1,0 +1,106 @@
+/* Snippets and templates: the ";" list, the Snippets menu and the edit dialog. */
+
+.snippet-picker {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.snippet-picker--float {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + var(--space-8));
+  box-shadow:
+    0 8px 24px color-mix(in srgb, var(--bg) 70%, transparent),
+    inset 0 0 0 1px var(--border);
+  z-index: var(--layer-popover);
+}
+.snippet-picker-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.snippet-picker-item[aria-selected='true'] {
+  background: var(--surface);
+}
+.snippet-picker-name {
+  flex-shrink: 0;
+  min-width: 120px;
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+}
+.snippet-picker-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.prompt-menu {
+  max-width: 320px;
+}
+.prompt-menu-empty {
+  padding: var(--space-8) var(--space-12);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.prompt-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+.prompt-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.prompt-dialog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+.prompt-dialog-label {
+  font-size: var(--text-body-size);
+  color: var(--text);
+}
+.prompt-dialog-note {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+/* A snippet in the menu: the name inserts it; the × deletes it, shown on
+   hover or keyboard focus so the list stays quiet. */
+.prompt-menu-row {
+  display: flex;
+  align-items: center;
+}
+.prompt-menu-row > .cr-popover-item {
+  flex: 1;
+  min-width: 0;
+}
+.prompt-menu-remove {
+  flex: none;
+  opacity: 0;
+}
+.prompt-menu-row:hover .prompt-menu-remove,
+.prompt-menu-row:focus-within .prompt-menu-remove {
+  opacity: 1;
+}

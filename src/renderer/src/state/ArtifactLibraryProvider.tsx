@@ -7,6 +7,7 @@ import {
   listArtifactFolders,
   listArtifacts,
   moveArtifactFolder,
+  pinArtifact,
   renameArtifactFolder,
   setArtifactTags,
   type Artifact,
@@ -99,6 +100,7 @@ export function ArtifactLibraryProvider({
       within,
       pathOf,
       hide: (url, h) => after(hideArtifact(url, h)),
+      pin: (url, p) => after(pinArtifact(url, p)),
       file: (urls, folder) => after(fileArtifacts(urls, folder)),
       setTags: (url, t) => after(setArtifactTags(url, t)),
       createFolder: async (name, parent) => {

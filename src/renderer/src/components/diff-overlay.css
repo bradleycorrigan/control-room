@@ -49,6 +49,39 @@
   font-weight: var(--text-title-weight);
 }
 
+.diff-overlay-switch {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 28rem;
+}
+
+.diff-overlay-switch .cr-select {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-8);
+}
+
+.diff-overlay-switch .cr-select:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.diff-overlay-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  color: var(--status-error);
+  font-size: var(--text-caption-size);
+}
+
+.diff-overlay-error p {
+  margin: 0;
+}
+
 .diff-overlay-base {
   font-family: var(--font-mono);
   font-size: var(--text-caption-size);

@@ -12,7 +12,7 @@
 /* ============================================================================
    Terminal frame (plan 7, stage B5) — full pane container for xterm.js.
    The terminal fills edge to edge on --term-bg with no border/radius.
-   Focus hint appears below as a one-line caption.
+   Focus is a ring; actions sit in a toolbar that shows on hover.
    ========================================================================= */
 
 .terminal-frame {
@@ -138,18 +138,6 @@
   background-color: var(--term-bg);
 }
 
-.terminal-frame-fallback-note {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-4);
-  right: var(--space-4);
-  font-size: var(--text-micro-size);
-  color: var(--status-attention);
-  z-index: var(--layer-raised);
-  font-family: var(--font-mono);
-  line-height: var(--text-micro-line);
-}
-
 .pane-output-wrap {
   position: relative;
   flex: 1;
@@ -197,43 +185,7 @@
   background: var(--surface);
 }
 
-.terminal-frame-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-  height: 32px;
-  flex-shrink: 0;
-  padding: 0 var(--space-8);
-  background: var(--term-bg);
-  border-top: 1px solid var(--border);
-}
-
-.terminal-frame-focus-hint {
-  font-size: var(--text-meta-size);
-  font-weight: var(--text-meta-weight);
-  color: var(--text-meta-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-ui);
-  line-height: var(--text-meta-line);
-}
-
-/* A failed split/switch/close briefly replaces the hint text (plan 7,
-   TerminalFrame's "add terminal" control) rather than opening a toast —
-   this component has no toast channel of its own. */
-.terminal-frame-focus-hint-error {
-  color: var(--status-error);
-}
-
-.terminal-frame-footer-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-/* Plan 7, Stage B5 — ⌘⏎ or the footer button expands the terminal to fill the
+/* Plan 7, Stage B5 — ⌘⏎ or the Expand button expands the terminal to fill the
    window; the header stays, the rest of the app fades back. */
 .terminal-frame-maximized {
   position: fixed;
@@ -250,4 +202,74 @@
   inset: 0;
   z-index: var(--layer-overlay);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+/* A failed split or switch, or the read-only fallback: one quiet line across
+   the top, only while there is something to say. */
+.terminal-frame-note {
+  flex-shrink: 0;
+  padding: var(--space-4) var(--space-12);
+  background: var(--term-bg);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+}
+
+.terminal-frame-note-error {
+  color: var(--status-error);
+}
+
+/* Keystrokes go to the agent: the small label says so. The accent ring that
+   used to outline the frame is gone (27 Nov: the user disliked it). */
+.terminal-frame-focus-label {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-12);
+  z-index: var(--layer-raised);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--term-bg);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+/* The toolbar takes the label's place while the pointer is over the frame. */
+.terminal-frame:hover .terminal-frame-focus-label {
+  opacity: 0;
+}
+
+.terminal-frame-toolbar {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-16);
+  z-index: calc(var(--layer-raised) + 1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-popover);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.terminal-frame:hover .terminal-frame-toolbar,
+.terminal-frame-toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The find bar sits in the same corner, so it takes over while open. */
+.terminal-frame-body:has(.terminal-search) .terminal-frame-toolbar {
+  display: none;
 }

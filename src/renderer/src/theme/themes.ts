@@ -22,12 +22,15 @@ import { mix, withAlpha, nudgeForContrast, oklch } from './color'
  */
 const STATUS_FAMILY: Record<'dark' | 'light', Omit<StatusColors, 'idle'>> = {
   dark: {
+    // Your turn, already read: the same green family gone muted and grey.
+    seen: oklch(0.7, 0.045, 160),
     working: oklch(0.76, 0.11, 252),
     attention: oklch(0.82, 0.13, 78),
     done: oklch(0.78, 0.14, 152),
     error: oklch(0.72, 0.15, 22)
   },
   light: {
+    seen: oklch(0.56, 0.05, 160),
     working: oklch(0.56, 0.15, 258),
     attention: oklch(0.64, 0.15, 62),
     done: oklch(0.57, 0.14, 150),
@@ -79,6 +82,8 @@ export interface StatusColors {
   done: string
   idle: string
   error: string
+  /** Your turn, but read: a muted grey-green. Derived for every theme. */
+  seen: string
 }
 
 export interface Ansi16 {
@@ -106,6 +111,10 @@ export interface Theme {
   isDark: boolean
   bg: string
   bgSunken: string
+  // The window frame the title bar and sidebar sit on: a step under bg in
+  // dark themes (bgSunken is near-black there, too dark for a whole sidebar);
+  // bgSunken itself in light ones.
+  bgFrame: string
   surface: string
   surfaceRaised: string
   border: string
@@ -144,7 +153,7 @@ interface ThemeSeed {
   text: string
   accent: string
   accentFg: string
-  status: StatusColors
+  status: Omit<StatusColors, 'seen'>
   ansi: Ansi16
   // Optional overrides when the theme's own published palette gives a real,
   // named value for one of the derived chrome tokens (e.g. Tokyo Night's
@@ -162,6 +171,53 @@ interface ThemeSeed {
 const TEXT_MIN = 4.55
 const MUTED_MIN = 3.08
 const DOT_MIN = 3.08
+
+// The terminal colours Claude Code's own output leans on: diffs (red, green),
+// the accent and warnings (yellow), links and paths (blue, cyan), dim text
+// (bright black). Each must read on the terminal background.
+export const ANSI_TEXT_KEYS = [
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan'
+] as const
+export const ANSI_TEXT_MIN = 4.5
+export const ANSI_DIM_MIN = 3
+
+/**
+ * Brings a theme's published terminal colours up to the contrast floor
+ * against its terminal background, nudging lightness only so each stays the
+ * same hue. Colours that already clear it come back unchanged. White and
+ * bright white are left alone on light themes: there they are paper
+ * tones, not text. Bright black is Claude Code's dim grey, held to 3:1.
+ */
+function tuneAnsi(ansi: Ansi16, termBg: string, isDark: boolean): Ansi16 {
+  const direction = isDark ? 'lighten' : 'darken'
+  const tuned: Ansi16 = { ...ansi }
+  // A small buffer so rounding never lands a colour exactly on the line.
+  for (const key of ANSI_TEXT_KEYS) {
+    tuned[key] = nudgeForContrast(ansi[key], [termBg], ANSI_TEXT_MIN + 0.05, direction)
+  }
+  if (isDark) {
+    tuned.white = nudgeForContrast(ansi.white, [termBg], ANSI_TEXT_MIN + 0.05, direction)
+    tuned.brightWhite = nudgeForContrast(
+      ansi.brightWhite,
+      [termBg],
+      ANSI_TEXT_MIN + 0.05,
+      direction
+    )
+  }
+  tuned.brightBlack = nudgeForContrast(ansi.brightBlack, [termBg], ANSI_DIM_MIN + 0.05, direction)
+  return tuned
+}
 
 function build(seed: ThemeSeed): Theme {
   const { text, isDark } = seed
@@ -249,6 +305,10 @@ function build(seed: ThemeSeed): Theme {
     isDark,
     bg,
     bgSunken,
+    // Dark themes: the frame (title bar, sidebars) is a step lighter than
+    // the main panel, not darker. 18% toward black read as pitch black and
+    // hid the main panel's rounded corner against it (asked twice).
+    bgFrame: isDark ? mix(bg, '#ffffff', 0.045) : bgSunken,
     surface,
     surfaceRaised,
     border,
@@ -282,7 +342,7 @@ function build(seed: ThemeSeed): Theme {
     // on a light ground noticeably thin. `auto` lets macOS thicken strokes
     // as it does in its own terminals; dark themes stay as they were.
     termFontSmoothing: isDark ? 'antialiased' : 'auto',
-    ansi: seed.ansi
+    ansi: tuneAnsi(seed.ansi, bg, isDark)
   }
 }
 
@@ -638,6 +698,8 @@ const seeds: ThemeSeed[] = [
     name: 'Solarized Light',
     isDark: false,
     bg: '#fdf6e3', // base3
+    // The window frame: a shade under base3, light enough for base01 text.
+    bgSunken: '#f4edda',
     surface: '#eee8d5', // base2
     text: '#586e75', // base01
     textMuted: '#657b83', // base00
@@ -899,11 +961,14 @@ const seeds: ThemeSeed[] = [
     name: 'Tokyo Night Day',
     isDark: false,
     bg: '#e1e2e7', // bg
+    // The window frame. A shade under bg; fg and the accent sit a step darker than
+    // upstream so text and switches still clear 4.5:1 and 3:1 on it.
+    bgSunken: '#dbdde4',
     surface: '#d0d5e3', // bg_dark
-    text: '#3760bf', // fg
+    text: '#3359b5', // fg
     textMuted: '#6172b0', // fg_dark
     textFaint: '#848cb5', // comment
-    accent: '#2e7de9', // blue
+    accent: '#2a74d9', // blue
     accentFg: '#e1e2e7',
     status: {
       working: '#007197', // cyan
@@ -1003,6 +1068,491 @@ const seeds: ThemeSeed[] = [
       brightMagenta: '#8f3f71',
       brightCyan: '#427b58',
       brightWhite: '#3c3836'
+    }
+  },
+  {
+    id: 'catppuccin-macchiato',
+    name: 'Catppuccin Macchiato',
+    isDark: true,
+    bg: '#24273a', // base
+    bgSunken: '#181926', // crust
+    surface: '#363a4f', // surface0
+    surfaceRaised: '#494d64', // surface1
+    border: '#494d64', // surface1
+    borderStrong: '#5b6078', // surface2
+    text: '#cad3f5', // text
+    textMuted: '#a5adcb', // subtext0
+    textFaint: '#6e738d', // overlay0
+    accent: '#c6a0f6', // mauve
+    accentFg: '#24273a', // base
+    status: {
+      working: '#91d7e3', // sky
+      attention: '#eed49f', // yellow
+      done: '#a6da95', // green
+      idle: '#6e738d', // overlay0
+      error: '#ed8796' // red
+    },
+    ansi: {
+      black: '#494d64', // surface1
+      red: '#ed8796',
+      green: '#a6da95',
+      yellow: '#eed49f',
+      blue: '#8aadf4',
+      magenta: '#f5bde6', // pink
+      cyan: '#8bd5ca', // teal
+      white: '#b8c0e0', // subtext1
+      brightBlack: '#5b6078', // surface2
+      brightRed: '#ed8796',
+      brightGreen: '#a6da95',
+      brightYellow: '#eed49f',
+      brightBlue: '#8aadf4',
+      brightMagenta: '#f5bde6',
+      brightCyan: '#8bd5ca',
+      brightWhite: '#a5adcb' // subtext0
+    }
+  },
+  {
+    id: 'rose-pine-moon',
+    name: 'Rosé Pine Moon',
+    isDark: true,
+    bg: '#232136', // base
+    surface: '#393552', // overlay
+    text: '#e0def4', // text
+    textMuted: '#908caa', // subtle
+    textFaint: '#6e6a86', // muted
+    accent: '#c4a7e7', // iris
+    accentFg: '#232136', // base
+    status: {
+      working: '#9ccfd8', // foam
+      attention: '#f6c177', // gold
+      done: '#3e8fb0', // pine
+      idle: '#6e6a86', // muted
+      error: '#eb6f92' // love
+    },
+    ansi: {
+      black: '#393552', // overlay
+      red: '#eb6f92', // love
+      green: '#3e8fb0', // pine
+      yellow: '#f6c177', // gold
+      blue: '#9ccfd8', // foam
+      magenta: '#c4a7e7', // iris
+      cyan: '#ea9a97', // rose
+      white: '#e0def4', // text
+      brightBlack: '#6e6a86', // muted
+      brightRed: '#eb6f92',
+      brightGreen: '#3e8fb0',
+      brightYellow: '#f6c177',
+      brightBlue: '#9ccfd8',
+      brightMagenta: '#c4a7e7',
+      brightCyan: '#ea9a97',
+      brightWhite: '#e0def4'
+    }
+  },
+  {
+    id: 'github-dark',
+    name: 'GitHub Dark',
+    isDark: true,
+    bg: '#0d1117', // canvas.default
+    surface: '#161b22', // canvas.subtle
+    text: '#e6edf3', // fg.default
+    textMuted: '#9198a1', // fg.muted
+    textFaint: '#7d8590', // fg.subtle
+    accent: '#58a6ff', // accent.fg
+    accentFg: '#0d1117',
+    status: {
+      working: '#39c5cf', // ansi cyan
+      attention: '#d29922', // attention.fg
+      done: '#3fb950', // success.fg
+      idle: '#7d8590', // fg.subtle
+      error: '#ff7b72' // danger.fg
+    },
+    ansi: {
+      black: '#484f58',
+      red: '#ff7b72',
+      green: '#3fb950',
+      yellow: '#d29922',
+      blue: '#58a6ff',
+      magenta: '#bc8cff',
+      cyan: '#39c5cf',
+      white: '#b1bac4',
+      brightBlack: '#6e7681',
+      brightRed: '#ffa198',
+      brightGreen: '#56d364',
+      brightYellow: '#e3b341',
+      brightBlue: '#79c0ff',
+      brightMagenta: '#d2a8ff',
+      brightCyan: '#56d4dd',
+      brightWhite: '#f0f6fc'
+    }
+  },
+  {
+    id: 'solarized-dark',
+    name: 'Solarized Dark',
+    isDark: true,
+    bg: '#002b36', // base03
+    surface: '#073642', // base02
+    text: '#93a1a1', // base1 (the emphasis tone; base0 is borderline on base02)
+    textMuted: '#839496', // base0
+    textFaint: '#657b83', // base00
+    accent: '#268bd2', // blue
+    accentFg: '#002b36',
+    status: {
+      working: '#2aa198', // cyan
+      attention: '#b58900', // yellow
+      done: '#859900', // green
+      idle: '#586e75', // base01
+      error: '#dc322f' // red
+    },
+    ansi: {
+      black: '#073642', // base02
+      red: '#dc322f',
+      green: '#859900',
+      yellow: '#b58900',
+      blue: '#268bd2',
+      magenta: '#d33682',
+      cyan: '#2aa198',
+      white: '#eee8d5', // base2
+      brightBlack: '#002b36', // base03
+      brightRed: '#cb4b16', // orange
+      brightGreen: '#586e75', // base01
+      brightYellow: '#657b83', // base00
+      brightBlue: '#839496', // base0
+      brightMagenta: '#6c71c4', // violet
+      brightCyan: '#93a1a1', // base1
+      brightWhite: '#fdf6e3' // base3
+    }
+  },
+  {
+    id: 'ayu-dark',
+    name: 'Ayu Dark',
+    isDark: true,
+    bg: '#0b0e14', // ui.bg
+    surface: '#131721', // ui.line / panel
+    text: '#bfbdb6', // editor.fg
+    textMuted: '#8a9199', // ui.fg
+    textFaint: '#565b66', // syntax.comment
+    accent: '#e6b450', // common.accent
+    accentFg: '#0b0e14',
+    status: {
+      working: '#59c2ff', // syntax.entity
+      attention: '#e6b450', // accent
+      done: '#aad94c', // syntax.string
+      idle: '#565b66', // syntax.comment
+      error: '#d95757' // common.error
+    },
+    ansi: {
+      black: '#1e232b',
+      red: '#ea6c73',
+      green: '#7fd962',
+      yellow: '#f9af4f',
+      blue: '#53bdfa',
+      magenta: '#cda1fa',
+      cyan: '#90e1c6',
+      white: '#c7c7c7',
+      brightBlack: '#686868',
+      brightRed: '#f07178',
+      brightGreen: '#aad94c',
+      brightYellow: '#ffb454',
+      brightBlue: '#59c2ff',
+      brightMagenta: '#d2a6ff',
+      brightCyan: '#95e6cb',
+      brightWhite: '#ffffff'
+    }
+  },
+  {
+    id: 'vesper',
+    name: 'Vesper',
+    isDark: true,
+    bg: '#101010', // background
+    surface: '#1c1c1c', // panel, between the background and the 282828 border tone
+    text: '#e6e6e6', // foreground, a step under the published #ffffff
+    textMuted: '#a0a0a0', // muted
+    textFaint: '#7e7e7e', // dim
+    accent: '#ffc799', // orange
+    accentFg: '#101010',
+    status: {
+      working: '#b9aeda', // blue
+      attention: '#ffc799', // orange
+      done: '#99ffe4', // mint
+      idle: '#7e7e7e', // dim
+      error: '#ff8080' // red
+    },
+    ansi: {
+      black: '#101010',
+      red: '#f5a191',
+      green: '#90b99f',
+      yellow: '#e6b99d',
+      blue: '#aca1cf',
+      magenta: '#e29eca',
+      cyan: '#ea83a5',
+      white: '#a0a0a0',
+      brightBlack: '#7e7e7e',
+      brightRed: '#ff8080',
+      brightGreen: '#99ffe4',
+      brightYellow: '#ffc799',
+      brightBlue: '#b9aeda',
+      brightMagenta: '#ecaad6',
+      brightCyan: '#f591b2',
+      brightWhite: '#ffffff'
+    }
+  },
+  {
+    id: 'kanagawa-dragon',
+    name: 'Kanagawa Dragon',
+    isDark: true,
+    bg: '#181616', // dragonBlack3
+    surface: '#282727', // dragonBlack4
+    text: '#c5c9c5', // dragonWhite
+    textMuted: '#a6a69c', // dragonGray
+    textFaint: '#737c73', // dragonAsh
+    accent: '#8ba4b0', // dragonBlue
+    accentFg: '#181616',
+    status: {
+      working: '#8ea4a2', // dragonAqua
+      attention: '#c4b28a', // dragonYellow
+      done: '#8a9a7b', // dragonGreen
+      idle: '#737c73', // dragonAsh
+      error: '#c4746e' // dragonRed
+    },
+    ansi: {
+      black: '#0d0c0c', // dragonBlack0
+      red: '#c4746e',
+      green: '#8a9a7b',
+      yellow: '#c4b28a',
+      blue: '#8ba4b0',
+      magenta: '#a292a3',
+      cyan: '#8ea4a2',
+      white: '#c8c093', // oldWhite
+      brightBlack: '#a6a69c',
+      brightRed: '#e46876', // waveRed
+      brightGreen: '#87a987', // springGreen
+      brightYellow: '#e6c384', // carpYellow
+      brightBlue: '#7fb4ca', // springBlue
+      brightMagenta: '#938aa9', // springViolet1
+      brightCyan: '#7aa89f', // waveAqua2
+      brightWhite: '#c5c9c5'
+    }
+  },
+  {
+    id: 'flexoki-dark',
+    name: 'Flexoki Dark',
+    isDark: true,
+    bg: '#1c1b1a', // black-950 (bg-2)
+    surface: '#282726', // black-900 (ui)
+    text: '#cecdc3', // base-200
+    textMuted: '#878580', // base-500
+    textFaint: '#575653', // base-700
+    accent: '#4385be', // blue-400
+    accentFg: '#100f0f', // black
+    status: {
+      working: '#3aa99f', // cyan-400
+      attention: '#d0a215', // yellow-400
+      done: '#879a39', // green-400
+      idle: '#575653', // base-700
+      error: '#d14d41' // red-400
+    },
+    ansi: {
+      black: '#100f0f',
+      red: '#d14d41',
+      green: '#879a39',
+      yellow: '#d0a215',
+      blue: '#4385be',
+      magenta: '#ce5d97',
+      cyan: '#3aa99f',
+      white: '#cecdc3',
+      brightBlack: '#575653',
+      brightRed: '#e8705f', // red-300
+      brightGreen: '#a0af54', // green-300
+      brightYellow: '#dfb431', // yellow-300
+      brightBlue: '#66a0c8', // blue-300
+      brightMagenta: '#e47da8', // magenta-300
+      brightCyan: '#5abdac', // cyan-300
+      brightWhite: '#fffcf0' // paper
+    }
+  },
+  {
+    id: 'everforest-light',
+    name: 'Everforest Light',
+    isDark: false,
+    bg: '#fdf6e3', // bg0
+    surface: '#f4f0d9', // bg1
+    text: '#5c6a72', // fg
+    textMuted: '#708089', // grey2 (published #829181 is under 3:1 on bg)
+    textFaint: '#939f91', // grey1
+    accent: '#8da101', // green
+    accentFg: '#fdf6e3',
+    status: {
+      working: '#3a94c5', // blue
+      attention: '#dfa000', // yellow
+      done: '#8da101', // green
+      idle: '#939f91', // grey1
+      error: '#f85552' // red
+    },
+    ansi: {
+      black: '#5c6a72',
+      red: '#f85552',
+      green: '#8da101',
+      yellow: '#dfa000',
+      blue: '#3a94c5',
+      magenta: '#df69ba',
+      cyan: '#35a77c', // aqua
+      white: '#939f91',
+      brightBlack: '#829181', // grey2
+      brightRed: '#f85552',
+      brightGreen: '#8da101',
+      brightYellow: '#dfa000',
+      brightBlue: '#3a94c5',
+      brightMagenta: '#df69ba',
+      brightCyan: '#35a77c',
+      brightWhite: '#a6b0a0' // grey0
+    }
+  },
+  {
+    id: 'ayu-light',
+    name: 'Ayu Light',
+    isDark: false,
+    bg: '#fcfcfc', // ui.bg
+    surface: '#f3f4f5', // ui.panel.bg
+    text: '#5c6166', // editor.fg
+    textMuted: '#787b80', // ui.fg
+    textFaint: '#8a9199', // syntax.comment
+    accent: '#e0660a', // common.accent (#ff9940), a step darker for 3:1 on the window frame
+    accentFg: '#fcfcfc',
+    status: {
+      working: '#399ee6', // syntax.entity
+      attention: '#f2ae49', // syntax.func
+      done: '#86b300', // syntax.string
+      idle: '#8a9199',
+      error: '#e65050' // common.error
+    },
+    ansi: {
+      black: '#000000',
+      red: '#ea6c6d',
+      green: '#6cbf43',
+      yellow: '#eca944',
+      blue: '#3199e1',
+      magenta: '#9e75c7',
+      cyan: '#46ba94',
+      white: '#bababa',
+      brightBlack: '#686868',
+      brightRed: '#f07171',
+      brightGreen: '#86b300',
+      brightYellow: '#f2ae49',
+      brightBlue: '#399ee6',
+      brightMagenta: '#a37acc',
+      brightCyan: '#4cbf99',
+      brightWhite: '#d1d1d1'
+    }
+  },
+  {
+    id: 'flexoki-light',
+    name: 'Flexoki Light',
+    isDark: false,
+    bg: '#fffcf0', // paper
+    surface: '#f2f0e5', // base-50 (bg-2)
+    text: '#100f0f', // black
+    textMuted: '#6f6e69', // base-600
+    textFaint: '#878580', // base-500
+    accent: '#205ea6', // blue-600
+    accentFg: '#fffcf0',
+    status: {
+      working: '#24837b', // cyan-600
+      attention: '#ad8301', // yellow-600
+      done: '#66800b', // green-600
+      idle: '#878580', // base-500
+      error: '#af3029' // red-600
+    },
+    ansi: {
+      black: '#100f0f',
+      red: '#af3029',
+      green: '#66800b',
+      yellow: '#ad8301',
+      blue: '#205ea6',
+      magenta: '#a02f6f',
+      cyan: '#24837b',
+      white: '#6f6e69',
+      brightBlack: '#b7b5ac', // base-300
+      brightRed: '#d14d41', // red-400
+      brightGreen: '#879a39',
+      brightYellow: '#d0a215',
+      brightBlue: '#4385be',
+      brightMagenta: '#ce5d97',
+      brightCyan: '#3aa99f',
+      brightWhite: '#fffcf0'
+    }
+  },
+  {
+    id: 'kanagawa-lotus',
+    name: 'Kanagawa Lotus',
+    isDark: false,
+    bg: '#f2ecbc', // lotusWhite3
+    surface: '#e5ddb0', // lotusWhite2
+    text: '#545464', // lotusInk1
+    textMuted: '#716e61', // lotusGray2
+    textFaint: '#8a8980', // lotusGray3
+    accent: '#4d699b', // lotusBlue1
+    accentFg: '#f2ecbc',
+    status: {
+      working: '#597b75', // lotusAqua
+      attention: '#836f4a', // lotusYellow2
+      done: '#6f894e', // lotusGreen
+      idle: '#8a8980', // lotusGray3
+      error: '#c84053' // lotusRed
+    },
+    ansi: {
+      black: '#545464',
+      red: '#c84053',
+      green: '#6f894e',
+      yellow: '#77713f',
+      blue: '#4d699b',
+      magenta: '#b35b79',
+      cyan: '#597b75',
+      white: '#dcd7ba', // lotusGray
+      brightBlack: '#8a8980',
+      brightRed: '#d7474b', // lotusRed2
+      brightGreen: '#6e915f', // lotusGreen2
+      brightYellow: '#836f4a',
+      brightBlue: '#5d57a3', // lotusBlue2
+      brightMagenta: '#624c83', // lotusViolet4
+      brightCyan: '#4e8ca2', // lotusTeal1
+      brightWhite: '#43436c' // lotusInk2
+    }
+  },
+  {
+    id: 'claude-code',
+    name: 'Claude Code',
+    isDark: true,
+    bg: '#2b2926', // warm charcoal, the card colour (the page sinks beneath it)
+    surface: '#3a3733',
+    text: '#ece7dd', // warm cream
+    textMuted: '#b3aca0',
+    textFaint: '#7d776d',
+    accent: '#d97757', // Claude's clay orange
+    accentFg: '#1f1d1a',
+    status: {
+      working: '#6fa0d8',
+      attention: '#e0a458',
+      done: '#8fbf6e',
+      idle: '#7d776d',
+      error: '#e5766b'
+    },
+    ansi: {
+      black: '#3d3a36',
+      red: '#e5766b',
+      green: '#8fbf6e',
+      yellow: '#e0a458',
+      blue: '#6fa0d8',
+      magenta: '#c78bbd',
+      cyan: '#5fb8b0',
+      white: '#d8d2c8',
+      brightBlack: '#8a847a', // dim text
+      brightRed: '#f08a7d',
+      brightGreen: '#a5d684',
+      brightYellow: '#ecc468',
+      brightBlue: '#8bb6e8',
+      brightMagenta: '#d9a3d0',
+      brightCyan: '#7fcdc6',
+      brightWhite: '#f5f0e8'
     }
   }
 ]

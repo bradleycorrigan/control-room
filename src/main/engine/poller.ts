@@ -5,6 +5,8 @@ import { sessionsDir } from '../exec/claude'
 import { getState } from '../store/store'
 import { seedNotificationState, notifyOnTransitions } from './notify'
 import { log } from '../log'
+import { maybeTidy } from './tidy'
+import { recordSessionChanges, seedInboxSessions } from './inbox'
 import type { LiveSession } from '../store/types'
 
 // Told, not asking. Status changes arrive as they happen: Claude Code
@@ -49,10 +51,14 @@ async function tick(): Promise<void> {
       // First tick after launch — seed the dedupe map without notifying, or
       // every already-waiting agent would fire a banner on every startup.
       seedNotificationState(sessions)
+      seedInboxSessions(sessions)
     } else if (serialized !== lastSerialized) {
       notifyOnTransitions(previousSessions, sessions)
+      recordSessionChanges(previousSessions, sessions)
     }
     previousSessions = sessions
+    // Opt-in per project; a slow clock of its own, and a no-op for most people.
+    maybeTidy()
 
     if (serialized === lastSerialized) return
     lastSerialized = serialized

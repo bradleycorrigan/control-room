@@ -1,3 +1,4 @@
+import Count from './Count'
 import './primitives.css'
 
 // `string | number` rather than `string`: the terminal text size is a real
@@ -6,6 +7,8 @@ import './primitives.css'
 export interface SegmentedOption<T extends string | number> {
   value: T
   label: string
+  /** A number shown after the label, for "what is in this one". */
+  count?: number
 }
 
 export interface SegmentedControlProps<T extends string | number> {
@@ -37,6 +40,7 @@ export default function SegmentedControl<T extends string | number>({
             onClick={() => onChange(opt.value)}
           >
             {opt.label}
+            {opt.count !== undefined && <Count className="cr-segmented__count" value={opt.count} />}
           </button>
         )
       })}
