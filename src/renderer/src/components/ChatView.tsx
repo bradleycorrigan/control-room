@@ -926,8 +926,10 @@ function MessageTime({ at }: { at: string }): React.JSX.Element | null {
 
 // The block Home and Chat add after a message with files on it
 // (withAttachments, engine/sessions.ts): shown as the files, not the words.
+// Every file line but the last ends in a newline, so a line splits only one
+// way; `(?:- .+\n?)+` let `a- a- …` split many ways (CodeQL js/redos).
 const ATTACHED =
-  /\n*Attached files - read these from disk before you start:\n((?:- .+\n?)+)\nLook at each one above before continuing\.\s*$/
+  /\n*Attached files - read these from disk before you start:\n((?:- [^\n]+\n)*- [^\n]+\n?)\nLook at each one above before continuing\.\s*$/
 const LONG_LINES = 10
 const LONG_CHARS = 700
 

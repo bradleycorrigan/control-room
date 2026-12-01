@@ -406,8 +406,10 @@ function decode(s: string): string {
   })
 }
 
+// An unquoted value can't start or hold a quote: otherwise `""` matches it two
+// ways, and a run of `"" !=` backtracks exponentially (CodeQL js/redos).
 const HTML_TOKEN =
-  /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>|[^<]+|</g
+  /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*)\s*\/?>|[^<]+|</g
 
 function parseHtml(html: string): HNode[] {
   const root: HNode = { tag: '#root', attrs: {}, children: [] }
