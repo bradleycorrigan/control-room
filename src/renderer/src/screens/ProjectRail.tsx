@@ -307,7 +307,9 @@ function NeedsYou({
   onShowAll?: () => void
 }): React.JSX.Element | null {
   const waiting = sessions
-    .filter((s) => wantsYou(s.status) || s.status === 'done')
+    // A finished turn counts only while the session is still in play: once you
+    // mark it done (archive it), it has nothing left to ask of you.
+    .filter((s) => wantsYou(s.status) || (s.status === 'done' && !s.record?.archivedAt))
     .sort(
       (a, b) =>
         attentionRank(a.status) - attentionRank(b.status) ||

@@ -2536,6 +2536,24 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               names.includes('Done session'),
             names.join(' | ') || 'no card'
           )
+          // Marking a just-finished session done takes it out of the box: an
+          // archived session has nothing left to ask of you.
+          await api.invoke('sessions:archive', 'fixture-rec-done')
+          await ctx.refreshSessions()
+          const gone = await until(
+            () =>
+              !$$('.projects-rail-needs-you-name').some((n) => n.textContent === 'Done session'),
+            5000
+          )
+          await api.invoke('sessions:unarchive', 'fixture-rec-done')
+          await ctx.refreshSessions()
+          await check(
+            'a finished session you mark done leaves the sidebar box',
+            gone,
+            $$('.projects-rail-needs-you-name')
+              .map((n) => n.textContent ?? '')
+              .join(' | ')
+          )
           await click(byText('.projects-rail-needs-you-item', 'Waiting session'))
           await until(() => Boolean($('.cr-session-body > .session-detail')), 3000)
           await check(
