@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { MenuItem as SessionCardAction } from './MenuItems'
 import HandoffNoteDialog from './HandoffNoteDialog'
+import DeleteSessionsDialog from './DeleteSessionsDialog'
 import {
   archiveSession,
   unarchiveSession,
@@ -103,6 +104,7 @@ export function useSessionActions({
   onRename
 }: Options): [React.ReactNode, (session: LiveSession) => SessionCardAction[]] {
   const [writingHandoff, setWritingHandoff] = useState<LiveSession | null>(null)
+  const [deleting, setDeleting] = useState<NonNullable<LiveSession['record']> | null>(null)
 
   const [confirmNode, confirm] = useConfirm()
   const editor = useEditorName()
@@ -414,6 +416,21 @@ export function useSessionActions({
               onClick: () => void archive(session, record)
             } satisfies SessionCardAction
           ]),
+      // Once it's done, Archive has gone, and with the worktree gone too the
+      // menu had no way left to get rid of it. Delete ends it for good: it
+      // closes the terminal, can take the worktree with it, and leaves the
+      // lists (History keeps it, as ended).
+      ...(record.archivedAt && !record.deletedAt
+        ? [
+            {
+              label: 'Delete…',
+              icon: 'Trash2',
+              group: 'end',
+              danger: true,
+              onClick: () => setDeleting(record)
+            } satisfies SessionCardAction
+          ]
+        : []),
       ...(record.investigation || record.deletedAt || record.worktreeRemovedAt
         ? []
         : [
@@ -431,6 +448,22 @@ export function useSessionActions({
   const node = (
     <>
       {confirmNode}
+      {deleting && (
+        <DeleteSessionsDialog
+          records={[deleting]}
+          onCancel={() => setDeleting(null)}
+          onDone={(failed) => {
+            setDeleting(null)
+            onChanged()
+            pushToast?.(
+              failed.length === 0
+                ? `${deleting.title} deleted.`
+                : `Couldn't delete ${deleting.title}: ${failed[0].error}`,
+              { tone: failed.length === 0 ? 'success' : 'error' }
+            )
+          }}
+        />
+      )}
       {writingHandoff?.record && (
         <HandoffNoteDialog
           record={writingHandoff.record}

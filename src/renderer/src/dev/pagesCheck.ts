@@ -2525,9 +2525,17 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
 
         // The sidebar's foot names what's waiting on you, a question first,
-        // and opens it.
+        // and opens it. A finished turn is there only while unread, so the
+        // two finished fixture sessions start unread.
         {
-          await until(() => Boolean($('[data-needs-you]')), 3000)
+          const liveKeys =
+            await api.invoke<{ key: string; record: { id: string } | null }[]>('sessions:list')
+          for (const id of ['fixture-rec-ready', 'fixture-rec-done']) {
+            const k = liveKeys.find((l) => l.record?.id === id)?.key
+            if (k) await api.invoke('session:markUnread', k)
+          }
+          await ctx.refreshSessions()
+          await until(() => $$('.projects-rail-needs-you-name').length >= 3, 3000)
           const names = $$('.projects-rail-needs-you-name').map((n) => n.textContent ?? '')
           await check(
             'the sidebar lists the sessions waiting on you, a question first, and one just finished',
@@ -2545,6 +2553,31 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               !$$('.projects-rail-needs-you-name').some((n) => n.textContent === 'Done session'),
             5000
           )
+          // Archived, its menu has Delete back (Archive is gone, so nothing
+          // else could get rid of it). Cancelled here: the fixture keeps it.
+          if ($('[aria-label="List view"]')) await click($('[aria-label="List view"]'))
+          const doneMenu = (): HTMLElement | null =>
+            byText('.sessions-row-title', 'Done session')
+              ?.closest<HTMLElement>('.sessions-row')
+              ?.querySelector<HTMLElement>('.overflow-menu-button[aria-label$=" actions"]') ?? null
+          await until(() => Boolean(doneMenu()), 5000)
+          await click(doneMenu())
+          await until(() => Boolean(byText('[role="menuitem"]', 'Move back to Active')), 2000)
+          const doneItems = $$('[role="menuitem"]')
+            .map((m) => m.textContent ?? '')
+            .join(' | ')
+          await click(byText('[role="menuitem"]', 'Delete…'))
+          const asks = await until(
+            () => ($('.cr-modal')?.textContent ?? '').includes('Delete 1 session?'),
+            2000
+          )
+          await check(
+            'a session marked done offers Delete…, which asks first',
+            doneItems.includes('Delete…') && asks,
+            doneItems
+          )
+          await click(byText('.cr-modal button', 'Cancel'))
+          await until(() => !$('.cr-modal'), 2000)
           await api.invoke('sessions:unarchive', 'fixture-rec-done')
           await ctx.refreshSessions()
           await check(
@@ -2554,6 +2587,34 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               .map((n) => n.textContent ?? '')
               .join(' | ')
           )
+          // Dismiss marks a finished turn read, and a read one leaves the box.
+          // A question has no Dismiss: it can only be answered.
+          const rowOf = (title: string): HTMLElement | null =>
+            byText('.projects-rail-needs-you-name', title)?.closest<HTMLElement>(
+              '.projects-rail-needs-you-row'
+            ) ?? null
+          await until(() => Boolean(rowOf('Ready session')), 5000)
+          const questionHasDismiss = Boolean(
+            rowOf('Waiting session')?.querySelector('button[aria-label="Dismiss"]')
+          )
+          await click(
+            rowOf('Ready session')?.querySelector<HTMLElement>('button[aria-label="Dismiss"]') ??
+              null
+          )
+          const dismissed = await until(() => !rowOf('Ready session'), 5000)
+          await check(
+            'Dismiss takes a finished turn out of the box; a question has no Dismiss',
+            dismissed && !questionHasDismiss,
+            $$('.projects-rail-needs-you-name')
+              .map((n) => n.textContent ?? '')
+              .join(' | ')
+          )
+          const readyKey = (
+            await api.invoke<{ key: string; record: { id: string } | null }[]>('sessions:list')
+          ).find((l) => l.record?.id === 'fixture-rec-ready')?.key
+          if (readyKey) await api.invoke('session:markUnread', readyKey)
+          await ctx.refreshSessions()
+          await until(() => Boolean(rowOf('Ready session')), 5000)
           await click(byText('.projects-rail-needs-you-item', 'Waiting session'))
           await until(() => Boolean($('.cr-session-body > .session-detail')), 3000)
           await check(

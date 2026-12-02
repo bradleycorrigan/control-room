@@ -1,6 +1,7 @@
 import { attentionRank, wantsYou, type Project, type LiveSession } from '../../../main/store/types'
-import { addProject } from '../api'
+import { acknowledgeSession, addProject } from '../api'
 import Icon from '../components/primitives/Icon'
+import { IconButton } from '../components/primitives'
 import StatusDot from '../components/primitives/StatusDot'
 import Count from '../components/primitives/Count'
 import SessionPeek from '../components/SessionPeek'
@@ -291,10 +292,22 @@ export default function ProjectRail({
 }
 
 /**
+ * Whether a session belongs in the sidebar's "needs you" box. A question
+ * always does. A finished turn does until you've read it, and never once the
+ * session is marked done: it has nothing left to ask of you.
+ */
+function needsYou(s: LiveSession): boolean {
+  if (s.status === 'needs_attention') return true
+  if (s.status !== 'ready' && s.status !== 'done') return false
+  return s.unread && !s.record?.archivedAt
+}
+
+/**
  * The bottom of the sidebar: what's waiting on you, wherever you are in the
- * list. A question first, then turns that just finished (done, for its first
- * 30 minutes), most recent first; the rest are one click away. Not the older
- * "your turn" sessions: there are dozens, and a box always full means nothing.
+ * list. A question first, then turns that just finished and you haven't read,
+ * most recent first; the rest are one click away. A finished turn leaves once
+ * you've read it, or dismissed it here (which marks it read), or marked the
+ * session done. A question stays until it's answered.
  * Not shown when nothing is waiting.
  */
 function NeedsYou({
@@ -307,9 +320,7 @@ function NeedsYou({
   onShowAll?: () => void
 }): React.JSX.Element | null {
   const waiting = sessions
-    // A finished turn counts only while the session is still in play: once you
-    // mark it done (archive it), it has nothing left to ask of you.
-    .filter((s) => wantsYou(s.status) || (s.status === 'done' && !s.record?.archivedAt))
+    .filter(needsYou)
     .sort(
       (a, b) =>
         attentionRank(a.status) - attentionRank(b.status) ||
@@ -323,22 +334,36 @@ function NeedsYou({
       </h3>
       <div className="projects-rail-needs-you-list">
         {waiting.slice(0, NEEDS_YOU_SHOWN).map((session) => (
-          <button
-            key={session.key}
-            type="button"
-            className="projects-rail-needs-you-item"
-            title={sessionTitle(session)}
-            onClick={(e) => onOpenSession?.(session.key, e.metaKey || e.ctrlKey)}
-          >
-            <StatusDot
-              status={session.status}
-              size={8}
-              read={!session.unread}
-              aria-label={session.unread ? 'unread' : undefined}
-            />
-            <span className="projects-rail-needs-you-name">{sessionTitle(session)}</span>
-            <span className="projects-rail-needs-you-status">{STATUS_WORDS[session.status]}</span>
-          </button>
+          <div key={session.key} className="projects-rail-needs-you-row">
+            <button
+              type="button"
+              className="projects-rail-needs-you-item"
+              title={sessionTitle(session)}
+              onClick={(e) => onOpenSession?.(session.key, e.metaKey || e.ctrlKey)}
+            >
+              <StatusDot
+                status={session.status}
+                size={8}
+                read={!session.unread}
+                aria-label={session.unread ? 'unread' : undefined}
+              />
+              <span className="projects-rail-needs-you-name">{sessionTitle(session)}</span>
+              <span className="projects-rail-needs-you-status">{STATUS_WORDS[session.status]}</span>
+            </button>
+            {/* A question can't be waved away, only answered. */}
+            {session.status !== 'needs_attention' && (
+              <span className="projects-rail-needs-you-dismiss">
+                <IconButton
+                  icon="X"
+                  label="Dismiss"
+                  tooltip="Dismiss (marks it read)"
+                  size={28}
+                  variant="ghost"
+                  onClick={() => void acknowledgeSession(session.key)}
+                />
+              </span>
+            )}
+          </div>
         ))}
       </div>
       {onShowAll && waiting.length > NEEDS_YOU_SHOWN && (

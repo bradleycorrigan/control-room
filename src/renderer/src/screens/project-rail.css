@@ -318,7 +318,38 @@
   flex-direction: column;
 }
 
+.projects-rail-needs-you-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.projects-rail-needs-you-row:hover {
+  background: var(--surface-raised);
+}
+
+/* Present always, so the status word never moves; it shows on hover or focus,
+   as the Inbox row's Clear does. */
+.projects-rail-needs-you-dismiss {
+  flex: 0 0 28px;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.projects-rail-needs-you-row:hover .projects-rail-needs-you-dismiss,
+.projects-rail-needs-you-row:focus-within .projects-rail-needs-you-dismiss {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .projects-rail-needs-you-dismiss {
+    transition: none;
+  }
+}
+
 .projects-rail-needs-you-item {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -333,10 +364,6 @@
   line-height: var(--text-label-line);
   text-align: left;
   cursor: pointer;
-}
-
-.projects-rail-needs-you-item:hover {
-  background: var(--surface-raised);
 }
 
 .projects-rail-needs-you-name {
