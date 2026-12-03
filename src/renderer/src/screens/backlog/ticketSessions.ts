@@ -8,6 +8,11 @@ export interface ComposerSeed {
   title: string
   /** Jira project key — the composer remembers which repo you start these in. */
   jiraProject: string
+  /**
+   * The ticket it was started from. The new session is linked to it, so the
+   * link holds when the session is renamed and its title no longer has the key.
+   */
+  issueKey?: string
 }
 
 /** A session that belongs to a ticket: linked to it, or named after it. */
@@ -75,7 +80,8 @@ export function seedFor(issue: JiraIssue): ComposerSeed {
     prompt: `${issue.key}: ${issue.summary}${description}\n\nJira: ${issue.url}`,
     branch: branchFor(issue),
     title: `${issue.key} ${issue.summary}`,
-    jiraProject: issue.project
+    jiraProject: issue.project,
+    issueKey: issue.key
   }
 }
 

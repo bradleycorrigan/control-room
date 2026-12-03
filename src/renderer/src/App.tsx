@@ -3391,6 +3391,7 @@ function App(): React.JSX.Element {
               initialBranch={composerSeed?.branch}
               initialRunBranch={paletteBranchSeed?.branch}
               initialTitle={composerSeed?.title}
+              ticketKey={composerSeed?.issueKey}
               onSessionCreated={(record, group) => {
                 // Next time, an issue from this Jira project starts in this repo.
                 if (composerSeed?.jiraProject) {

@@ -27,6 +27,7 @@ import {
 } from '../components/primitives'
 import {
   createSession,
+  linkSessionToTicket,
   getAppSettings,
   listCheckoutBranches,
   type CheckoutBranch,
@@ -123,6 +124,11 @@ export interface HomeScreenProps {
   initialBranch?: string
   initialTitle?: string
   /**
+   * The Jira ticket this was started from. The new session is linked to it,
+   * so the link holds after a rename takes the key out of its title.
+   */
+  ticketKey?: string
+  /**
    * Preselects "On a branch" mode with this branch as the run branch, for
    * this sheet only — it does not touch the persisted worktree-choice
    * preference. Used by the command palette's branch presets, alongside
@@ -169,6 +175,7 @@ export default function HomeScreen({
   initialPrompt = '',
   initialBranch = '',
   initialTitle,
+  ticketKey,
   initialRunBranch,
   lockProject = false,
   sessions = [],
@@ -612,6 +619,9 @@ export default function HomeScreen({
         return
       }
 
+      // Before the tab opens: its header reads the link once, on open.
+      if (ticketKey) await linkSessionToTicket(result.record.id, ticketKey).catch(() => null)
+
       setPrompt('')
       setBranch('')
       attach.clear()
@@ -628,6 +638,7 @@ export default function HomeScreen({
   }, [
     prompt,
     initialTitle,
+    ticketKey,
     busy,
     setBusy,
     setError,
