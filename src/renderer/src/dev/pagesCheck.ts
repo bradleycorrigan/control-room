@@ -9222,6 +9222,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // Typing a name offers a new group; picking it puts the name on the chip.
         await click(chip())
         await until(() => Boolean($('.backlog-picker input')), 2000)
+        await check(
+          'the group picker says you can type to create a group',
+          /create/i.test($<HTMLInputElement>('.backlog-picker input')?.placeholder ?? '') &&
+            /Type a name to create a new group/.test($('.backlog-picker')?.textContent ?? ''),
+          $('.backlog-picker')?.textContent ?? 'no picker'
+        )
         $<HTMLInputElement>('.backlog-picker input')?.focus()
         await typeText(`Fresh ${runId}`)
         const offer = await until(() =>

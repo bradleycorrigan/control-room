@@ -1031,6 +1031,8 @@ export default function HomeScreen({
                 <Picker
                   anchor={groupPickerAt}
                   title="Tab group"
+                  placeholder="Find or create a group…"
+                  hint="Type a name to create a new group"
                   placement="bottom-start"
                   options={[
                     { value: '', label: 'No group', checked: !chipGroup },

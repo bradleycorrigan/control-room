@@ -22,6 +22,8 @@ export function Picker({
   onPick,
   onClose,
   custom,
+  placeholder,
+  hint,
   emptyText = 'No match',
   searchHint = 'hidden',
   placement = 'bottom-start',
@@ -34,6 +36,10 @@ export function Picker({
   onClose: () => void
   /** Typed text becomes an option of its own ("Set to 3h"), when this says what it'd set. */
   custom?: (text: string) => string | null
+  /** The search box's prompt (default the title, "Tab group…"). */
+  placeholder?: string
+  /** A quiet line under the list until you type, such as how to make a new one. */
+  hint?: string
   /** Shown when nothing is listed (default "No match"). */
   emptyText?: string
   /** What the search-only options are, for the "N more" line. */
@@ -76,7 +82,7 @@ export function Picker({
         autoFocus
         className="backlog-picker-input"
         aria-label={title}
-        placeholder={`${title}…`}
+        placeholder={placeholder ?? `${title}…`}
         value={filter}
         onChange={(e) => {
           setFilter(e.target.value)
@@ -115,6 +121,7 @@ export function Picker({
           </button>
         ))}
         {shown.length === 0 && <p className="cr-popover-empty">{emptyText}</p>}
+        {!filter.trim() && hint && <p className="cr-popover-empty">{hint}</p>}
         {!filter.trim() && hiddenCount > 0 && (
           <p className="cr-popover-empty">
             {hiddenCount} more ({searchHint}) - type to search
