@@ -58,8 +58,6 @@ import {
   fileAtRevision,
   diffPatch,
   untrackedFiles,
-  removeWorktree as gitRemoveWorktree,
-  pruneWorktrees,
   gitStatus,
   gitStage,
   gitCommit,
@@ -152,6 +150,7 @@ import {
   createSession,
   forkSession,
   deleteSession,
+  removeWorktreeFully,
   retireSessionsInWorktree,
   restoreWorktree,
   type CreateSessionInput,
@@ -417,11 +416,10 @@ export function registerIpcHandlers(): void {
   // not the "never touch the repo" rule for *project* removal above.
   ipcMain.handle('worktrees:remove', async (_evt, projectId: string, worktreePath: string) => {
     const project = getState().projects.find((p) => p.id === projectId)
-    if (!project) return false
-    const ok = await gitRemoveWorktree(project.repoPath, worktreePath)
-    await pruneWorktrees(project.repoPath)
-    if (ok) await retireSessionsInWorktree(worktreePath)
-    return ok
+    if (!project) return { ok: false, error: 'project not found' }
+    const removal = await removeWorktreeFully(project, worktreePath)
+    if (removal.ok) await retireSessionsInWorktree(worktreePath)
+    return removal
   })
 
   ipcMain.handle('sessions:list', async () => {

@@ -49,7 +49,7 @@ import { useStoredState } from './state/useStoredState'
 import { useTabLayout } from './state/useTabLayout'
 import { useTabsPlace } from './state/useTabsPlace'
 import { TabLayoutContext } from './state/TabLayoutContext'
-import { hiddenTabs } from './lib/tabLayout'
+import { hiddenTabs, neighbourTab, nextGroupColour, type GroupChoice } from './lib/tabLayout'
 import { initShotListener, registerShotScreen, registerShotReset } from './dev/shot'
 import { DEFAULT_TERMINAL_FONT_SIZE } from './components/Terminal'
 // Test and gallery code loads only when a check or the gallery asks for it,
@@ -529,11 +529,23 @@ function App(): React.JSX.Element {
 
   // A session made from the composer with a tab group chosen: its tab opens
   // inside that group, at the group's end, the same as moving it there after.
+  // A group named in the composer is made here, with the tab as its first.
   // The tab and its place are set together; the layout would otherwise drop
   // the place of a key that isn't an open tab yet.
   const openSessionInGroup = useCallback(
-    (liveKey: string, groupId?: string) => {
-      const { layout } = tabLayout
+    (liveKey: string, choice?: GroupChoice) => {
+      let { layout } = tabLayout
+      let groupId = choice && 'id' in choice ? choice.id : undefined
+      if (choice && 'name' in choice && !openTabs.includes(liveKey)) {
+        groupId = `g-${Date.now().toString(36)}`
+        layout = {
+          ...layout,
+          groups: [
+            ...layout.groups,
+            { id: groupId, name: choice.name, colour: nextGroupColour(layout), collapsed: false }
+          ]
+        }
+      }
       if (groupId && layout.groups.some((g) => g.id === groupId) && !openTabs.includes(liveKey)) {
         const members = openTabs.filter((k) => layout.groupOf[k] === groupId)
         const last = members[members.length - 1]
@@ -547,21 +559,45 @@ function App(): React.JSX.Element {
     [tabLayout, openTabs, setOpenTabs, replaceTabLayout, openSessionByKey]
   )
 
+  // A tab you can be moved to: its session is live and it isn't folded away.
+  const canOpenTab = useCallback(
+    (key: string) =>
+      sessions.some((s) => s.key === key) && !hiddenTabs(openTabs, tabLayout.layout).has(key),
+    [sessions, openTabs, tabLayout.layout]
+  )
+
   const closeTabs = useCallback(
     (keys: string[]) => {
       rememberClosed(keys)
-      const index = openTabs.findIndex((k) => keys.includes(k))
-      const remaining = openTabs.filter((k) => !keys.includes(k))
-      setOpenTabs(remaining)
+      setOpenTabs(openTabs.filter((k) => !keys.includes(k)))
       if (!openSessionKey || !keys.includes(openSessionKey)) return
       // Like a browser: the tab to the right takes its place, else the left.
-      const live = remaining.filter((k) => sessions.some((s) => s.key === k))
-      const next = live[Math.min(index, live.length - 1)] ?? null
+      const next = neighbourTab(openTabs, keys, canOpenTab)
       setOpenSessionKey(next)
       if (next) setLastOpenedSessionKey(next)
     },
-    [openTabs, openSessionKey, sessions, setOpenTabs, rememberClosed]
+    [openTabs, openSessionKey, canOpenTab, setOpenTabs, rememberClosed]
   )
+
+  // A session that leaves from inside its tab (archived, its worktree
+  // removed, deleted, ended) moves you to the tab beside it, as closing it
+  // would, rather than dropping you on the list. The order is remembered
+  // from while it was still there, since by now its tab may be gone.
+  const tabOrderWhileOpen = useRef<string[]>([])
+  useEffect(() => {
+    if (!openSessionKey) return
+    if (sessions.some((s) => s.key === openSessionKey)) {
+      tabOrderWhileOpen.current = openTabs
+      return
+    }
+    // Not seen yet (a restart before the first poll, a session just made):
+    // nothing has left.
+    if (!tabOrderWhileOpen.current.includes(openSessionKey)) return
+    const next = neighbourTab(tabOrderWhileOpen.current, [openSessionKey], canOpenTab)
+    tabOrderWhileOpen.current = []
+    setOpenSessionKey(next)
+    if (next) setLastOpenedSessionKey(next)
+  }, [sessions, openSessionKey, openTabs, canOpenTab])
   const closeTab = useCallback((key: string) => closeTabs([key]), [closeTabs])
   const closeTabGroup = useCallback(
     (groupId: string) => closeTabs(openTabs.filter((k) => tabLayout.layout.groupOf[k] === groupId)),
@@ -3010,14 +3046,14 @@ function App(): React.JSX.Element {
                           setGridView(false)
                           setView('backlog')
                         }}
-                        onSessionCreated={(record, groupId) => {
+                        onSessionCreated={(record, group) => {
                           refreshSessions()
                           // `LiveSession.key` comes from sessionIdentityCandidates()
                           // (engine/status.ts), which puts `record:<id>` first whenever a
                           // record exists — and a session we just created always has one.
                           // Building the key any other way here matched nothing, so Start
                           // silently dropped you back on the Sessions list.
-                          openSessionInGroup(`record:${record.id}`, groupId)
+                          openSessionInGroup(`record:${record.id}`, group)
                         }}
                         onViewAllProjects={() => setView('projects')}
                         sessions={sessions}
@@ -3355,7 +3391,7 @@ function App(): React.JSX.Element {
               initialBranch={composerSeed?.branch}
               initialRunBranch={paletteBranchSeed?.branch}
               initialTitle={composerSeed?.title}
-              onSessionCreated={(record, groupId) => {
+              onSessionCreated={(record, group) => {
                 // Next time, an issue from this Jira project starts in this repo.
                 if (composerSeed?.jiraProject) {
                   setRepoForJiraProject({
@@ -3368,7 +3404,7 @@ function App(): React.JSX.Element {
                 setShowNewSessionForm(false)
                 setNewSessionProjectId(null)
                 refreshSessions()
-                openSessionInGroup(`record:${record.id}`, groupId)
+                openSessionInGroup(`record:${record.id}`, group)
                 // The sheet closing and a screen changing underneath is not, on its
                 // own, confirmation that anything happened. Say so.
                 pushToast(`Session created: ${record.title}. The agent is starting.`)

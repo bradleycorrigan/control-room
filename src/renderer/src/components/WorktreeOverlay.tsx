@@ -30,6 +30,7 @@ export default function WorktreeOverlay({
   ticket,
   onOpenSession,
   onStartAgent,
+  onResume,
   onRemove,
   onWrapUp,
   onOpenTicket,
@@ -46,11 +47,13 @@ export default function WorktreeOverlay({
   pr?: WorktreePullRequest
   ticket: string | null
   onOpenSession?: () => void
-  /** Only when no session owns this worktree. */
+  /** Only when no session ever ran in this worktree. */
   onStartAgent?: () => void
-  /** Only when nothing is running in it. */
+  /** Only when a session ran here, isn't running, and can start again. */
+  onResume?: () => void
+  /** Only when nothing busy runs in it and the pull request isn't merged. */
   onRemove?: () => void
-  /** Only when the branch's pull request is merged. */
+  /** Only when the branch's pull request is merged: replaces Remove. */
   onWrapUp?: () => void
   onOpenTicket?: (key: string) => void
   pushToast: PushToast
@@ -141,6 +144,11 @@ export default function WorktreeOverlay({
               {onOpenSession && (
                 <Button variant="outlined" size="compact" onClick={onOpenSession}>
                   Open session
+                </Button>
+              )}
+              {onResume && (
+                <Button variant="outlined" size="compact" onClick={onResume}>
+                  Resume
                 </Button>
               )}
               {onStartAgent && (

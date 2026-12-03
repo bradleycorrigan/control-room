@@ -25,6 +25,7 @@
     "verify:status-key-stability": "tsx scripts/verify-status-key-stability.ts",
     "verify:hook-state-cwd": "tsx scripts/verify-hook-state-cwd.ts",
     "verify:local-only-changes": "tsx scripts/verify-local-only-changes.ts",
+    "verify:worktree-removal": "tsx scripts/verify-worktree-removal.ts",
     "verify:container-hooks": "tsx scripts/verify-container-hooks.ts",
     "verify:no-dev-ipc": "tsx scripts/verify-no-dev-ipc.ts",
     "verify:pure-logic": "tsx scripts/verify-pure-logic.ts",

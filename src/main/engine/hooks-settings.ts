@@ -93,6 +93,16 @@ export function buildOurHooksConfig(url: string): HooksConfig {
           { type: 'command' as const, command: CONTAINER_HOOK_COMMAND, timeout: 10 }
         ]
       }
+    ],
+    // A file edit about to happen (editGuard.ts). An investigate session's
+    // first edit in the shared checkout makes it a worktree of its own, so
+    // this may take as long as a `git worktree add`. Not for dev containers:
+    // their files are not the Mac's, so there is nothing to move.
+    PreToolUse: [
+      {
+        matcher: 'Edit|Write|MultiEdit|NotebookEdit',
+        hooks: [{ type: 'http' as const, url: `${url}/pretool`, timeout: 120 }]
+      }
     ]
   }
 }
@@ -104,8 +114,10 @@ export function buildOurHooksConfig(url: string): HooksConfig {
  */
 export function buildContainerHooksConfig(): HooksConfig {
   const config = buildOurHooksConfig('http://127.0.0.1:0/hook')
-  for (const groups of Object.values(config)) {
+  for (const [event, groups] of Object.entries(config)) {
     for (const group of groups) group.hooks = group.hooks.filter((h) => h.type === 'command')
+    config[event] = groups.filter((group) => group.hooks.length > 0)
+    if (config[event].length === 0) delete config[event]
   }
   return config
 }
@@ -122,11 +134,15 @@ export function missingHookEvents(settingsPath: string, url: string): string[] {
   } catch {
     return Object.keys(buildOurHooksConfig(url))
   }
-  return Object.keys(buildOurHooksConfig(url)).filter(
-    (event) =>
-      !(hooks[event] ?? []).some((group) => group.hooks?.some((h) => isOurHttpHook(h))) ||
-      !(hooks[event] ?? []).some((group) => group.hooks?.some((h) => isOurCommandHook(h)))
-  )
+  // An event needs our command hook only where we install one.
+  return Object.entries(buildOurHooksConfig(url))
+    .filter(
+      ([event, ours]) =>
+        !(hooks[event] ?? []).some((group) => group.hooks?.some((h) => isOurHttpHook(h))) ||
+        (ours.some((group) => group.hooks.some((h) => h.type === 'command')) &&
+          !(hooks[event] ?? []).some((group) => group.hooks?.some((h) => isOurCommandHook(h))))
+    )
+    .map(([event]) => event)
 }
 
 export interface HookSettingsResult {

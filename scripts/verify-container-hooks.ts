@@ -121,11 +121,13 @@ async function main(): Promise<void> {
   const config = hooks.buildOurHooksConfig(`http://127.0.0.1:${port}/hook`)
   const stop = config.Stop[0].hooks
   check(
-    'every event gets the Mac hook and the dev container hook',
-    Object.values(config).every((groups) =>
-      groups.every(
-        (g) => g.hooks.some((h) => h.type === 'http') && g.hooks.some((h) => h.type === 'command')
-      )
+    'every event but PreToolUse gets the Mac hook and the dev container hook',
+    Object.entries(config).every(
+      ([event, groups]) =>
+        event === 'PreToolUse' ||
+        groups.every(
+          (g) => g.hooks.some((h) => h.type === 'http') && g.hooks.some((h) => h.type === 'command')
+        )
     ) && stop.length === 2
   )
   const container = hooks.buildContainerHooksConfig()
@@ -147,8 +149,10 @@ async function main(): Promise<void> {
   writeFileSync(settingsPath, JSON.stringify({ hooks: httpOnly }))
   check(
     'an install from before the dev container hook reads as out of date',
+    // PreToolUse is http only (a dev container's files aren't the Mac's), so
+    // an http-only install already has all of it.
     hooks.missingHookEvents(settingsPath, `http://127.0.0.1:${port}/hook`).length ===
-      Object.keys(config).length
+      Object.keys(config).length - 1
   )
   writeFileSync(settingsPath, JSON.stringify({ model: 'opus' }))
   hooks.mergeHooksIntoSettings(settingsPath, `http://127.0.0.1:${port}/hook`)

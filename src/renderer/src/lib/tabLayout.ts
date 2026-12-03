@@ -23,6 +23,9 @@ export interface TabLayout {
   groupOf: Record<string, string>
 }
 
+/** Where a new session's tab goes: a group that exists, or a new one by this name. */
+export type GroupChoice = { id: string } | { name: string }
+
 export const EMPTY_LAYOUT: TabLayout = { pinned: [], colour: {}, groups: [], groupOf: {} }
 
 /** A stored layout from an older or hand-edited copy: anything missing is empty. */
@@ -87,6 +90,22 @@ export function nextGroupColour(layout: TabLayout): LabelId {
   return (
     LABEL_IDS.find((c) => !taken.includes(c)) ?? LABEL_IDS[layout.groups.length % LABEL_IDS.length]
   )
+}
+
+/**
+ * The tab to show once `closing` go, as a browser does: the nearest one to
+ * the right of where they sat, else the nearest to the left. Only tabs
+ * `canOpen` allows count (a live session, not folded away). Null: none left.
+ */
+export function neighbourTab(
+  order: string[],
+  closing: string[],
+  canOpen: (key: string) => boolean
+): string | null {
+  const at = order.findIndex((k) => closing.includes(k))
+  if (at < 0) return null
+  const ok = (k: string): boolean => !closing.includes(k) && canOpen(k)
+  return order.slice(at + 1).find(ok) ?? order.slice(0, at).reverse().find(ok) ?? null
 }
 
 /**

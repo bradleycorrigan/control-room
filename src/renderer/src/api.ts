@@ -109,8 +109,12 @@ export function adoptWorktree(projectId: string, path: string): Promise<SessionR
   return window.api.invoke<SessionRecord | null>('worktrees:adopt', projectId, path)
 }
 
-export function removeWorktree(projectId: string, path: string): Promise<boolean> {
-  return window.api.invoke<boolean>('worktrees:remove', projectId, path)
+/** Deletes the worktree's folder the way `wtrm` does. `error` says why it couldn't. */
+export function removeWorktree(
+  projectId: string,
+  path: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string }>('worktrees:remove', projectId, path)
 }
 
 export function listSessions(): Promise<LiveSession[]> {

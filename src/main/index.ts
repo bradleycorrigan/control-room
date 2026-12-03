@@ -11,8 +11,10 @@ import {
   startHooksEngine,
   stopHooksServer,
   setHookEventListener,
+  setPreToolHandler,
   seedFixtureHookEvents
 } from './engine/hooks-server'
+import { guardEdit } from './engine/editGuard'
 import { checkRequiredBinaries } from './exec/run'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
@@ -207,6 +209,7 @@ if (!gotSingleInstanceLock) {
       // focused. In-app toasts are for results of things the user just clicked.
       triggerImmediateTick()
     })
+    setPreToolHandler(guardEdit)
     const hookPort = await startHooksEngine()
     log.info(hookPort ? 'hooks: engine started' : 'hooks: degraded to polling-only', { hookPort })
 

@@ -77,6 +77,11 @@ export interface SessionRecord {
   // refuses when removeWorktree && worktreePath === project.repoPath, but
   // this is what the UI checks to hide that option rather than let it fail).
   investigation?: boolean
+  // Set when an investigate session started editing files and Control Room
+  // moved it into a worktree of its own (moveInvestigationToWorktree): the
+  // shared checkout it came from. An edit that still lands there is turned
+  // back with the worktree's path again.
+  movedFromCheckout?: string
   // True when `branch` was already checked out somewhere (git allows a branch
   // in one place only), so this session got a worktree at that branch's
   // commit on no branch. `branch` says where it started. Ship pushes the

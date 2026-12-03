@@ -24,8 +24,7 @@ import {
   getDefaultBranch,
   setSparseCheckout,
   hasUncommittedChanges,
-  cleanWorktree,
-  removeWorktree as gitRemoveWorktree,
+  removeWorktreeLikeWtrm,
   pruneWorktrees,
   isBranchCheckedOutElsewhere,
   branchOfWorktree,
@@ -470,6 +469,101 @@ export function withAttachments(
  * `zsh -ic wta` — `-i` sources the whole interactive rc (mise, direnv, fzf,
  * prompt) and inherits the GUI app's broken PATH, with unreliable exit codes.
  */
+/** A branch name from a session's title, or null when the title is only a placeholder. */
+export function branchNameFromTitle(title: string): string | null {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!slug || /^(project-checkout|session-|investigate-)/.test(slug)) return null
+  if (slug.length <= 40) return slug
+  const cut = slug.slice(0, 40)
+  return cut.includes('-') ? cut.slice(0, cut.lastIndexOf('-')) : cut
+}
+
+export type MoveToWorktreeResult =
+  { ok: true; worktreePath: string; branch: string; base: string } | { ok: false; error: string }
+
+// One move per session at a time: Claude can send several edits at once, and
+// each one's hook would otherwise make a worktree of its own.
+const movesInFlight = new Map<string, Promise<MoveToWorktreeResult>>()
+
+/**
+ * An investigate session runs in the project's own checkout, shared with
+ * every other investigate session there. When one starts editing files, this
+ * gives it a worktree and branch of its own, set up as createSession sets one
+ * up, and turns the record into an ordinary worktree session. Claude moves
+ * itself there with EnterWorktree (hooks-server.ts tells it to).
+ */
+export function moveInvestigationToWorktree(recordId: string): Promise<MoveToWorktreeResult> {
+  const pending = movesInFlight.get(recordId)
+  if (pending) return pending
+  const move = doMoveInvestigationToWorktree(recordId).finally(() => movesInFlight.delete(recordId))
+  movesInFlight.set(recordId, move)
+  return move
+}
+
+async function doMoveInvestigationToWorktree(recordId: string): Promise<MoveToWorktreeResult> {
+  const record = getState().sessions.find((s) => s.id === recordId)
+  if (!record) return { ok: false, error: 'session not found' }
+  const project = getState().projects.find((p) => p.id === record.projectId)
+  if (!project) return { ok: false, error: 'project not found' }
+  if (!record.investigation) {
+    return { ok: true, worktreePath: record.worktreePath, branch: record.branch, base: '' }
+  }
+
+  const defaultBranch = await getDefaultBranch(project.repoPath)
+  // A session started on a branch other than the default keeps building on it.
+  const base =
+    record.branch &&
+    record.branch !== defaultBranch &&
+    (await localBranchExists(project.repoPath, record.branch))
+      ? record.branch
+      : (project.worktreeBaseBranch ?? `origin/${defaultBranch}`)
+  if (base.startsWith('origin/') && project.worktreeFetchBeforeCreate !== false) {
+    const fetchedAt = lastFetchedAt.get(project.repoPath) ?? 0
+    if (Date.now() - fetchedAt >= FETCH_CACHE_MS) {
+      const fetched = await fetchOriginResult(project.repoPath)
+      if (fetched.ok) lastFetchedAt.set(project.repoPath, Date.now())
+    }
+  }
+
+  let branch = branchNameFromTitle(record.title) ?? generateBranchName()
+  const taken = async (name: string): Promise<boolean> =>
+    existsSync(`${project.worktreeRoot}/${name.replaceAll('/', '-')}`) ||
+    (await localBranchExists(project.repoPath, name)) ||
+    (await remoteBranchExists(project.repoPath, name))
+  if (await taken(branch)) branch = `${branch}-${randomBytes(2).toString('hex')}`
+  if (await taken(branch)) return { ok: false, error: `branch ${branch} already exists` }
+  const dirName = branch.replaceAll('/', '-')
+  const target = `${project.worktreeRoot}/${dirName}`
+
+  const added = await addWorktreeNewBranchResult(project.repoPath, target, branch, base)
+  if (!added.ok) return { ok: false, error: `git worktree add failed: ${added.error}` }
+
+  if (project.worktreeSparseDirectories && project.worktreeSparseDirectories.length > 0) {
+    await setSparseCheckout(target, project.worktreeSparseDirectories)
+  }
+  await carryIgnoredFiles(project.repoPath, target, project.ignoredFilesMode ?? 'symlink')
+  carryClaudeLocalSettings(project.repoPath, target)
+  await run('mise', ['trust', join(target, 'mise.toml')])
+  await run('direnv', ['allow', target])
+  const { file: workspaceFile } = writeWorkspaceFile(target, project.workspacesDir, dirName)
+
+  mutate((draft) => {
+    const r = draft.sessions.find((s) => s.id === recordId)
+    if (!r) return
+    r.movedFromCheckout = r.worktreePath
+    r.worktreePath = target
+    r.branch = branch
+    r.dirName = dirName
+    r.investigation = false
+    if (workspaceFile) r.workspaceFile = workspaceFile
+  })
+  log.info('sessions: investigate session moved to a worktree', { recordId, branch, base })
+  return { ok: true, worktreePath: target, branch, base }
+}
+
 export async function createSession(input: CreateSessionInput): Promise<CreateSessionResult> {
   const { creationId, projectId, basedOn, model, planMode, effort, attachmentPaths, fork } = input
   let investigate = input.investigate
@@ -1106,6 +1200,62 @@ export async function retireSessionsInWorktree(worktreePath: string): Promise<vo
   })
 }
 
+export interface WorktreeRemoval {
+  ok: boolean
+  error?: string
+}
+
+/**
+ * Deletes a worktree the way the `wtrm` shell function does. Every removal in
+ * the app comes through here, so none of them leaves a folder behind: the
+ * project's cleanup command (Worktree settings), then removeWorktreeLikeWtrm
+ * (clean, force-remove, prune, check the folder went), then the editor
+ * workspace files of the sessions that ran in it.
+ *
+ * Forces, so callers check for uncommitted changes first unless the person
+ * agreed to lose them. Never called on the main checkout.
+ */
+export async function removeWorktreeFully(
+  project: Project,
+  worktreePath: string
+): Promise<WorktreeRemoval> {
+  const target = worktreePath.replace(/\/+$/, '')
+  if (target === project.repoPath.replace(/\/+$/, '')) {
+    return { ok: false, error: "refusing to delete the main checkout - that's not a worktree" }
+  }
+
+  if (existsSync(target) && project.worktreePreDeleteCommand) {
+    const pre = await run('sh', ['-c', project.worktreePreDeleteCommand], {
+      cwd: target,
+      timeoutMs: 30_000
+    })
+    if (pre.code !== 0) {
+      log.warn('worktree removal: cleanup command failed, removing anyway', {
+        command: project.worktreePreDeleteCommand,
+        code: pre.code,
+        stderr: pre.stderr.trim()
+      })
+    }
+  }
+
+  const removed = await removeWorktreeLikeWtrm(project.repoPath, target)
+  if (!removed.ok) {
+    log.warn('worktree removal: folder survived', { worktreePath: target, error: removed.error })
+    return removed
+  }
+
+  for (const s of getState().sessions) {
+    if (s.worktreePath.replace(/\/+$/, '') !== target || !s.workspaceFile) continue
+    if (!existsSync(s.workspaceFile)) continue
+    try {
+      rmSync(s.workspaceFile)
+    } catch (err) {
+      log.warn('worktree removal: could not delete workspace file', { error: String(err) })
+    }
+  }
+  return { ok: true }
+}
+
 export async function deleteSession(input: DeleteSessionInput): Promise<DeleteSessionResult> {
   const { id, removeWorktree, discardChanges } = input
   const record = getState().sessions.find((s) => s.id === id)
@@ -1138,42 +1288,8 @@ export async function deleteSession(input: DeleteSessionInput): Promise<DeleteSe
   let warning: string | undefined
 
   if (removeWorktree && project) {
-    // Plan 4 §7.2 worktreePreDeleteCommand — a project-specific clean step
-    // (e.g. a build tool's own `clean` target) that runs ahead of the
-    // hardcoded `git clean -xdff` fallback, for build output `git worktree
-    // remove` refuses to walk over on its own.
-    if (project.worktreePreDeleteCommand) {
-      const preDelete = await run('sh', ['-c', project.worktreePreDeleteCommand], {
-        cwd: record.worktreePath,
-        timeoutMs: 30_000
-      })
-      if (preDelete.code !== 0) {
-        log.warn('sessions:delete — worktreePreDeleteCommand failed, continuing anyway', {
-          command: project.worktreePreDeleteCommand,
-          code: preDelete.code,
-          stderr: preDelete.stderr.trim()
-        })
-      }
-    }
-
-    await cleanWorktree(record.worktreePath)
-    await gitRemoveWorktree(project.repoPath, record.worktreePath)
-    await pruneWorktrees(project.repoPath)
-
-    if (existsSync(record.worktreePath)) {
-      warning = `worktree directory survived removal - delete it by hand: ${record.worktreePath}`
-      log.warn('sessions:delete — worktree directory survived removal', {
-        worktreePath: record.worktreePath
-      })
-    }
-
-    if (record.workspaceFile && existsSync(record.workspaceFile)) {
-      try {
-        rmSync(record.workspaceFile)
-      } catch (err) {
-        log.warn('sessions:delete — failed to remove .code-workspace', { error: String(err) })
-      }
-    }
+    const removal = await removeWorktreeFully(project, record.worktreePath)
+    if (!removal.ok) warning = removal.error
   }
 
   // Never hard-delete the record — the history still matters. But mark it

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AttachMenu } from '../components/AttachMenu'
 import { PromptMenu } from '../components/PromptMenu'
 import { SnippetPicker } from '../components/SnippetPicker'
@@ -47,7 +47,7 @@ import { useStoredState } from '../state/useStoredState'
 import { useDevContainer } from '../state/useDevContainer'
 import { Picker } from './backlog/Picker'
 import { useTabLayoutInfo } from '../state/TabLayoutContext'
-import { groupLabel } from '../lib/tabLayout'
+import { groupLabel, nextGroupColour, type GroupChoice } from '../lib/tabLayout'
 import { GroupSwatch } from '../components/TabGroupPill'
 import './home.css'
 import HomeTickets from './HomeTickets'
@@ -105,8 +105,8 @@ export interface HomeScreenProps {
   // exists. Home works without them (the new session still lands under its
   // project everywhere else); they only control what happens right after
   // "Send" is pressed.
-  /** `groupId` is the tab group picked in the composer, when there was one. */
-  onSessionCreated?: (record: SessionRecord, groupId?: string) => void
+  /** `group` is the tab group picked or named in the composer, when there was one. */
+  onSessionCreated?: (record: SessionRecord, group?: GroupChoice) => void
   onViewAllProjects?: () => void
   /**
    * 'page' is the landing screen. 'sheet' is the same composer inside a modal,
@@ -249,8 +249,21 @@ export default function HomeScreen({
   // would point at nothing by the next visit.
   const tabLayout = useTabLayoutInfo()
   const [pickedGroupId, setPickedGroupId] = useState<string | null>(null)
+  // A group typed into the picker. It's made when the session starts, since
+  // a group with no tabs yet would be pruned straight away.
+  const [newGroupName, setNewGroupName] = useState<string | null>(null)
   const [groupPickerAt, setGroupPickerAt] = useState<HTMLElement | null>(null)
   const pickedGroup = tabLayout.groups.find((g) => g.id === pickedGroupId) ?? null
+  const groupChoice = useMemo<GroupChoice | undefined>(
+    () =>
+      pickedGroup ? { id: pickedGroup.id } : newGroupName ? { name: newGroupName } : undefined,
+    [pickedGroup, newGroupName]
+  )
+  const chipGroup = pickedGroup
+    ? { colour: pickedGroup.colour, label: groupLabel(pickedGroup) }
+    : newGroupName
+      ? { colour: nextGroupColour(tabLayout), label: newGroupName }
+      : null
   // "On a branch": the branch to run on (null = the repo's default), and what
   // GitHub said about a picked or pasted one.
   const [runBranch, setRunBranch] = useState<{ projectId: string; name: string } | null>(() =>
@@ -605,7 +618,7 @@ export default function HomeScreen({
       if (background) {
         setNotice(`Started in ${selectedProject?.name ?? 'General'}.`)
       } else {
-        onSessionCreated?.(result.record, pickedGroup?.id)
+        onSessionCreated?.(result.record, groupChoice)
       }
     } catch {
       setError('Failed to start the session.')
@@ -625,7 +638,7 @@ export default function HomeScreen({
     selectedProject,
     model,
     background,
-    pickedGroup,
+    groupChoice,
     onSessionCreated,
     effectiveWorktreeMode,
     runOn,
@@ -997,21 +1010,21 @@ export default function HomeScreen({
           )}
 
           {/* A background session opens no tab, so there is nothing to put in a group. */}
-          {tabLayout.groups.length > 0 && !background && (
+          {!background && (
             <div className="home-composer-menu">
               <button
                 type="button"
                 className="home-add-project-pill home-group-chip"
-                aria-label={`Tab group: ${pickedGroup ? groupLabel(pickedGroup) : 'No group'}`}
+                aria-label={`Tab group: ${chipGroup ? chipGroup.label : 'No group'}`}
                 disabled={busy}
                 onClick={(e) => setGroupPickerAt(e.currentTarget)}
               >
-                {pickedGroup ? (
-                  <GroupSwatch colour={pickedGroup.colour} />
+                {chipGroup ? (
+                  <GroupSwatch colour={chipGroup.colour} />
                 ) : (
                   <Icon name="Layers" size={14} />
                 )}
-                {pickedGroup ? groupLabel(pickedGroup) : 'Group'}
+                {chipGroup ? chipGroup.label : 'Group'}
                 <Icon name="ChevronDown" size={14} />
               </button>
               {groupPickerAt && (
@@ -1020,7 +1033,17 @@ export default function HomeScreen({
                   title="Tab group"
                   placement="bottom-start"
                   options={[
-                    { value: '', label: 'No group', checked: !pickedGroup },
+                    { value: '', label: 'No group', checked: !chipGroup },
+                    ...(newGroupName
+                      ? [
+                          {
+                            value: newGroupName,
+                            label: newGroupName,
+                            icon: <GroupSwatch colour={nextGroupColour(tabLayout)} />,
+                            checked: true
+                          }
+                        ]
+                      : []),
                     ...tabLayout.groups.map((g) => ({
                       value: g.id,
                       label: groupLabel(g),
@@ -1028,7 +1051,18 @@ export default function HomeScreen({
                       checked: g.id === pickedGroup?.id
                     }))
                   ]}
-                  onPick={(id) => setPickedGroupId(id || null)}
+                  // Typing a name that isn't a group yet offers to make one.
+                  custom={(text) =>
+                    text === newGroupName ||
+                    tabLayout.groups.some((g) => groupLabel(g).toLowerCase() === text.toLowerCase())
+                      ? null
+                      : `New group “${text}”`
+                  }
+                  onPick={(value) => {
+                    const existing = tabLayout.groups.some((g) => g.id === value)
+                    setPickedGroupId(existing ? value : null)
+                    setNewGroupName(!value || existing ? null : value)
+                  }}
                   onClose={() => setGroupPickerAt(null)}
                 />
               )}

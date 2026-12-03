@@ -25,6 +25,8 @@ interface Props {
   onOpenTicket?: (key: string) => void
   onOpenSession: (key: string) => void
   onStartAgent: () => void
+  /** Set when a session ran here and can start again. */
+  onResume?: () => void
   onRemove: () => void
   onWrapUp: (prNumber: number) => void
 }
@@ -46,6 +48,7 @@ export default function WorktreeCard({
   onOpenTicket,
   onOpenSession,
   onStartAgent,
+  onResume,
   onRemove,
   onWrapUp
 }: Props): React.JSX.Element {
@@ -78,18 +81,28 @@ export default function WorktreeCard({
     </span>
   )
 
-  // The one thing you'd do next, styled as the main button.
-  // Ready beats a Claude idling at its prompt: that one is only left over.
-  const primary: { label: string; run: () => void } | null =
-    ready && merged
+  // At most two buttons, each with one plain rule:
+  //   carry on  — Open session while Claude runs here, else Resume when a
+  //               session ran here, else Start agent when none ever did;
+  //   remove    — Wrap up when the PR is merged (also deletes the local
+  //               branch), else Remove. Never both. Hidden while Claude is
+  //               busy: removing would pull the folder out from under it.
+  // The main style goes to removal when there's nothing left to do here.
+  const carryOn: { label: string; run: () => void } | null = claude
+    ? { label: 'Open session', run: () => onOpenSession(claude.key) }
+    : onResume
+      ? { label: 'Resume', run: onResume }
+      : !w.sessionId
+        ? { label: 'Start agent', run: onStartAgent }
+        : null
+  const removal: { label: string; run: () => void } | null = busy
+    ? null
+    : merged
       ? { label: 'Wrap up', run: () => onWrapUp(pr!.number) }
-      : ready
-        ? { label: 'Remove', run: onRemove }
-        : claude
-          ? { label: 'Open session', run: () => onOpenSession(claude.key) }
-          : !w.sessionId
-            ? { label: 'Start agent', run: onStartAgent }
-            : null
+      : { label: 'Remove', run: onRemove }
+  const buttons = (ready ? [removal, carryOn] : [carryOn, removal]).filter(
+    (b): b is { label: string; run: () => void } => b !== null
+  )
 
   return (
     <div
@@ -171,27 +184,16 @@ export default function WorktreeCard({
       )}
 
       <div className="cr-worktree-card-actions">
-        {primary && (
-          <button type="button" className="cr-worktree-card-primary" onClick={primary.run}>
-            {primary.label}
+        {buttons.map((b, i) => (
+          <button
+            key={b.label}
+            type="button"
+            className={i === 0 ? 'cr-worktree-card-primary' : undefined}
+            onClick={b.run}
+          >
+            {b.label}
           </button>
-        )}
-        {/* Busy: removing it would pull the folder out from under Claude. */}
-        {!busy && primary?.label !== 'Remove' && (
-          <button type="button" onClick={onRemove}>
-            Remove
-          </button>
-        )}
-        {ready && claude && (
-          <button type="button" onClick={() => onOpenSession(claude.key)}>
-            Open session
-          </button>
-        )}
-        {merged && primary?.label !== 'Wrap up' && !busy && (
-          <button type="button" onClick={() => onWrapUp(pr!.number)}>
-            Wrap up
-          </button>
-        )}
+        ))}
       </div>
     </div>
   )

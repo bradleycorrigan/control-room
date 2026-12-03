@@ -10,23 +10,24 @@ import {
   prStatesForBranches,
   hasUncommittedChanges,
   lastCommitTime,
-  removeWorktreeClean,
   deleteMergedBranch,
   pullRequestsByBranch,
   pruneWorktrees,
   gitStatus,
   uncommittedChanges,
-  removeWorktreeForce,
   headContainedIn
 } from './exec/git'
 import { run } from './exec/run'
-import { log } from './log'
 import { readPromptActivity } from './exec/promptActivity'
 import { killPane } from './exec/tmux'
 import { handoffGitSummary } from './exec/sessionGit'
 import { openInEditor } from './exec/editor'
 import { discoverLiveSessions } from './engine/discovery'
-import { retireSessionsInWorktree, shelveSessionsInWorktree } from './engine/sessions'
+import {
+  removeWorktreeFully,
+  retireSessionsInWorktree,
+  shelveSessionsInWorktree
+} from './engine/sessions'
 import type { LiveSession, PinnedLink } from './store/types'
 
 export interface RemoveWorktreesOutcome {
@@ -157,23 +158,9 @@ export async function removeProjectWorktrees(
     // the worktree from the branch. Only a deleted branch ends them.
     await shelveSessionsInWorktree(wtPath)
     await closePanesIn(wtPath, liveSessions)
-    // The project's cleanup command (Worktree settings), for build output git
-    // would refuse to walk over. A failure is logged and the removal goes on.
-    if (project.worktreePreDeleteCommand && !w.prunable) {
-      const pre = await run('sh', ['-c', project.worktreePreDeleteCommand], {
-        cwd: wtPath,
-        timeoutMs: 30_000
-      })
-      if (pre.code !== 0) {
-        log.warn('worktree removal: cleanup command failed, removing anyway', {
-          code: pre.code,
-          stderr: pre.stderr.trim()
-        })
-      }
-    }
-    const result = dirty
-      ? await removeWorktreeForce(project.repoPath, wtPath)
-      : await removeWorktreeClean(project.repoPath, wtPath)
+    // Cleanup command, build output, the removal itself and the check that
+    // the folder went: the same steps as every other removal.
+    const result = await removeWorktreeFully(project, wtPath)
     if (!result.ok) {
       failed.push({ path: wtPath, reason: result.error ?? 'git worktree remove failed' })
       continue
@@ -363,44 +350,50 @@ export function registerProjectsIpc(): void {
   // "Wrap up" for a worktree whose pull request merged: end its sessions,
   // remove the worktree and delete the local branch. The merge is re-read
   // from GitHub here, never taken from the renderer or the card cache.
-  ipcMain.handle('worktrees:wrapUp', async (_evt, projectId: string, worktreePath: string) => {
-    const fail = (error: string): WrapUpOutcome => ({ ok: false, error, branchDeleted: false })
-    const wt = await projectWorktree(projectId, worktreePath)
-    if (!wt) return fail('Not a worktree of this project.')
-    const listed = await listWorktrees(wt.repoPath)
-    const branch = listed
-      .find((w) => w.path === worktreePath)
-      ?.branch?.replace(/^refs\/heads\//, '')
-    if (!branch) return fail('This worktree has no branch.')
-    const pr = (await pullRequestsByBranch(wt.repoPath)).get(branch)
-    if (pr?.state !== 'MERGED') return fail('Could not confirm the pull request is merged.')
-    if (await hasUncommittedChanges(worktreePath))
-      return fail('This worktree has uncommitted changes. Commit or discard them first.')
+  // Uncommitted changes block it unless `discardChanges`: the confirm dialog
+  // said they would be lost and the person went ahead.
+  ipcMain.handle(
+    'worktrees:wrapUp',
+    async (_evt, projectId: string, worktreePath: string, discardChanges = false) => {
+      const fail = (error: string): WrapUpOutcome => ({ ok: false, error, branchDeleted: false })
+      const wt = await projectWorktree(projectId, worktreePath)
+      if (!wt) return fail('Not a worktree of this project.')
+      const listed = await listWorktrees(wt.repoPath)
+      const branch = listed
+        .find((w) => w.path === worktreePath)
+        ?.branch?.replace(/^refs\/heads\//, '')
+      if (!branch) return fail('This worktree has no branch.')
+      const pr = (await pullRequestsByBranch(wt.repoPath)).get(branch)
+      if (pr?.state !== 'MERGED') return fail('Could not confirm the pull request is merged.')
+      if (!discardChanges && (await hasUncommittedChanges(worktreePath)))
+        return fail('This worktree has uncommitted changes. Commit or discard them first.')
+      const project = getState().projects.find((p) => p.id === projectId)
+      if (!project) return fail('Project not found.')
 
-    const liveSessions = await discoverLiveSessions()
-    const busy = busySessionIn(worktreePath, liveSessions)
-    if (busy)
-      return fail(
-        busy.waiting
-          ? 'Claude is waiting on you in this worktree. Answer it or stop it first.'
-          : 'Claude is still working in this worktree. Let it finish or stop it first.'
-      )
+      const liveSessions = await discoverLiveSessions()
+      const busy = busySessionIn(worktreePath, liveSessions)
+      if (busy)
+        return fail(
+          busy.waiting
+            ? 'Claude is waiting on you in this worktree. Answer it or stop it first.'
+            : 'Claude is still working in this worktree. Let it finish or stop it first.'
+        )
 
-    await retireSessionsInWorktree(worktreePath)
-    await closePanesIn(worktreePath, liveSessions)
-    const removed = await removeWorktreeClean(wt.repoPath, worktreePath)
-    if (!removed.ok) return fail(removed.error ?? 'Could not remove the worktree.')
-    await pruneWorktrees(wt.repoPath)
+      await retireSessionsInWorktree(worktreePath)
+      await closePanesIn(worktreePath, liveSessions)
+      const removed = await removeWorktreeFully(project, worktreePath)
+      if (!removed.ok) return fail(removed.error ?? 'Could not remove the worktree.')
 
-    const branchDeleted = (await deleteMergedBranch(wt.repoPath, branch, pr)).ok
-    return {
-      ok: true,
-      branchDeleted,
-      note: branchDeleted
-        ? undefined
-        : `Kept the branch ${branch}: it has commits that are not on GitHub.`
+      const branchDeleted = (await deleteMergedBranch(wt.repoPath, branch, pr)).ok
+      return {
+        ok: true,
+        branchDeleted,
+        note: branchDeleted
+          ? undefined
+          : `Kept the branch ${branch}: it has commits that are not on GitHub.`
+      }
     }
-  })
+  )
 
   // Pin a session (plan 7 step 3): a session-level preference, independent
   // of a project's own `pinned` above — keeps it at the top of Home's

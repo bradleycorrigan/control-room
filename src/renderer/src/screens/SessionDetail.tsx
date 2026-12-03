@@ -32,6 +32,7 @@ import {
   linkSessionToTicket,
   loadJiraBoard,
   getSessionPullRequest,
+  getSessionDiff,
   type JiraBoardData,
   type PullRequestInfo
 } from '../api'
@@ -326,11 +327,26 @@ export default function SessionDetail({
     terminalStatus === 'no' &&
     canResumeConversation
 
-  // Diff (Part 2.4) — an investigate-mode session has no worktree/branch of
-  // its own (worktreePath is just the project's own repoPath), so there's no
-  // merge base and nothing to diff. Hide the control rather than open a
-  // sheet that can only ever say "no changes".
-  const diffEligible = !!session.record && !session.record.investigation
+  // Diff (Part 2.4). An investigate session runs in the project's own
+  // checkout, so it usually has nothing to show, and the control stays
+  // hidden rather than open a sheet that says "no changes". Its first edit
+  // moves it to a worktree of its own (editGuard.ts), but a change made
+  // through a shell command doesn't, so it shows once that checkout has
+  // changes. Checked when a turn ends or the status changes.
+  const investigation = !!session.record?.investigation
+  const investigationRecordId = investigation ? session.record?.id : undefined
+  const [checkoutChanged, setCheckoutChanged] = useState(false)
+  useEffect(() => {
+    if (!investigationRecordId) return
+    let cancelled = false
+    void getSessionDiff(investigationRecordId).then((d) => {
+      if (!cancelled) setCheckoutChanged((d?.files.length ?? 0) + (d?.untracked.length ?? 0) > 0)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [investigationRecordId, session.status, session.activityAt])
+  const diffEligible = !!session.record && (!investigation || checkoutChanged)
 
   // Ship (plan 7 step 3) — only when the branch actually has something to
   // ship. `undefined` while unchecked keeps the header exactly as it is
@@ -509,6 +525,10 @@ export default function SessionDetail({
   useEffect(() => {
     const handleKey = (e: KeyboardEvent): void => {
       if (terminalFocusedRef.current) return
+      // Handled already: ⌘⏎ also sends from a text box (a ticket comment in
+      // the side panel, a new ticket, a prompt), and that box marks it.
+      // Without this one press sent the comment and expanded the terminal.
+      if (e.defaultPrevented) return
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault()
         setMaximized((m) => !m)

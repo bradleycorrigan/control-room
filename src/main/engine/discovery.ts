@@ -221,6 +221,7 @@ function findRecordMatch(
   records: SessionRecord[],
   claudeSessionId: string | null,
   tmuxPaneId: string | null,
+  tmuxWindowId: string | null,
   cwd: string | null,
   claimedRecordIds: Set<string>
 ): SessionRecord | null {
@@ -243,7 +244,18 @@ function findRecordMatch(
     if (byId) return byId
   }
   if (tmuxPaneId) {
-    const byPane = unclaimed.find((r) => r.tmuxPaneId === tmuxPaneId)
+    // tmux reuses pane ids after a restart, so a pane id alone can name an
+    // old record's pane. It must also be in the same window, and an archived
+    // record never claims a pane this way. Without this, an archived
+    // September session holding `%226` took a new session's status file,
+    // and the new session sat on "needs an answer" while Claude worked.
+    // preStartPaneFor (pre-start.ts) guards the same way.
+    const byPane = unclaimed.find(
+      (r) =>
+        r.tmuxPaneId === tmuxPaneId &&
+        !r.archivedAt &&
+        (!r.tmuxWindowId || !tmuxWindowId || r.tmuxWindowId === tmuxWindowId)
+    )
     if (byPane) return byPane
   }
   if (cwd) {
@@ -506,6 +518,7 @@ export async function discoverLiveSessions(): Promise<LiveSession[]> {
       state.sessions,
       session.sessionId ?? null,
       tmuxJoin?.paneId ?? null,
+      tmuxJoin?.windowId ?? null,
       session.cwd ?? null,
       claimedRecordIds
     )

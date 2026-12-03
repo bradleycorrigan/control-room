@@ -5174,6 +5174,31 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             )
           await wait(400)
         }
+        {
+          // ⌘⏎ in the comment box sends the comment, and only that: the
+          // session's own ⌘⏎ (expand the terminal) once fired as well.
+          const box = $<HTMLTextAreaElement>('.backlog-drawer textarea[aria-label="Add a comment"]')
+          setText(box, 'Sent with the keyboard.')
+          box?.focus()
+          await key('Enter', ['meta'])
+          await check(
+            '⌘⏎ in the ticket panel sends the comment',
+            await until(
+              () =>
+                $$('.backlog-drawer .backlog-comment').some((c) =>
+                  /Sent with the keyboard/.test(c.textContent ?? '')
+                ),
+              3000
+            ),
+            `comments=${$$('.backlog-drawer .backlog-comment').length} box="${box?.value ?? 'none'}"`
+          )
+          await check(
+            'and does not also expand the session',
+            !$('.session-detail-maximized'),
+            'the session expanded'
+          )
+          if ($('.session-detail-maximized')) await click($('.session-detail-maximize-backdrop'))
+        }
         await click($('.session-detail-ticket'))
         await check(
           'clicking the ticket again closes its panel',
@@ -6938,6 +6963,23 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               `groups ${heads.join(' | ')}; running cards ${running
                 .map((c) => c.querySelector('.cr-worktree-card-actions')?.textContent)
                 .join(' | ')}`
+            )
+            // One way to carry on and one way to remove, never two of either.
+            const labels = cards.map((c) =>
+              [...c.querySelectorAll('.cr-worktree-card-actions button')].map(
+                (b) => b.textContent ?? ''
+              )
+            )
+            const count = (ls: string[], words: string[]): number =>
+              ls.filter((l) => words.includes(l)).length
+            await check(
+              'each worktree card offers at most one way to carry on and one way to remove it',
+              labels.every(
+                (ls) =>
+                  count(ls, ['Remove', 'Wrap up']) <= 1 &&
+                  count(ls, ['Open session', 'Resume', 'Start agent']) <= 1
+              ),
+              labels.map((ls) => ls.join('+')).join(' | ')
             )
           }
 
@@ -9173,10 +9215,38 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await ctx.goTo('home')
         await wait(600)
         await check(
-          'with no tab groups, the composer has no Group chip',
-          !chip() && !$('.home-composer-chips')?.textContent?.includes('Group'),
-          $('.home-composer-chips')?.textContent ?? 'no chips'
+          'with no tab groups, the composer still has a Group chip, to make one',
+          /No group/.test(chip()?.getAttribute('aria-label') ?? ''),
+          chip()?.getAttribute('aria-label') ?? 'no chip'
         )
+        // Typing a name offers a new group; picking it puts the name on the chip.
+        await click(chip())
+        await until(() => Boolean($('.backlog-picker input')), 2000)
+        $<HTMLInputElement>('.backlog-picker input')?.focus()
+        await typeText(`Fresh ${runId}`)
+        const offer = await until(() =>
+          Boolean(byText('.backlog-picker [role="option"]', `New group “Fresh ${runId}”`))
+        )
+        await check(
+          'typing a name in the group picker offers a new group',
+          offer,
+          $('.backlog-picker')?.textContent ?? 'no picker'
+        )
+        await click(byText('.backlog-picker [role="option"]', `New group “Fresh ${runId}”`))
+        await check(
+          'picking it puts the new group on the chip, with a colour',
+          await until(
+            () =>
+              chip()?.getAttribute('aria-label') === `Tab group: Fresh ${runId}` &&
+              Boolean(chip()?.querySelector('.cr-session-label-swatch'))
+          ),
+          chip()?.getAttribute('aria-label') ?? 'no chip'
+        )
+        // Back to no group, so the rest starts from a clean composer.
+        await click(chip())
+        await until(() => Boolean(byText('.backlog-picker [role="option"]', 'No group')), 2000)
+        await click(byText('.backlog-picker [role="option"]', 'No group'))
+        await settle()
 
         // Make a group from an open tab, then come back to the composer.
         await openSessionByTitle('Ready session')
@@ -9299,8 +9369,13 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await wait(300)
         await ctx.goTo('home')
         await check(
-          'cleanup: the group is gone and the Group chip is hidden again',
-          await until(() => !chip(), 4000),
+          'cleanup: the group is gone and the Group chip is back on no group',
+          await until(
+            () =>
+              /No group/.test(chip()?.getAttribute('aria-label') ?? '') &&
+              !localStorage.getItem('session-tab-layout')?.includes('"groups":[{'),
+            4000
+          ),
           `${newId ?? 'no id'}; chip ${Boolean(chip())}; layout ${localStorage.getItem('session-tab-layout')}`
         )
         await ctx.goTo('sessions')

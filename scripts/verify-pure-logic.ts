@@ -29,6 +29,7 @@ import { rankFiles } from '../src/renderer/src/lib/fuzzy-files'
 import {
   arrangeTabs,
   hiddenTabs,
+  neighbourTab,
   pruneLayout,
   readLayout,
   type TabLayout
@@ -131,6 +132,15 @@ check(
     'hiddenTabs hides every tab in a collapsed group, the one you are on included',
     hidden.has('b') && hidden.has('d') && hidden.size === 2,
     [...hidden].join(',')
+  )
+  const canOpen = (k: string): boolean => k !== 'x'
+  check(
+    'neighbourTab moves right of a closed tab, skipping ones it can’t open, else left',
+    neighbourTab(['a', 'b', 'x', 'c'], ['b'], canOpen) === 'c' &&
+      neighbourTab(['a', 'b', 'x'], ['b'], canOpen) === 'a' &&
+      neighbourTab(['a', 'b', 'c', 'd'], ['b', 'c'], canOpen) === 'd' &&
+      neighbourTab(['b'], ['b'], canOpen) === null,
+    ''
   )
   const pruned = pruneLayout(layout, ['a', 'c', 'd'])
   check(

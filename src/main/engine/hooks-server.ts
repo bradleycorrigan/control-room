@@ -162,6 +162,13 @@ export function handleContainerEvent(recordId: string, raw: unknown): void {
   onEvent?.(event)
 }
 
+// The PreToolUse hook's answer (editGuard.ts), set at startup: importing it
+// here would loop back through sessions.ts, which imports this file.
+let preToolHandler: ((raw: unknown) => Promise<string>) | null = null
+export function setPreToolHandler(fn: (raw: unknown) => Promise<string>): void {
+  preToolHandler = fn
+}
+
 let onEvent: ((event: NormalizedEvent) => void) | null = null
 export function setHookEventListener(fn: (event: NormalizedEvent) => void): void {
   onEvent = fn
@@ -255,6 +262,33 @@ function startHookServer(port: number): Promise<{ server: Server; port: number }
               dropPrompt(id)
             }
           })
+        })
+        return
+      }
+      // An edit about to happen: let through, or turned back with a worktree
+      // to move to. Never an event of its own: it fires on every edit.
+      if (!container && /^\/hook\/pretool(?:\?|$)/.test(req.url)) {
+        req.on('end', () => {
+          const reply = (text: string): void => {
+            res.writeHead(200, { 'content-type': 'application/json' }).end(text)
+          }
+          let raw: unknown
+          try {
+            raw = JSON.parse(body)
+          } catch {
+            reply('{}')
+            return
+          }
+          if (!preToolHandler) {
+            reply('{}')
+            return
+          }
+          preToolHandler(raw)
+            .then(reply)
+            .catch((err) => {
+              log.error('hooks-server: pretool handler failed', { error: String(err) })
+              reply('{}')
+            })
         })
         return
       }

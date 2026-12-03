@@ -35,7 +35,8 @@ import {
   getProjectDefaultBranch,
   revealProjectInFinder,
   undoWorktreeTidy,
-  wrapUpWorktree
+  wrapUpWorktree,
+  getWorktreeDetail
 } from '../api-projects'
 import ProjectOverviewHeader from '../components/ProjectOverviewHeader'
 import ProjectNotes from '../components/ProjectNotes'
@@ -45,6 +46,7 @@ import {
   listAllWorktrees,
   adoptWorktree,
   removeWorktree,
+  resumeSession,
   listSessionRecordsForProject,
   updateWorktreeDefaults,
   listWorktreePullRequests,
@@ -368,22 +370,53 @@ function OverviewTab({
     }
   }
 
-  const handleRemoveWorktree = async (path: string, sessionTitle?: string): Promise<void> => {
+  // What removing a worktree throws away, for the confirm dialog: nothing,
+  // or "3 uncommitted changes". Read fresh, since the card's flag can be old.
+  const changesLost = async (w: ProjectWorktree): Promise<number> => {
+    if (!w.dirty) return 0
+    const detail = await getWorktreeDetail(project.id, w.path).catch(() => null)
+    return detail?.changeCount ?? 1
+  }
+  const lossLine = (n: number): string =>
+    n === 0 ? '' : ` ${n === 1 ? '1 uncommitted change' : `${n} uncommitted changes`} will be lost.`
+
+  // A session that ran here and can start again: its own open record, or the
+  // one marked done. Needs Claude's id to resume from.
+  const resumableRecord = (w: ProjectWorktree): SessionRecord | undefined => {
+    const id = w.sessionId ?? w.doneSession?.id
+    const record = id ? records.find((r) => r.id === id) : undefined
+    return record?.claudeSessionId && !record.deletedAt ? record : undefined
+  }
+
+  const handleResume = async (record: SessionRecord): Promise<void> => {
+    const result = await resumeSession(record.id).catch(() => null)
+    if (!result?.ok) {
+      pushToast(result?.error ?? `Could not resume ${record.title}.`)
+      return
+    }
+    pushToast(`${record.title} resumed.`)
+    refreshWorktrees()
+    refreshRecords()
+    onSessionsChanged()
+  }
+
+  const handleRemoveWorktree = async (w: ProjectWorktree, sessionTitle?: string): Promise<void> => {
+    const path = w.path
+    const lost = await changesLost(w)
     const confirmed = await confirm({
       title: 'Remove this worktree?',
-      body: sessionTitle
-        ? `${path} will be deleted from disk. Its session, ${sessionTitle}, can't be resumed after this and moves to Ended in History.`
-        : `${path} will be deleted from disk.`,
+      body: `${path} will be deleted from disk.${lossLine(lost)}${
+        sessionTitle
+          ? ` Its session, ${sessionTitle}, can't be resumed after this and moves to Ended in History.`
+          : ''
+      } The branch stays.`,
       confirmLabel: 'Remove worktree',
       danger: true
     })
     if (!confirmed) return
     try {
-      const ok = await removeWorktree(project.id, path)
-      if (!ok) {
-        pushToast(`Could not remove worktree at ${path}.`)
-        return
-      }
+      const res = await removeWorktree(project.id, path)
+      if (!res.ok) pushToast(res.error ?? `Could not remove worktree at ${path}.`)
       refreshWorktrees()
       refreshRecords()
       onSessionsChanged()
@@ -393,23 +426,25 @@ function OverviewTab({
   }
 
   const handleWrapUp = async (
-    path: string,
+    w: ProjectWorktree,
     prNumber: number,
     sessionTitle?: string
   ): Promise<void> => {
+    const path = w.path
+    const lost = await changesLost(w)
     const confirmed = await confirm({
       title: 'Wrap up this worktree?',
       body: `Pull request #${prNumber} is merged. ${
         sessionTitle
           ? `The agent in ${sessionTitle} stops and the session moves to Ended in History. `
           : ''
-      }${path} is deleted from disk and its branch is deleted locally. GitHub keeps everything.`,
+      }${path} is deleted from disk and its branch is deleted locally.${lossLine(lost)} GitHub keeps everything that was pushed.`,
       confirmLabel: 'Wrap up',
       danger: true
     })
     if (!confirmed) return
     try {
-      const res = await wrapUpWorktree(project.id, path)
+      const res = await wrapUpWorktree(project.id, path, lost > 0)
       if (!res.ok) {
         pushToast(res.error ?? `Could not wrap up the worktree at ${path}.`)
         return
@@ -592,8 +627,12 @@ function OverviewTab({
                           }
                           onOpenSession={(key) => onOpenSession(key)}
                           onStartAgent={() => handleAdopt(w.path)}
-                          onRemove={() => handleRemoveWorktree(w.path, sessionTitle ?? undefined)}
-                          onWrapUp={(n) => handleWrapUp(w.path, n, sessionTitle ?? undefined)}
+                          onResume={(() => {
+                            const r = resumableRecord(w)
+                            return r ? () => void handleResume(r) : undefined
+                          })()}
+                          onRemove={() => handleRemoveWorktree(w, sessionTitle ?? undefined)}
+                          onWrapUp={(n) => handleWrapUp(w, n, sessionTitle ?? undefined)}
                         />
                       ))}
                   </div>
@@ -614,6 +653,9 @@ function OverviewTab({
           claudeIn(w) ??
           (w.sessionId ? sessions.find((s) => s.record?.id === w.sessionId) : undefined)
         const running = liveSession !== undefined && isLive(liveSession.status)
+        const busyHere =
+          liveSession?.status === 'working' || liveSession?.status === 'needs_attention'
+        const resumable = resumableRecord(w)
         const pastTitle = w.sessionId
           ? records.find((r) => r.id === w.sessionId)?.title
           : w.doneSession?.title
@@ -637,31 +679,38 @@ function OverviewTab({
                   }
                 : undefined
             }
+            onResume={
+              running || !resumable
+                ? undefined
+                : () => {
+                    close()
+                    void handleResume(resumable)
+                  }
+            }
             onStartAgent={
-              w.sessionId || running
+              w.sessionId || running || resumable
                 ? undefined
                 : () => {
                     close()
                     void handleAdopt(w.path)
                   }
             }
+            // One way to remove it: Wrap up once the PR is merged (it also
+            // deletes the local branch), Remove otherwise. Neither while
+            // Claude is busy in it.
             onRemove={
-              liveSession?.status === 'working' || liveSession?.status === 'needs_attention'
+              busyHere || wrapPr?.state === 'MERGED'
                 ? undefined
                 : () => {
                     close()
-                    void handleRemoveWorktree(w.path, liveSession?.record?.title ?? pastTitle)
+                    void handleRemoveWorktree(w, liveSession?.record?.title ?? pastTitle)
                   }
             }
             onWrapUp={
-              wrapPr?.state === 'MERGED'
+              !busyHere && wrapPr?.state === 'MERGED'
                 ? () => {
                     close()
-                    void handleWrapUp(
-                      w.path,
-                      wrapPr.number,
-                      liveSession?.record?.title ?? pastTitle
-                    )
+                    void handleWrapUp(w, wrapPr.number, liveSession?.record?.title ?? pastTitle)
                   }
                 : undefined
             }

@@ -1,4 +1,5 @@
 import { lstat, realpath, rm, unlink, copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -376,9 +377,37 @@ export async function cleanWorktree(worktreePath: string): Promise<boolean> {
   return res.code === 0
 }
 
-export async function removeWorktree(repoPath: string, dir: string): Promise<boolean> {
+/** `git worktree remove --force` alone. Use removeWorktreeFully (engine/sessions.ts),
+ * which clears build output first and checks the folder went. */
+export async function removeWorktree(repoPath: string, dir: string): Promise<GitOpResult> {
   const res = await run('git', ['-C', repoPath, 'worktree', 'remove', '--force', dir])
-  return res.code === 0
+  if (res.code === 0) return { ok: true }
+  return { ok: false, error: res.stderr.trim() || `git worktree remove exited ${res.code}` }
+}
+
+/**
+ * The git half of the `wtrm` shell function: clear ignored and untracked files
+ * (`git clean -xdff`), `git worktree remove --force`, prune, then check the
+ * folder really went. git drops its record of a worktree before it fails to
+ * delete the folder, so without that check a failed removal looked like
+ * nothing at all and left a folder git no longer knew about.
+ *
+ * Forces: callers check for uncommitted changes first, unless the person
+ * agreed to lose them. Use removeWorktreeFully (engine/sessions.ts), which
+ * adds the project's cleanup command and the editor workspace files.
+ */
+export async function removeWorktreeLikeWtrm(repoPath: string, dir: string): Promise<GitOpResult> {
+  const target = dir.replace(/\/+$/, '')
+  if (existsSync(target)) await cleanWorktree(target)
+  const removed = await removeWorktree(repoPath, target)
+  await pruneWorktrees(repoPath)
+  if (!existsSync(target)) return { ok: true }
+  return {
+    ok: false,
+    error: `The folder survived removal - delete it by hand: ${target}${
+      removed.error ? ` (${removed.error})` : ''
+    }`
+  }
 }
 
 // The "Clean up worktrees" dialog (plan 7 step 2) never forces a removal —

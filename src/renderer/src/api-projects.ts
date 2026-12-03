@@ -72,8 +72,18 @@ export interface WrapUpResult {
 }
 
 /** Ends a merged worktree's sessions, removes it and deletes its local branch. */
-export function wrapUpWorktree(projectId: string, worktreePath: string): Promise<WrapUpResult> {
-  return window.api.invoke<WrapUpResult>('worktrees:wrapUp', projectId, worktreePath)
+export function wrapUpWorktree(
+  projectId: string,
+  worktreePath: string,
+  /** The confirm dialog said its uncommitted changes would be lost. */
+  discardChanges = false
+): Promise<WrapUpResult> {
+  return window.api.invoke<WrapUpResult>(
+    'worktrees:wrapUp',
+    projectId,
+    worktreePath,
+    discardChanges
+  )
 }
 
 /** Pin a session so it sorts first on Home and the Sessions page. */
