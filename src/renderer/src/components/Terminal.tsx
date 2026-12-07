@@ -13,6 +13,7 @@ import {
   terminalAttach,
   terminalDetach,
   terminalInput,
+  terminalBackground,
   terminalResize,
   onTerminalOutput,
   openExternal,
@@ -92,6 +93,19 @@ function searchDecorations(el: HTMLElement | null): ISearchOptions['decorations'
     activeMatchBackground: active,
     activeMatchColorOverviewRuler: active
   }
+}
+
+/** Turns any CSS colour into tmux's `rrrr/gggg/bbbb` form by painting one
+ * pixel, so oklch and named colours work too. Empty when it can't. */
+function cssColourToTmuxRgb(colour: string): string {
+  if (!colour) return ''
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx) return ''
+  ctx.fillStyle = colour
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+  const hex = (n: number): string => n.toString(16).padStart(2, '0').repeat(2)
+  return `${hex(r)}/${hex(g)}/${hex(b)}`
 }
 
 /** Reads the xterm theme from the live CSS custom properties (never a hex
@@ -455,11 +469,15 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // (\e[?997;1n dark, ;2n light). xterm never sends those, so a session
     // started in a dark theme stayed dark after a switch to light: dark
     // diff and prompt backgrounds on a light terminal. We type the report
-    // into tmux's client ourselves; tmux then asks xterm for its new
-    // background and tells every program in the pane that listens.
-    const reportColourScheme = (): void => {
+    // into tmux's client ourselves; tmux then tells every program in the
+    // pane that listens. tmux decides dark or light from the background our
+    // control connection reported, not from xterm, so that goes first.
+    const reportColourScheme = async (): Promise<void> => {
       if (!terminalLiveRef.current) return
       const dark = document.documentElement.style.colorScheme !== 'light'
+      const rgb = cssColourToTmuxRgb(term.options.theme?.background ?? '')
+      if (rgb) await terminalBackground(tmuxSessionName, paneId, rgb)
+      if (disposed) return
       void terminalInput(tmuxSessionName, paneId, `\x1b[?997;${dark ? 1 : 2}n`)
     }
 
@@ -467,7 +485,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       if (disposed) return
       term.options.theme = readXtermTheme(container)
       term.options.minimumContrastRatio = readMinContrast(container)
-      if (attached) reportColourScheme()
+      if (attached) void reportColourScheme()
     })
     themeObserver.observe(document.documentElement, {
       attributes: true,
@@ -613,7 +631,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       })
       // A tmux client kept from an earlier mount may still hold the theme
       // from before a switch made while this terminal was hidden.
-      reportColourScheme()
+      void reportColourScheme()
       onReady?.()
     })()
 

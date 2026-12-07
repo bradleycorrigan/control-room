@@ -26,7 +26,7 @@ import {
   listWindowPanes,
   killPane
 } from './exec/tmux'
-import { attachControlSession, wireLayoutEvents } from './exec/tmux-control'
+import { attachControlSession, getControlSession, wireLayoutEvents } from './exec/tmux-control'
 import {
   commandProgram,
   devContainerAvailability,
@@ -1494,6 +1494,18 @@ export function registerIpcHandlers(): void {
     'terminal:input',
     async (_evt, _tmuxSessionName: string, paneId: string, data: string) => {
       return writePty(paneId, data)
+    }
+  )
+
+  // The pane's background, for programs inside it that ask (see
+  // TmuxControlSession.reportBackground). Waits for the control connection,
+  // which starts just after the attach.
+  ipcMain.handle(
+    'terminal:background',
+    async (_evt, tmuxSessionName: string, paneId: string, rgb: string) => {
+      const r = await attachControlSession(tmuxSessionName)
+      if (!r.ok) return false
+      return getControlSession(tmuxSessionName)?.reportBackground(paneId, rgb) ?? false
     }
   )
 

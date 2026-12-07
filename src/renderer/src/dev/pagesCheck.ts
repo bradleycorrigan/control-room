@@ -10935,7 +10935,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await check(
             'dragging the left edge widens the panel',
             after > before + 60,
-            `before ${Math.round(before)}, after ${Math.round(after)}`
+            `before ${Math.round(before)}, after ${Math.round(after)}, window ${window.innerWidth} (widest allowed is half)`
           )
           await check(
             'and the width is remembered',

@@ -180,6 +180,19 @@ export class TmuxControlSession extends EventEmitter {
     return this.writeCommand(`refresh-client -C ${Math.max(1, cols)}x${Math.max(1, rows)}`)
   }
 
+  /**
+   * Tells tmux this pane's background colour, as `refresh-client -r`. When a
+   * program in the pane asks for the background, tmux answers with what this
+   * connection last reported, not what the terminal on screen says. We never
+   * reported anything, so tmux answered black, and Claude Code stayed in its
+   * dark theme after the app switched to light. `rgb` is `rrrr/gggg/bbbb` hex.
+   */
+  reportBackground(paneId: string, rgb: string): boolean {
+    if (!this.proc || !this.ready) return false
+    if (!/^%\d+$/.test(paneId) || !/^[0-9a-f]{4}\/[0-9a-f]{4}\/[0-9a-f]{4}$/.test(rgb)) return false
+    return this.writeCommand(`refresh-client -r "${paneId}:\\e]11;rgb:${rgb}\\e\\\\"`)
+  }
+
   private writeCommand(cmd: string): boolean {
     if (!this.proc || !this.proc.stdin.writable) return false
     try {

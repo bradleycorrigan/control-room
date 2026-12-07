@@ -855,6 +855,15 @@ export function terminalInput(
   return window.api.invoke<boolean>('terminal:input', tmuxSessionName, paneId, data)
 }
 
+/** Reports the pane's background colour (`rrrr/gggg/bbbb` hex) to tmux. */
+export function terminalBackground(
+  tmuxSessionName: string,
+  paneId: string,
+  rgb: string
+): Promise<boolean> {
+  return window.api.invoke<boolean>('terminal:background', tmuxSessionName, paneId, rgb)
+}
+
 export function terminalResize(
   tmuxSessionName: string,
   cols: number,
