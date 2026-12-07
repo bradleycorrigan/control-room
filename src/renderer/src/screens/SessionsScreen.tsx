@@ -1608,7 +1608,7 @@ export default function SessionsScreen({
   const [hideFinished, setHideFinished] = useStoredState('sessions-hide-finished', false)
   const [prOnly, setPrOnly] = useStoredState('sessions-pr-only', false)
   const [ticketOnly, setTicketOnly] = useStoredState('sessions-ticket-only', false)
-  const { openPr, prOf, prsOf, prTarget, ticketOf } = useSessionLinks(sessions, projects)
+  const { openPr, prsOf, prTarget, ticketOf } = useSessionLinks(sessions, projects)
   const openPrPanel = onOpenSessionPr
     ? (s: LiveSession, pr: SessionPr): void => {
         const target = prTarget(s, pr)
@@ -1649,8 +1649,9 @@ export default function SessionsScreen({
     return sessions.filter((s) => resolveSessionProjectId(s, projects) === effectiveProjectId)
   }, [sessions, effectiveProjectId, projects, attentionOnly])
 
-  // Every word has to appear in the title, branch, project, ticket key or PR
-  // number ("#123" or "123").
+  // Every word has to appear in the title, branch, project, ticket key or the
+  // number of any PR the session has ("#123" or "123"): its branch's PR and
+  // any the agent opened elsewhere.
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const matchesQuery = (s: LiveSession): boolean => {
     if (words.length === 0) return true
@@ -1660,7 +1661,7 @@ export default function SessionsScreen({
       s.record?.branch,
       projects.find((p) => p.id === projectId)?.name,
       ticketOf(s),
-      prOf(s) ? `#${prOf(s)!.number}` : null
+      ...prsOf(s).map((pr) => `#${pr.number}`)
     ]
       .filter(Boolean)
       .join(' ')

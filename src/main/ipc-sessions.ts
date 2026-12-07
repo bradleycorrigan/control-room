@@ -252,6 +252,18 @@ export function registerSessionsIpc(): void {
   // The same for every session at once, for the Sessions list's cards and
   // rows. Transcripts are scanned incrementally and gh answers are cached, so
   // a refresh only reads what's new.
+  // PR numbers each session's transcript says it opened, by record id. Reads
+  // only the cached transcript scan, never gh, so the search box can ask on
+  // every open.
+  ipcMain.handle('sessions:prNumbersAll', async () => {
+    const out: Record<string, number[]> = {}
+    for (const record of getState().sessions) {
+      const numbers = prLinksOf(record).map((l) => l.number)
+      if (numbers.length > 0) out[record.id] = numbers
+    }
+    return out
+  })
+
   ipcMain.handle('sessions:linkedPrsAll', async () => {
     const out: Record<string, Awaited<ReturnType<typeof linkedPullRequests>>> = {}
     for (const record of getState().sessions) {

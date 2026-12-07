@@ -2759,6 +2759,19 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
           await key('Escape')
           await wait(200)
+          // A PR the agent opened in another repo, not its branch's PR.
+          await key('/')
+          await typeText('#8')
+          {
+            const prTitles = $$('.sessions-row .sessions-row-title').map((t) => t.textContent ?? '')
+            await check(
+              'Sessions search finds a session by the number of a PR it opened',
+              prTitles.length === 1 && prTitles[0].includes('Working session'),
+              prTitles.join(' | ')
+            )
+          }
+          await key('Escape')
+          await wait(200)
           await check(
             'Esc in Sessions search clears it',
             search?.value === '' && rowStatuses().length === before,
@@ -4253,9 +4266,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // Code you pasted between ``` draws as a code block, not as the
         // backticks; the words after it stay text in the bubble.
         {
-          const coded = $$<HTMLElement>('[data-chat-you]').find((m) =>
-            m.querySelector('.md-code')
-          )
+          const coded = $$<HTMLElement>('[data-chat-you]').find((m) => m.querySelector('.md-code'))
           const code = coded?.querySelector('.md-code')?.textContent ?? ''
           const words = coded?.querySelector('.cr-chat-you-part')?.textContent ?? ''
           await check(
@@ -9543,6 +9554,28 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             ?.querySelector('.command-palette-match')
             ?.textContent?.toLowerCase() === 'sess'
         )
+        await closePalette()
+
+        // A PR number finds the session that opened it, and says why.
+        await openPalette()
+        await typeText('#8')
+        {
+          const found = await until(() =>
+            $$('.command-palette-item').some(
+              (i) =>
+                (i.textContent ?? '').includes('Working session') &&
+                (i.textContent ?? '').includes('PR #8')
+            )
+          )
+          await check(
+            'typing a PR number finds the session that opened it, with "PR #8" beside its branch',
+            found,
+            $$('.command-palette-item')
+              .slice(0, 4)
+              .map((i) => i.textContent)
+              .join(' | ')
+          )
+        }
         await closePalette()
 
         // "Change theme…": one command, then a theme list inside the palette.

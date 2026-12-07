@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession, Project } from '../../../main/store/types'
 import { themes } from '../theme/themes'
 import { findTicket, listCheckoutBranches, type CheckoutBranch } from '../api-palette'
-import { getJiraStatus } from '../api'
+import { getJiraStatus, listWorktreePullRequests } from '../api'
+import { getAllSessionPrNumbers } from '../api-sessions'
 import { useEditorName } from '../state/useEditorName'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
 import { matchRanges, matchScore, shortcutKeys, splitByRanges } from '../lib/paletteMatch'
@@ -162,6 +163,44 @@ export default function CommandPalette({
     }
   }
 
+  // PR numbers for each session, by record id, so "1630" finds the session
+  // that opened PR #1630: its branch's PR plus any its transcript links.
+  // Both come from caches in main, so this asks again on every open.
+  const [prNumbers, setPrNumbers] = useState<Record<string, number[]>>({})
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    const projectIds = [
+      ...new Set(sessions.map((s) => s.record?.projectId).filter((id): id is string => !!id))
+    ]
+    void (async () => {
+      const [linked, byProject] = await Promise.all([
+        getAllSessionPrNumbers().catch((): Record<string, number[]> => ({})),
+        Promise.all(
+          projectIds.map(
+            async (id) => [id, await listWorktreePullRequests(id).catch(() => ({}))] as const
+          )
+        )
+      ])
+      if (!live) return
+      const branchPrs = new Map(byProject)
+      const out: Record<string, number[]> = {}
+      for (const s of sessions) {
+        const r = s.record
+        if (!r) continue
+        const own = r.branch ? branchPrs.get(r.projectId)?.[r.branch]?.number : undefined
+        const all = [...new Set([...(own ? [own] : []), ...(linked[r.id] ?? [])])]
+        if (all.length > 0) out[r.id] = all
+      }
+      setPrNumbers(out)
+    })()
+    return () => {
+      live = false
+    }
+    // Sessions change every poll; the numbers only need asking once per open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
   // Focus once the dialog has rendered. Not requestAnimationFrame: that never
   // fires while the window is in the background, and typing after ⌘K went
   // nowhere (same bug and fix as the terminal find bar's searchAsk).
@@ -304,12 +343,20 @@ export default function CommandPalette({
         const label = session.record?.title ?? session.agentName ?? session.cwd
         const branch = session.record?.branch ?? ''
         const isTab = openTabKeys.includes(session.key)
+        const prs = (session.record && prNumbers[session.record.id]) || []
+        // A query that is a PR number names the PR beside the branch, so
+        // it's clear why this row matched.
+        const prQuery = searchTerm.replace(/^#/, '')
+        const prHit = /^\d+$/.test(prQuery)
+          ? prs.find((n) => String(n).includes(prQuery))
+          : undefined
+        const sublabel = [branch, prHit ? `PR #${prHit}` : ''].filter(Boolean).join(' · ')
         list.push({
           id: `session:${session.key}`,
           section: isTab ? 'tabs' : 'sessions',
           label,
-          sublabel: branch || undefined,
-          searchText: `${label} ${branch}`,
+          sublabel: sublabel || undefined,
+          searchText: `${label} ${branch} ${prs.map((n) => `#${n}`).join(' ')}`,
           run: () => onSelectSession(session.key)
         })
       }
@@ -424,6 +471,8 @@ export default function CommandPalette({
   }, [
     commandsOnly,
     sessions,
+    prNumbers,
+    searchTerm,
     projects,
     gridViewActive,
     onToggleGrid,

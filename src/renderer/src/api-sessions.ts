@@ -132,6 +132,11 @@ export function getSessionArtifacts(id: string): Promise<TranscriptArtifact[]> {
   return window.api.invoke<TranscriptArtifact[]>('sessions:artifacts', id)
 }
 
+/** PR numbers each session's transcript says it opened, by record id. No gh call. */
+export function getAllSessionPrNumbers(): Promise<Record<string, number[]>> {
+  return window.api.invoke<Record<string, number[]>>('sessions:prNumbersAll')
+}
+
 /** Every session's linked pull requests, keyed by record id; sessions with none are left out. */
 export function getAllLinkedPullRequests(): Promise<Record<string, LinkedPullRequest[]>> {
   return window.api.invoke<Record<string, LinkedPullRequest[]>>('sessions:linkedPrsAll')
