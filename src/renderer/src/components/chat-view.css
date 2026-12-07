@@ -1118,3 +1118,10 @@
   margin: 0;
   color: var(--text-muted);
 }
+
+/* Holds height the conversation just lost, then eases it away (useEaseShrink). */
+.cr-chat-settle {
+  flex: none;
+  height: 0;
+  margin-top: calc(-1 * var(--space-16));
+}

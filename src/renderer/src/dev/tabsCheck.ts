@@ -641,7 +641,16 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
     // Pinned tabs leave their group when pinned, so take the pinned one back out.
     await tabMenu(tabs()[0], 'Remove from group')
     await wait(300)
-    if (!tabs()[0]?.classList.contains('cr-tab--pinned')) await tabMenu(tabs()[0], 'Pin tab')
+    // Out of its group, it moves after the groups, to the end of the strip.
+    const loose = tabs().find((t) => !t.closest('.cr-tab-group'))
+    await check(
+      'a tab out of its group sits after the groups',
+      loose === tabs()[tabs().length - 1],
+      tabs()
+        .map((t) => (t.closest('.cr-tab-group') ? 'g' : 'x'))
+        .join('')
+    )
+    if (loose && !loose.classList.contains('cr-tab--pinned')) await tabMenu(loose, 'Pin tab')
     await wait(300)
 
     await click(groupLabel(), 'right')

@@ -458,9 +458,20 @@ export function readChat(claudeSessionId: string | null, known?: string): ChatRe
       let hit = cache.get(path)
       if (!hit || st.size < hit.offset) {
         // First read, or the file was replaced: start over from the window.
-        const start = Math.max(0, st.size - MAX_BYTES)
-        const parser = new ChatParser()
+        // Pasted images are most of a long session's bytes, so the last 3 MB
+        // of one held 39 messages and the chat couldn't scroll back further
+        // than that. Reach further back, four times as far each try, until
+        // the window holds a full MAX_ENTRIES or starts at the file's start.
+        let window = MAX_BYTES
+        let start = Math.max(0, st.size - window)
+        let parser = new ChatParser()
         parser.push(readFrom(fd, start, st.size))
+        while (start > 0 && parser.entries().length < MAX_ENTRIES) {
+          window *= 4
+          start = Math.max(0, st.size - window)
+          parser = new ChatParser()
+          parser.push(readFrom(fd, start, st.size))
+        }
         hit = {
           size: st.size,
           mtimeMs: st.mtimeMs,

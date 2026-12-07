@@ -123,8 +123,8 @@ check(
   }
   const arranged = arrangeTabs(['a', 'b', 'c', 'd', 'e'], layout)
   check(
-    'arrangeTabs puts pinned tabs first and pulls a group together at its first tab',
-    arranged.join('') === 'eabdc',
+    'arrangeTabs puts pinned tabs first, then groups together, then tabs in no group',
+    arranged.join('') === 'ebdac',
     arranged.join('')
   )
   const hidden = hiddenTabs(arranged, layout)

@@ -42,25 +42,25 @@ export function readLayout(raw: Partial<TabLayout> | null | undefined): TabLayou
 }
 
 /**
- * The order the strip shows: pinned tabs first, then the rest, with each
- * group's tabs pulled together where its first tab sits. Every key in `order`
- * comes back exactly once.
+ * The order the strip shows: pinned tabs first, then the groups, each one's
+ * tabs together in the order the groups first appear, then the tabs in no
+ * group. Every key in `order` comes back exactly once.
  */
 export function arrangeTabs(order: string[], layout: TabLayout): string[] {
   const pinned = order.filter((k) => layout.pinned.includes(k))
   const rest = order.filter((k) => !layout.pinned.includes(k))
-  const out: string[] = []
+  const grouped: string[] = []
   const placed = new Set<string>()
   for (const key of rest) {
-    if (placed.has(key)) continue
     const group = layout.groupOf[key]
-    const members = group ? rest.filter((k) => layout.groupOf[k] === group) : [key]
-    for (const m of members) {
-      out.push(m)
+    if (!group || placed.has(key)) continue
+    for (const m of rest.filter((k) => layout.groupOf[k] === group)) {
+      grouped.push(m)
       placed.add(m)
     }
   }
-  return [...pinned, ...out]
+  const loose = rest.filter((k) => !layout.groupOf[k])
+  return [...pinned, ...grouped, ...loose]
 }
 
 /**

@@ -19,6 +19,7 @@ import { useSnippetPicker } from './useSnippetPicker'
 import { insertAtCaret } from '../lib/promptLibrary'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { useStickToBottom } from '../lib/useStickToBottom'
+import { useEaseShrink } from '../lib/useEaseShrink'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
 import MarkdownText, { CodeBlock } from './MarkdownText'
 import { splitCodeFences } from '../lib/codeFences'
@@ -288,7 +289,9 @@ export default function ChatView({
         })
     }
     load()
-    const t = setInterval(load, 1500)
+    // Unchanged is one stat in main and nothing sent back, so asking often is
+    // cheap; at 1.5 s, replies landed in lumps, several steps at once.
+    const t = setInterval(load, 500)
     return () => {
       alive = false
       clearInterval(t)
@@ -334,6 +337,8 @@ export default function ChatView({
   // No manual useMemo: the React Compiler memoizes these, and a manual one
   // around values derived from `landed` stops it compiling the component.
   const items = fold(group(entries ?? []), working && !sendingNow)
+  // Content that gets shorter at the bottom eases away instead of jumping.
+  const settleRef = useEaseShrink(scrollRef, follow.atBottom)
   const rows = withDays(items)
   const deliver = (m: Outgoing): Promise<void> =>
     window.api
@@ -506,6 +511,7 @@ export default function ChatView({
             />
           )}
           {working && mine.length === 0 && !choice.choice && <Working paneId={paneId} />}
+          <div className="cr-chat-settle" ref={settleRef} aria-hidden="true" />
         </div>
         {!follow.atBottom && items.length > 0 && (
           <button
