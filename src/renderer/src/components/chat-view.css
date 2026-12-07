@@ -482,6 +482,30 @@
 .cr-chat-you-text {
   display: block;
 }
+/* A message with ``` blocks: text and code stacked, the code scrolling
+   sideways inside the bubble rather than widening it. */
+.cr-chat-you:has(.cr-chat-you-text--parts) {
+  min-width: 0;
+  max-width: 100%;
+}
+.cr-chat-you-text--parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.cr-chat-you-text--parts .md-code-wrap {
+  margin: var(--space-4) 0;
+  white-space: normal;
+}
+/* Line clamping counts lines of text, not code blocks, so a cut message
+   with code stops at a height instead: about six lines. */
+.cr-chat-you[data-clamped] .cr-chat-you-text--parts {
+  display: flex;
+  max-height: 9em;
+  overflow: hidden;
+}
+
 /* On the text, not the bubble: the bubble's padding would show the top of
    the next line under the cut. */
 .cr-chat-you[data-clamped] .cr-chat-you-text {

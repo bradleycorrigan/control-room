@@ -4250,6 +4250,23 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           pasteBubble?.dataset.clamped === undefined,
           `clamped ${pasteBubble?.dataset.clamped}`
         )
+        // Code you pasted between ``` draws as a code block, not as the
+        // backticks; the words after it stay text in the bubble.
+        {
+          const coded = $$<HTMLElement>('[data-chat-you]').find((m) =>
+            m.querySelector('.md-code')
+          )
+          const code = coded?.querySelector('.md-code')?.textContent ?? ''
+          const words = coded?.querySelector('.cr-chat-you-part')?.textContent ?? ''
+          await check(
+            'code between ``` in your message draws as a code block',
+            code.startsWith('case\n   when merged') &&
+              !code.includes('```') &&
+              words === 'can this be simpler?' &&
+              Boolean(coded?.querySelector('.md-code-copy')),
+            `code ${JSON.stringify(code)}; words ${JSON.stringify(words)}`
+          )
+        }
         // A pasted screenshot shows as a thumbnail; a day divider marks the
         // day the conversation began.
         await until(() => Boolean($('[data-chat-view] .cr-chat-image img')), 3000)

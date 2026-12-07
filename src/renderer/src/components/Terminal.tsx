@@ -443,10 +443,31 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     termRef.current = term
     fitRef.current = fit
 
+    // One detach per successful attach, and only per successful attach: the main
+    // process refcounts attaches as a multiset, so an unmatched detach would tear
+    // down a PTY another mount is still using, and a missing one leaks it. Before
+    // this, nothing in the renderer ever called terminalDetach at all, so every
+    // session switch orphaned a PTY.
+    let attached = false
+
+    // Claude Code's "auto" theme picks dark or light from the terminal. It
+    // asks once at start, then listens for "the theme changed" reports
+    // (\e[?997;1n dark, ;2n light). xterm never sends those, so a session
+    // started in a dark theme stayed dark after a switch to light: dark
+    // diff and prompt backgrounds on a light terminal. We type the report
+    // into tmux's client ourselves; tmux then asks xterm for its new
+    // background and tells every program in the pane that listens.
+    const reportColourScheme = (): void => {
+      if (!terminalLiveRef.current) return
+      const dark = document.documentElement.style.colorScheme !== 'light'
+      void terminalInput(tmuxSessionName, paneId, `\x1b[?997;${dark ? 1 : 2}n`)
+    }
+
     const themeObserver = new MutationObserver(() => {
       if (disposed) return
       term.options.theme = readXtermTheme(container)
       term.options.minimumContrastRatio = readMinContrast(container)
+      if (attached) reportColourScheme()
     })
     themeObserver.observe(document.documentElement, {
       attributes: true,
@@ -561,13 +582,6 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     term.textarea?.addEventListener('focus', handleFocusIn)
     term.textarea?.addEventListener('blur', handleFocusOut)
 
-    // One detach per successful attach, and only per successful attach: the main
-    // process refcounts attaches as a multiset, so an unmatched detach would tear
-    // down a PTY another mount is still using, and a missing one leaks it. Before
-    // this, nothing in the renderer ever called terminalDetach at all, so every
-    // session switch orphaned a PTY.
-    let attached = false
-
     ;(async () => {
       const result = await terminalAttach(tmuxSessionName, paneId, BACKFILL_LINES, {
         cols: term.cols,
@@ -597,6 +611,9 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         if (payload.tmuxSessionName !== tmuxSessionName || payload.paneId !== paneId) return
         term.write(payload.data)
       })
+      // A tmux client kept from an earlier mount may still hold the theme
+      // from before a switch made while this terminal was hidden.
+      reportColourScheme()
       onReady?.()
     })()
 

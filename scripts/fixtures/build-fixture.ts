@@ -1058,6 +1058,18 @@ claudeSaid('fixture-errored', [
       46.1,
       'Report: https://example.com/report.\n\n| Branch | State |\n|---|---:|\n| [branch-3](https://example.com/pr/3) | merged |\n| branch-4 | open |'
     ),
+    // Code pasted into a message, straight after the fence and indented, as
+    // people type it: the chat view draws it as a code block.
+    {
+      type: 'user',
+      uuid: 'chat-you-4',
+      timestamp: at(46.05),
+      message: {
+        role: 'user',
+        content:
+          "```   case\n      when merged then 'remove'\n      else 'keep'\n   end as action\n```\ncan this be simpler?"
+      }
+    },
     said(
       46,
       'Should the cleanup also delete branches whose pull request was closed without merging, or only merged ones?'

@@ -36,6 +36,30 @@ export default function MarkdownText({
   )
 }
 
+/** A code block, the same in a reply, a file you read and a message you sent. */
+export function CodeBlock({
+  text,
+  lang,
+  copyable = false
+}: {
+  text: string
+  lang?: string
+  /** A header with the language and a copy button for the whole block. */
+  copyable?: boolean
+}): React.JSX.Element {
+  return copyable ? (
+    <div className="md-code-wrap">
+      <div className="md-code-head">
+        <span className="md-code-lang">{lang ?? ''}</span>
+        <CopyButton text={text} label="Copy code" className="md-code-copy" />
+      </div>
+      <pre className="md-code">{text}</pre>
+    </div>
+  ) : (
+    <pre className="md-code">{text}</pre>
+  )
+}
+
 /** The YAML block at the top of a SKILL.md: shown as the dialog's header, not as text. */
 function stripFrontmatter(text: string): string {
   return text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
@@ -169,19 +193,7 @@ function blocks(text: string, copyable: boolean): React.ReactNode {
       case 'para':
         return <p key={i}>{inline(b.text)}</p>
       case 'code':
-        return copyable ? (
-          <div key={i} className="md-code-wrap">
-            <div className="md-code-head">
-              <span className="md-code-lang">{b.lang ?? ''}</span>
-              <CopyButton text={b.text} label="Copy code" className="md-code-copy" />
-            </div>
-            <pre className="md-code">{b.text}</pre>
-          </div>
-        ) : (
-          <pre key={i} className="md-code">
-            {b.text}
-          </pre>
-        )
+        return <CodeBlock key={i} text={b.text} lang={b.lang} copyable={copyable} />
       case 'quote':
         return <blockquote key={i}>{inline(b.text)}</blockquote>
       case 'rule':

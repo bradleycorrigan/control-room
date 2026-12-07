@@ -20,7 +20,8 @@ import { insertAtCaret } from '../lib/promptLibrary'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { useStickToBottom } from '../lib/useStickToBottom'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
-import MarkdownText from './MarkdownText'
+import MarkdownText, { CodeBlock } from './MarkdownText'
+import { splitCodeFences } from '../lib/codeFences'
 import { Button, EmptyState, Icon, IconButton, Modal } from './primitives'
 import CopyButton from './CopyButton'
 import AttachmentChips from './AttachmentChips'
@@ -1041,6 +1042,30 @@ const ClaudeMessage = memo(function ClaudeMessage({
   )
 })
 
+/**
+ * Your words exactly as typed, except ``` blocks, which draw as code. Nothing
+ * else is read as markdown: a * or _ you typed stays a * or _.
+ */
+function YouText({ text }: { text: string }): React.JSX.Element {
+  const parts = splitCodeFences(text)
+  if (!parts.some((p) => p.kind === 'code')) {
+    return <span className="cr-chat-you-text">{text}</span>
+  }
+  return (
+    <div className="cr-chat-you-text cr-chat-you-text--parts">
+      {parts.map((p, i) =>
+        p.kind === 'code' ? (
+          <CodeBlock key={i} text={p.text} lang={p.lang} copyable />
+        ) : (
+          <span key={i} className="cr-chat-you-part">
+            {p.text}
+          </span>
+        )
+      )}
+    </div>
+  )
+}
+
 const YouMessage = memo(function YouMessage({
   text,
   at,
@@ -1071,7 +1096,7 @@ const YouMessage = memo(function YouMessage({
         // The clamp is on the text, not the bubble: on the bubble, its padding
         // showed the top of the next line under the cut.
         <div className="cr-chat-you" data-clamped={(long && !open) || undefined}>
-          <span className="cr-chat-you-text">{words}</span>
+          <YouText text={words} />
         </div>
       )}
       {long && (
