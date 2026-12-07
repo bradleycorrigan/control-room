@@ -23,12 +23,16 @@ export interface ThemeController {
   themeFollowsSystem: boolean
   setTheme: (id: string) => void
   setFollowsSystem: (on: boolean) => void
+  /** Shows a theme without saving it, for trying themes in the ⌘K list.
+   * Null goes back to the saved one. */
+  previewTheme: (id: string | null) => void
 }
 
 export function useThemeProvider(): ThemeController {
   const [themeId, setThemeId] = useState<string>(defaultDarkThemeId)
   const [themeFollowsSystem, setThemeFollowsSystem] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [previewId, setPreviewId] = useState<string | null>(null)
   // True once the caller has explicitly picked a theme (a click in Settings,
   // or the dev shot tool). Guards against the async settings load — which
   // can resolve after an explicit pick made in the same tick as mount —
@@ -62,6 +66,10 @@ export function useThemeProvider(): ThemeController {
       return prefersDark ? defaultDarkThemeId : defaultLightThemeId
     }
 
+    if (previewId) {
+      applyTheme(previewId)
+      return undefined
+    }
     applyTheme(resolve())
 
     if (!themeFollowsSystem) return undefined
@@ -70,7 +78,7 @@ export function useThemeProvider(): ThemeController {
     const onChange = (): void => applyTheme(resolve())
     mql.addEventListener('change', onChange)
     return () => mql.removeEventListener('change', onChange)
-  }, [themeId, themeFollowsSystem, loaded])
+  }, [themeId, themeFollowsSystem, loaded, previewId])
 
   const setTheme = useCallback((id: string) => {
     if (!themes.some((t) => t.id === id)) return
@@ -87,5 +95,9 @@ export function useThemeProvider(): ThemeController {
     setAppSettings(patch)
   }, [])
 
-  return { themeId, themeFollowsSystem, setTheme, setFollowsSystem }
+  const previewTheme = useCallback((id: string | null) => {
+    setPreviewId(id && themes.some((t) => t.id === id) ? id : null)
+  }, [])
+
+  return { themeId, themeFollowsSystem, setTheme, setFollowsSystem, previewTheme }
 }

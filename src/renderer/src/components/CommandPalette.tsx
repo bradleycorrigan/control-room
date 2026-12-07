@@ -18,6 +18,8 @@ interface Props {
   onSelectProject: (projectId: string) => void
   currentThemeId: string
   onSelectTheme: (themeId: string) => void
+  /** Shows a theme without saving it; null goes back to the saved one. */
+  onPreviewTheme?: (themeId: string | null) => void
   onNewSession: () => void
   onOpenInIde: () => void
   onInstallHooks: () => void
@@ -100,6 +102,7 @@ export default function CommandPalette({
   onSelectProject,
   currentThemeId,
   onSelectTheme,
+  onPreviewTheme,
   onNewSession,
   onOpenInIde,
   onInstallHooks,
@@ -122,6 +125,9 @@ export default function CommandPalette({
   // Branch listings still on their way, one per project.
   const [branchesPending, setBranchesPending] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  // Where the pointer last was over the list, to tell a real move from one
+  // the browser makes up (see the rows' onMouseMove).
+  const pointerAt = useRef<{ x: number; y: number } | null>(null)
   // Branches across every project, refilled each time the dialog opens (see
   // the effect below) — declared up here so the open-transition reset can
   // clear it too.
@@ -537,6 +543,39 @@ export default function CommandPalette({
     setPrevQuery(query)
     setHighlighted(0)
   }
+  // The theme list opens on the theme you have, so nothing changes until you
+  // move: the highlighted theme is shown at once (see below).
+  const [prevThemeMode, setPrevThemeMode] = useState(themeMode)
+  if (themeMode !== prevThemeMode) {
+    setPrevThemeMode(themeMode)
+    if (themeMode)
+      setHighlighted(
+        Math.max(
+          0,
+          themes.findIndex((t) => t.id === currentThemeId)
+        )
+      )
+  }
+
+  // Hovering or arrowing through the theme list shows each theme; leaving
+  // the list or closing the palette without picking puts yours back.
+  const previewId =
+    open && themeMode && results[highlighted]?.id.startsWith('theme:')
+      ? results[highlighted].id.slice('theme:'.length)
+      : null
+  useEffect(() => {
+    onPreviewTheme?.(previewId)
+  }, [previewId, onPreviewTheme])
+  useEffect(() => () => onPreviewTheme?.(null), [onPreviewTheme])
+
+  // Keep the highlighted row on screen as the arrow keys move it, including
+  // when the theme list opens on a theme further down.
+  useEffect(() => {
+    if (!open) return
+    document
+      .querySelector('.command-palette-item-highlighted')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [open, highlighted, themeMode])
 
   if (!open) return null
 
@@ -626,7 +665,18 @@ export default function CommandPalette({
                     role="option"
                     aria-selected={index === highlighted}
                     className={`command-palette-item${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
-                    onMouseEnter={() => setHighlighted(index)}
+                    // Only a pointer that really moved takes the highlight.
+                    // Enter fires when the list scrolls under a resting
+                    // pointer, and the browser sends a move without any
+                    // movement when a theme preview restyles the page: either
+                    // way the row under the mouse took the highlight back
+                    // from the arrow keys, and the preview with it.
+                    onMouseMove={(e) => {
+                      const last = pointerAt.current
+                      pointerAt.current = { x: e.screenX, y: e.screenY }
+                      if (last && last.x === e.screenX && last.y === e.screenY) return
+                      if (index !== highlighted) setHighlighted(index)
+                    }}
                     onClick={() => runItem(item)}
                   >
                     <span className="command-palette-item-label">

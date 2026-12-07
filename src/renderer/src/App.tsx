@@ -3425,6 +3425,7 @@ function App(): React.JSX.Element {
           onSelectProject={handleSelectProject}
           currentThemeId={theme.themeId}
           onSelectTheme={theme.setTheme}
+          onPreviewTheme={theme.previewTheme}
           onNewSession={() => setShowNewSessionForm(true)}
           onOpenInIde={handleOpenInIde}
           onInstallHooks={handleInstallHooks}

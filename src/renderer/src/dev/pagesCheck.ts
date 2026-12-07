@@ -9598,6 +9598,36 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             !$('[data-palette-section="commands"]'),
           `${allThemes} themes`
         )
+        {
+          // Moving through the list shows each theme without saving it.
+          const html = document.documentElement
+          const original = html.getAttribute('data-theme')
+          const startsOnCurrent = (
+            $('[data-palette-section="themes"] .command-palette-item-highlighted')?.textContent ??
+            ''
+          ).includes('current')
+          // Up when it starts on the last theme: the list doesn't wrap.
+          const rows = $$('[data-palette-section="themes"] .command-palette-item')
+          const onLast = rows[rows.length - 1]?.classList.contains(
+            'command-palette-item-highlighted'
+          )
+          await key(onLast ? 'Up' : 'Down')
+          const previewed = await until(() => html.getAttribute('data-theme') !== original, 2000)
+          await check(
+            'the theme list opens on your theme, and an arrow key shows the next one at once',
+            startsOnCurrent && previewed,
+            `starts on current ${startsOnCurrent}, data-theme ${original} → ${html.getAttribute('data-theme')}, highlighted "${$('.command-palette-item-highlighted')?.textContent}"`
+          )
+          await key('Escape')
+          const restored = await until(() => html.getAttribute('data-theme') === original, 2000)
+          await check(
+            'leaving the theme list without picking puts your theme back',
+            restored,
+            `data-theme ${html.getAttribute('data-theme')}, was ${original}`
+          )
+          await click(byText('.command-palette-item-label', 'Change theme…'))
+          await until(() => Boolean($('[data-palette-section="themes"]')), 2000)
+        }
         await typeText('dark')
         const filteredThemes = $$('[data-palette-section="themes"] .command-palette-item').length
         await check(
