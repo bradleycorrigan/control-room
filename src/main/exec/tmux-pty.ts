@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { accessSync, chmodSync, constants, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import * as pty from 'node-pty'
 import { ENV, runTmux } from './run'
 
@@ -171,7 +174,40 @@ export async function startPty(
   return { ok: true }
 }
 
+/**
+ * node-pty starts every terminal through a small program, spawn-helper. When
+ * node-pty isn't compiled on the Mac it was installed on, it uses the copy it
+ * ships ready-made, and npm installs that copy without permission to run. Then
+ * every terminal failed with "posix_spawnp failed", stayed read-only, and
+ * nobody could type in it, while the app worked on any Mac that had compiled
+ * its own copy. Marks each copy node-pty might use as runnable, once.
+ */
+let helperChecked = false
+export function ensureSpawnHelperRunnable(): void {
+  if (helperChecked) return
+  helperChecked = true
+  try {
+    const lib = dirname(createRequire(__filename).resolve('node-pty'))
+    // Inside the packed app node-pty resolves into app.asar, but its files
+    // live beside it, in app.asar.unpacked.
+    const root = join(lib, '..').replace(/app\.asar(?!\.unpacked)/, 'app.asar.unpacked')
+    const dirs = ['build/Release', 'build/Debug', `prebuilds/${process.platform}-${process.arch}`]
+    for (const dir of dirs) {
+      const helper = join(root, dir, 'spawn-helper')
+      if (!existsSync(helper)) continue
+      try {
+        accessSync(helper, constants.X_OK)
+      } catch {
+        chmodSync(helper, 0o755)
+      }
+    }
+  } catch {
+    // Can't find or change it: the spawn's own error says what went wrong.
+  }
+}
+
 function spawnClient(grouped: string, cols: number, rows: number): pty.IPty {
+  ensureSpawnHelperRunnable()
   return pty.spawn('tmux', ['-u', 'attach', '-t', grouped], {
     name: 'xterm-256color',
     cols: Math.max(1, cols || 80),

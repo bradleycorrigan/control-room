@@ -255,6 +255,12 @@ opened from Finder also gets no language setting, which breaks how tmux reports 
 sets a UTF-8 one for itself, so this should only happen if something overrides `LC_ALL` with a
 non-UTF-8 value.
 
+**You can't type in the terminal, and it looks small, but the chat box works.** The terminal
+couldn't start, so you're seeing a read-only copy of the screen. On builds before 8 December 2026
+this happened on any Mac where npm hadn't compiled node-pty itself: the ready-made helper it ships
+(`spawn-helper`) wasn't allowed to run. Pull the latest version and run `npm install` then
+`npm run install-app`.
+
 **Jira asks you to connect again, or says it can't encrypt the token.** The token's key lives in
 your Keychain, as **Control Room Safe Storage**. If you open the app from something other than
 Finder, the Dock or your own terminal, macOS can refuse it access. Quit, open the app from
