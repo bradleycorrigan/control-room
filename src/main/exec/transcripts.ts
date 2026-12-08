@@ -576,6 +576,16 @@ interface ArtifactScan {
         typed: boolean
       }
     | { kind: 'open'; link: string }
+    | {
+        // A page made or changed through a connector rather than the Artifact
+        // tool: the artifacts connector, or Claude Docs.
+        kind: 'connector'
+        made: boolean
+        title: string
+        html: string
+        typed: boolean
+        docKind: string | null
+      }
     | { kind: 'list' }
     | { kind: 'quickstart' }
   >
@@ -587,6 +597,40 @@ const artifactScans = new Map<string, ArtifactScan>()
 // Artifact types by link (Slides, Docs…), from any quickstart result seen.
 const typeNames = new Map<string, string>()
 const ARTIFACT_MARKER = Buffer.from('rtifact')
+// A Claude Docs call's own line can name no artifact at all: only its result does.
+const DOCS_MARKER = Buffer.from('Claude_Docs__')
+
+// Connector tools that make or change an artifact, by the end of their name:
+// the server's prefix depends on how it was added (mcp__claude-artifacts__,
+// mcp__claude_ai_…__), so only the tool's own name is matched.
+const CONNECTOR_PUBLISH = /^mcp__.*artifacts?__(publish_version|publish_files|edit_version)$/i
+const CONNECTOR_FROM_TYPE = /^mcp__.*artifacts?__create_from_type$/i
+const CONNECTOR_READ = /^mcp__.*artifacts?__(read_artifact|get_artifact)$/i
+const DOCS_TOOL = /^mcp__.*Claude_Docs__(batch|create|update)$/
+
+/**
+ * The JSON object a connector result starts with. Some results carry more
+ * after it (a document, a notice), so when the whole text isn't JSON, the
+ * first balanced object is read on its own.
+ */
+function leadingJson(said: string): Record<string, unknown> {
+  const whole = obj(said.trim())
+  if (Object.keys(whole).length > 0) return whole
+  const start = said.indexOf('{')
+  if (start === -1) return {}
+  let depth = 0
+  let inString = false
+  for (let i = start; i < said.length; i++) {
+    const ch = said[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') inString = true
+    else if (ch === '{') depth++
+    else if (ch === '}' && --depth === 0) return obj(said.slice(start, i + 1))
+  }
+  return {}
+}
 const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]{8,}/
 
 /** The page's own <title>, else the file's name: what the artifact is called. */
@@ -668,7 +712,7 @@ function scanArtifacts(jsonlPath: string): ArtifactScan {
         const nl = buf.indexOf(0x0a, start)
         const line = buf.subarray(start, nl)
         start = nl + 1
-        if (line.indexOf(ARTIFACT_MARKER) === -1) continue
+        if (line.indexOf(ARTIFACT_MARKER) === -1 && line.indexOf(DOCS_MARKER) === -1) continue
         try {
           artifactLine(scan, line.toString('utf8'))
         } catch {
@@ -745,6 +789,45 @@ function artifactLine(scan: ArtifactScan, raw: string): void {
       } else if (action === 'quickstart') {
         scan.pending.set(b.id, { kind: 'quickstart' })
       }
+    } else if (b?.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+      const input = (b.input ?? {}) as Record<string, unknown>
+      const name = b.name
+      if (CONNECTOR_PUBLISH.test(name)) {
+        const files = Array.isArray(input.files) ? (input.files as Record<string, unknown>[]) : []
+        const index = files.find((f) => text(f?.as) === 'index.html')
+        scan.pending.set(b.id, {
+          kind: 'connector',
+          made: true,
+          title: text(input.title),
+          html: text(index?.path),
+          typed: false,
+          docKind: null
+        })
+      } else if (CONNECTOR_FROM_TYPE.test(name)) {
+        // A sheet, whiteboard, deck or any other type: made here, filled later.
+        scan.pending.set(b.id, {
+          kind: 'connector',
+          made: true,
+          title: text(input.title),
+          html: '',
+          typed: true,
+          docKind: null
+        })
+      } else if (CONNECTOR_READ.test(name) && ARTIFACT_URL.test(text(input.slug))) {
+        scan.pending.set(b.id, { kind: 'open', link: text(input.slug) })
+      } else if (DOCS_TOOL.test(name)) {
+        const container = obj(input.container)
+        const create = obj(container.create)
+        const made = Object.keys(create).length > 0 || name.endsWith('__create')
+        scan.pending.set(b.id, {
+          kind: 'connector',
+          made,
+          title: text(create.name) || text(input.name) || text(input.title),
+          html: '',
+          typed: true,
+          docKind: 'Doc'
+        })
+      }
     } else if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string') {
       const pending = scan.pending.get(b.tool_use_id)
       if (pending === undefined) continue
@@ -772,6 +855,35 @@ function artifactLine(scan: ArtifactScan, raw: string): void {
             icon: text(item.favicon) || null
           })
         }
+        continue
+      }
+      if (pending.kind === 'connector') {
+        const answer = leadingJson(said)
+        const frame = obj(answer.frame)
+        const url =
+          ARTIFACT_URL.exec(text(answer.url))?.[0] ??
+          ARTIFACT_URL.exec(text(frame.url))?.[0] ??
+          ARTIFACT_URL.exec(text(frame.artifactUrl))?.[0]
+        if (!url) continue
+        const known = scan.found.get(url)
+        const facts: ArtifactFacts = {
+          url,
+          link: url,
+          title: text(answer.title) || pending.title || known?.title || '',
+          at,
+          owned: pending.made ? true : (known?.owned ?? null),
+          icon: text(answer.icon) || null,
+          audience: text(answer.read) || null,
+          versions: typeof answer.seq === 'number' ? answer.seq : null,
+          html: pending.html || null,
+          typed: pending.typed || undefined,
+          kind: pending.docKind
+        }
+        // An edit to a doc made elsewhere is a page this session worked on,
+        // not one it made.
+        const fallback = pending.docKind ? 'Untitled doc' : 'Artifact'
+        if (pending.made || known) note(scan.found, { ...facts, title: facts.title || fallback })
+        else note(scan.opened, { ...facts, title: facts.title || fallback })
         continue
       }
       if (pending.kind === 'open') {
