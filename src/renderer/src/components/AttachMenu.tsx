@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
+import { getJiraStatus } from '../api'
 import { Icon, IconButton, Popover } from './primitives'
 import { ArtifactPickerPanel } from './ArtifactPicker'
+import { TicketPickerPanel } from './TicketPicker'
 import type { PickedArtifact } from '../state/useArtifacts'
 
 /**
@@ -12,22 +14,37 @@ import type { PickedArtifact } from '../state/useArtifacts'
 export function AttachMenu({
   disabled,
   onFiles,
-  onArtifact
+  onArtifact,
+  onTicket
 }: {
   disabled?: boolean
   onFiles: () => void
   onArtifact: (a: PickedArtifact) => void
+  /**
+   * Offers a Jira ticket too, where one can be linked: the new-session box.
+   * The row shows only once Jira is found connected, checked when the menu opens.
+   */
+  onTicket?: (t: { key: string; summary: string; url: string }) => void
 }): React.JSX.Element {
   const anchor = useRef<HTMLSpanElement>(null)
   const artifactRow = useRef<HTMLButtonElement>(null)
+  const ticketRow = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const [sub, setSub] = useState<HTMLElement | null>(null)
+  const [jiraReady, setJiraReady] = useState(false)
+  const [subMenu, setSubMenu] = useState<{ el: HTMLElement; kind: 'artifact' | 'ticket' } | null>(
+    null
+  )
+  const sub = subMenu?.kind === 'artifact' ? subMenu.el : null
+  const setSub = (el: HTMLElement | null): void => setSubMenu(el ? { el, kind: 'artifact' } : null)
   const close = (): void => {
-    setSub(null)
+    setSubMenu(null)
     setOpen(false)
   }
   const openSub = (): void => {
     if (artifactRow.current) setSub(artifactRow.current)
+  }
+  const openTickets = (): void => {
+    if (ticketRow.current) setSubMenu({ el: ticketRow.current, kind: 'ticket' })
   }
   return (
     <span ref={anchor} className="cr-attach-menu" data-attach-menu>
@@ -39,7 +56,14 @@ export function AttachMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) return close()
+          setOpen(true)
+          if (onTicket && !jiraReady)
+            void getJiraStatus()
+              .then((s) => setJiraReady(s.configured))
+              .catch(() => null)
+        }}
       />
       <Popover
         open={open}
@@ -89,7 +113,44 @@ export function AttachMenu({
             <Icon name="ChevronRight" size={14} />
           </span>
         </button>
+        {onTicket && jiraReady && (
+          <button
+            ref={ticketRow}
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            aria-expanded={subMenu?.kind === 'ticket'}
+            className={`cr-popover-item${subMenu?.kind === 'ticket' ? ' cr-popover-item--active' : ''}`}
+            data-attach-ticket
+            onMouseEnter={openTickets}
+            onClick={openTickets}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault()
+                openTickets()
+              }
+            }}
+          >
+            <span className="cr-popover-item-icon" aria-hidden="true">
+              <Icon name="Ticket" size={14} />
+            </span>
+            Jira ticket
+            <span className="cr-popover-item-kbd" aria-hidden="true">
+              <Icon name="ChevronRight" size={14} />
+            </span>
+          </button>
+        )}
       </Popover>
+      {open && subMenu?.kind === 'ticket' && onTicket && (
+        <TicketPickerPanel
+          anchor={subMenu.el}
+          onPick={(t) => {
+            close()
+            onTicket(t)
+          }}
+          onClose={() => setSubMenu(null)}
+        />
+      )}
       {open && sub && (
         <ArtifactPickerPanel
           anchor={sub}

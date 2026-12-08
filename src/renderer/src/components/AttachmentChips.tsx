@@ -24,7 +24,7 @@ export default function AttachmentChips({
               ? chip.error
               : chip.source === 'paste'
                 ? `${chip.name}: ${pasteNote}`
-                : chip.source === 'artifact'
+                : chip.source === 'artifact' || chip.source === 'ticket'
                   ? `${chip.name}: ${chip.link}`
                   : chip.name
           }
@@ -34,7 +34,16 @@ export default function AttachmentChips({
           )}
           {chip.status === 'error' && <Icon name="AlertCircle" size={14} />}
           {chip.status === 'ok' && (
-            <Icon name={chip.source === 'artifact' ? 'AppWindow' : 'Paperclip'} size={14} />
+            <Icon
+              name={
+                chip.source === 'artifact'
+                  ? 'AppWindow'
+                  : chip.source === 'ticket'
+                    ? 'Ticket'
+                    : 'Paperclip'
+              }
+              size={14}
+            />
           )}
           <span className="cr-attachment-chip-name">
             {chip.status === 'error' ? chip.error : chip.name}

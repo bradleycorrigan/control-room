@@ -619,8 +619,10 @@ export default function HomeScreen({
         return
       }
 
-      // Before the tab opens: its header reads the link once, on open.
-      if (ticketKey) await linkSessionToTicket(result.record.id, ticketKey).catch(() => null)
+      // Before the tab opens: its header reads the link once, on open. A
+      // ticket picked in the box wins over the one the box was opened from.
+      const linkKey = attach.ticketKeys()[0] ?? ticketKey
+      if (linkKey) await linkSessionToTicket(result.record.id, linkKey).catch(() => null)
 
       setPrompt('')
       setBranch('')
@@ -764,7 +766,11 @@ export default function HomeScreen({
 
           <div className="home-composer-footer">
             <div className="home-composer-toggles">
-              <AttachMenu onFiles={() => void attach.pick()} onArtifact={attach.addArtifact} />
+              <AttachMenu
+                onFiles={() => void attach.pick()}
+                onArtifact={attach.addArtifact}
+                onTicket={attach.addTicket}
+              />
               <PromptMenu
                 canSaveTemplate
                 onApplyTemplate={(t) => applyTemplate(t)}

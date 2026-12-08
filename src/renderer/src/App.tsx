@@ -202,12 +202,16 @@ function App(): React.JSX.Element {
         } catch {
           /* a remembered width is a convenience, never a requirement */
         }
-        handle.removeEventListener('pointermove', onMove)
-        handle.removeEventListener('pointerup', onUp)
-        if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId)
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        if (handle.isConnected && handle.hasPointerCapture(event.pointerId))
+          handle.releasePointerCapture(event.pointerId)
       }
-      handle.addEventListener('pointermove', onMove)
-      handle.addEventListener('pointerup', onUp)
+      // On the window, not the handle: the first move redraws the column, and
+      // when that replaced the handle its listeners went with it, so a drag
+      // stopped after its first step.
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
     },
     [ticketWidth]
   )

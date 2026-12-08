@@ -3867,6 +3867,26 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await click(chip()?.querySelector<HTMLElement>('button') ?? null)
         await until(() => !chip(), 2000)
+
+        // A Jira ticket from the same menu: a chip, linked when the session starts.
+        await click($('.home-composer-card [data-attach-menu] button'))
+        await until(() => Boolean($('[data-attach-ticket]')), 2000)
+        await click($('[data-attach-ticket]'))
+        await until(() => Boolean($('.backlog-picker-input')), 3000)
+        await typeText('freshness')
+        await key('Enter')
+        const ticketChip = (): HTMLElement | null =>
+          $('.home-composer-card [data-attachment-source="ticket"]')
+        await check(
+          'Attach › Jira ticket adds the ticket as a chip, with its link for the message',
+          (await until(() => /PROJ-103/.test(ticketChip()?.textContent ?? ''), 2000)) &&
+            /PROJ-103 Add freshness checks.*: \S+\/browse\/PROJ-103/.test(
+              ticketChip()?.getAttribute('title') ?? ''
+            ),
+          ticketChip()?.getAttribute('title') ?? $('.cr-popover')?.textContent ?? 'no chip'
+        )
+        await click(ticketChip()?.querySelector<HTMLElement>('button') ?? null)
+        await until(() => !ticketChip(), 2000)
       }
     },
     // ---- Artifact pinning ----
@@ -10986,8 +11006,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             const y = Math.round(handle.top + handle.height / 2)
             await input({ type: 'mouseMove', x, y })
             await input({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
-            await input({ type: 'mouseMove', x: x - 40, y })
-            await input({ type: 'mouseMove', x: x - 80, y })
+            // Spaced like a hand's drag. Sent back to back while four apps
+            // run at once, only the first move reached the page.
+            for (const dx of [20, 40, 60, 80]) {
+              await input({ type: 'mouseMove', x: x - dx, y })
+              await wait(40)
+            }
             await input({ type: 'mouseUp', x: x - 80, y, button: 'left', clickCount: 1 })
             await settle()
           }
@@ -11022,8 +11046,11 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             const y = Math.round(h2.top + h2.height / 2)
             await input({ type: 'mouseMove', x, y })
             await input({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
-            await input({ type: 'mouseMove', x: x + 40, y })
-            await input({ type: 'mouseMove', x: x + 400, y })
+            // Spaced like a hand's drag, as in the widening check above.
+            for (const dx of [40, 160, 280, 400]) {
+              await input({ type: 'mouseMove', x: x + dx, y })
+              await wait(40)
+            }
             await input({ type: 'mouseUp', x: x + 400, y, button: 'left', clickCount: 1 })
             await settle()
           }

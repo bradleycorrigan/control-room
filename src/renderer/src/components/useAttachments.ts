@@ -25,10 +25,15 @@ export interface AttachmentChip {
   path: string | null
   status: 'pending' | 'ok' | 'error'
   error?: string
-  /** artifact: a Claude artifact's link, added to the message's words when it's sent. */
-  source: 'path' | 'paste' | 'artifact'
-  /** An artifact chip's link. */
+  /**
+   * artifact: a Claude artifact's link, added to the message's words when it's
+   * sent. ticket: a Jira ticket, the same, and linked to a new session.
+   */
+  source: 'path' | 'paste' | 'artifact' | 'ticket'
+  /** An artifact or ticket chip's link. */
   link?: string
+  /** A ticket chip's key, like PROJ-101. */
+  ticketKey?: string
 }
 
 // Keeps the prompt's attachment block — and therefore the whole literal typed
@@ -51,7 +56,11 @@ export interface Attachments {
   pick: () => Promise<void>
   /** An artifact as a chip; its link goes into the message on send, not into the box. */
   addArtifact: (a: PickedArtifact) => void
-  /** The message as sent: its words, then a line per artifact chip. */
+  /** A Jira ticket as a chip: a line naming it goes into the message on send. */
+  addTicket: (t: { key: string; summary: string; url: string }) => void
+  /** The keys of the ticket chips, in the order they were added. */
+  ticketKeys: () => string[]
+  /** The message as sent: its words, then a line per artifact or ticket chip. */
   withArtifacts: (text: string) => string
   dropProps: {
     onDragOver: (e: React.DragEvent<HTMLElement>) => void
@@ -281,10 +290,39 @@ export function useAttachments(
         }
       ])
     },
+    addTicket: (t) => {
+      if (chips.some((c) => c.ticketKey === t.key)) return
+      if (chips.length >= MAX_ATTACHMENTS) {
+        onError(`You can attach up to ${MAX_ATTACHMENTS} files.`)
+        return
+      }
+      setChips((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          name: `${t.key} ${t.summary}`.trim(),
+          path: null,
+          status: 'ok',
+          source: 'ticket',
+          link: t.url,
+          ticketKey: t.key
+        }
+      ])
+    },
+    ticketKeys: () =>
+      chips.filter((c) => c.source === 'ticket' && c.ticketKey).map((c) => c.ticketKey!),
     withArtifacts: (text) =>
       chips
-        .filter((c) => c.source === 'artifact' && c.link)
-        .reduce((t, c) => withArtifact(t, { url: c.link!, link: c.link!, title: c.name }), text)
+        .filter((c) => (c.source === 'artifact' || c.source === 'ticket') && c.link)
+        .reduce(
+          (t, c) =>
+            withArtifact(t, {
+              url: c.link!,
+              link: c.link!,
+              title: c.source === 'ticket' ? `Jira ticket ${c.name}` : c.name
+            }),
+          text
+        )
         .trim(),
     dropProps: {
       onDragOver: (e) => e.preventDefault(),
