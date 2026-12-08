@@ -23,6 +23,12 @@ export type ChatEntry =
    * the new turn's work.
    */
   | { kind: 'turn'; id: string; at: string | null }
+  /**
+   * Claude Code ran out of room and summarised the conversation so far. The
+   * summary is stored as a message from you, so without this it showed as a
+   * long message you never wrote. Shown as a divider.
+   */
+  | { kind: 'compacted'; id: string; at: string | null }
   | {
       kind: 'tool'
       id: string
@@ -78,6 +84,7 @@ interface Line {
   timestamp?: string
   isMeta?: boolean
   isSidechain?: boolean
+  isCompactSummary?: boolean
   message?: { role?: string; content?: string | Block[] }
   attachment?: { type?: string; prompt?: unknown; commandMode?: string }
   operation?: string
@@ -324,6 +331,10 @@ export class ChatParser {
       if (a?.type !== 'queued_command' || (a.commandMode && a.commandMode !== 'prompt')) return
       const t = userText(promptText(a.prompt))
       if (t) this.out.push({ kind: 'user', id, text: t, at, images: [] })
+      return
+    }
+    if (line.type === 'user' && line.isCompactSummary) {
+      this.out.push({ kind: 'compacted', id, at })
       return
     }
     if (line.type === 'user') {

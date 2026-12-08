@@ -151,6 +151,34 @@ async function main(): Promise<void> {
     JSON.stringify(woken)
   )
 
+  // ---- A compaction summary is a divider, not a message from you ----
+  const compacted = parseChat(
+    [
+      line({ type: 'system', subtype: 'compact_boundary', uuid: 'b1' }),
+      line({
+        type: 'user',
+        uuid: 's1',
+        isCompactSummary: true,
+        isVisibleInTranscriptOnly: true,
+        timestamp: '2026-12-08T11:00:00.000Z',
+        message: {
+          role: 'user',
+          content:
+            'This session is being continued from a previous conversation that ran out of context.'
+        }
+      }),
+      line({ type: 'user', uuid: 'u2', message: { role: 'user', content: 'dbt ci fails now' } })
+    ].join('')
+  )
+  check(
+    'a compaction summary shows as a divider, and your next message as yours',
+    compacted.length === 2 &&
+      compacted[0].kind === 'compacted' &&
+      compacted[1].kind === 'user' &&
+      compacted[1].text === 'dbt ci fails now',
+    JSON.stringify(compacted)
+  )
+
   // ---- The window trims in steps, not one entry per poll ----
   {
     const { ChatParser: P } = await import('../src/main/exec/chatTranscript')

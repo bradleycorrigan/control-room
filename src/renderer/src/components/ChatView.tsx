@@ -204,6 +204,10 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
       // stays a reply instead of folding into this turn's work.
       flush(false)
       asked = item.at
+    } else if (item.kind === 'compacted') {
+      // The work before a summary belongs to the turn before it.
+      flush(false)
+      out.push(item)
     } else turn.push(item)
   }
   flush(true)
@@ -450,6 +454,15 @@ export default function ChatView({
               item.kind === 'day' ? (
                 <div key={item.id} className="cr-chat-day" role="separator">
                   <span>{item.label}</span>
+                </div>
+              ) : item.kind === 'compacted' ? (
+                <div
+                  key={item.id}
+                  className="cr-chat-day cr-chat-compacted"
+                  role="separator"
+                  title="Claude Code ran out of room, so it summarised the conversation up to here and carried on from the summary."
+                >
+                  <span>Conversation compacted</span>
                 </div>
               ) : item.kind === 'user' ? (
                 <YouMessage
