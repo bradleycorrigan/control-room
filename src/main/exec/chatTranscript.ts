@@ -589,6 +589,30 @@ export function parseActivity(screen: string): { verb: string; elapsed: string |
 }
 
 /**
+ * Work Claude Code left running after its turn ended, from the status bar
+ * under its input box: "⏵⏵ auto mode on · 1 shell · ← 1 agent". Only the
+ * rows below the input box's last rule count, so Claude's own words about
+ * shells higher up are never read as one. Null when nothing is running.
+ */
+export function parseBackground(screen: string): { shells: number; agents: number } | null {
+  const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g')
+  const lines = screen.replace(ansi, '').trimEnd().split('\n').slice(-30)
+  let rule = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^\s*[─━]{8,}\s*$/.test(lines[i])) {
+      rule = i
+      break
+    }
+  }
+  if (rule < 0) return null
+  const foot = lines.slice(rule + 1).join(' ')
+  const count = (re: RegExp): number => Number(foot.match(re)?.[1] ?? 0)
+  const shells = count(/(?:^|·)\s*(\d+) shells?\b/)
+  const agents = count(/(?:^|·)\s*(?:←\s*)?(\d+) agents?\b/)
+  return shells || agents ? { shells, agents } : null
+}
+
+/**
  * A choice Claude Code draws itself, with no hook to tell us (a tool's own
  * "Permanently delete …?" confirmation). Read off the foot of the pane:
  * a question, option lines with a ❯ on the selected one, then a line that

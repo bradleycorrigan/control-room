@@ -543,6 +543,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Work left running after the turn (a shell, an agent): quiet, not the
+   working colour, since Claude itself is waiting for you. */
+.cr-chat-working[data-chat-background] {
+  color: var(--text-muted);
+}
+
+.cr-chat-background-show {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text-muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.cr-chat-background-show:hover {
+  color: var(--text);
+}
+
 @keyframes cr-chat-sparkle {
   0% {
     transform: rotate(0deg) scale(0.7);

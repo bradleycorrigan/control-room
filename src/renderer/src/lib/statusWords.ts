@@ -15,7 +15,9 @@ export const STATUS_WORDS: Record<SessionStatus, string> = {
   // not a description of what you are looking at.
   done: 'done',
   idle: 'your turn',
-  shell: 'shell',
+  // Claude Code's `shell`: its turn is over but a command it started in the
+  // background is still running.
+  shell: 'shell running',
   errored: 'errored',
   stopped: 'stopped',
   missing: 'missing',

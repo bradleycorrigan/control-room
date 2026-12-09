@@ -4702,6 +4702,26 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             await until(() => !choiceCard(), 6000),
             choiceCard()?.textContent ?? ''
           )
+
+          // Work left running after the turn, as Claude Code's status bar
+          // counts it under the input box.
+          const left = (): HTMLElement | null => $('[data-chat-background]')
+          await api.invoke(
+            'dev:pane-command',
+            `clear; printf '%s\\n' '✻ Worked for 2m · 1 shell still running' '────────────────────' '❯ ' '────────────────────' '  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage'`
+          )
+          await until(() => Boolean(left()), 6000)
+          await check(
+            'shells and agents still running after the turn show under the conversation',
+            (left()?.textContent ?? '').includes('1 shell and 1 agent still running'),
+            left()?.textContent ?? 'no line'
+          )
+          await api.invoke('dev:pane-command', 'clear')
+          await check(
+            'the line goes once nothing is running',
+            await until(() => !left(), 6000),
+            left()?.textContent ?? ''
+          )
         }
 
         await click(byText('.session-detail-actions .cr-segmented__option', 'Terminal'))

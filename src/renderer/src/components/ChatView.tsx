@@ -319,6 +319,7 @@ export default function ChatView({
     [prompts, claudeSessionId]
   )
   const choice = useTerminalChoice(paneId)
+  const background = useBackgroundWork(working ? null : paneId)
   const yours = useMemo(
     () => (entries ?? []).filter((e) => e.kind === 'user').map((e) => e.text),
     [entries]
@@ -534,6 +535,9 @@ export default function ChatView({
             />
           )}
           {working && mine.length === 0 && !choice.choice && <Working paneId={paneId} />}
+          {!working && mine.length === 0 && !choice.choice && background && (
+            <BackgroundWork work={background} onShowTerminal={onShowTerminal} />
+          )}
           <div className="cr-chat-settle" ref={settleRef} aria-hidden="true" />
         </div>
         {!follow.atBottom && items.length > 0 && (
@@ -1479,6 +1483,61 @@ function useAnswer(id: string): {
         })
     }
   }
+}
+
+interface BackgroundWorkCount {
+  shells: number
+  agents: number
+}
+
+/**
+ * Shells and agents Claude Code left running when its turn ended, as its
+ * status bar counts them. Asked every 2s while Claude is not working; null
+ * when nothing is running or no terminal is known.
+ */
+function useBackgroundWork(paneId: string | null): BackgroundWorkCount | null {
+  const [work, setWork] = useState<BackgroundWorkCount | null>(null)
+  useEffect(() => {
+    if (!paneId) return
+    let alive = true
+    const tick = (): void => {
+      void window.api
+        .invoke<BackgroundWorkCount | null>('chat:background', paneId)
+        .then((w) => alive && setWork(w))
+    }
+    tick()
+    const t = setInterval(tick, 2000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [paneId])
+  return paneId ? work : null
+}
+
+/** "1 shell still running", the line Claude Code ends its turn with, kept up to date. */
+function BackgroundWork({
+  work,
+  onShowTerminal
+}: {
+  work: BackgroundWorkCount
+  onShowTerminal?: () => void
+}): React.JSX.Element {
+  const parts = [
+    work.shells ? `${work.shells} ${work.shells === 1 ? 'shell' : 'shells'}` : null,
+    work.agents ? `${work.agents} ${work.agents === 1 ? 'agent' : 'agents'}` : null
+  ].filter(Boolean)
+  return (
+    <div className="cr-chat-working" role="status" data-chat-background>
+      <Icon name="SquareTerminal" size={14} />
+      <span className="cr-chat-background-words">{parts.join(' and ')} still running</span>
+      {onShowTerminal && (
+        <button type="button" className="cr-chat-background-show" onClick={onShowTerminal}>
+          Show in terminal
+        </button>
+      )}
+    </div>
+  )
 }
 
 interface TerminalChoice {

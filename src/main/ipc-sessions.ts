@@ -79,7 +79,13 @@ import {
 } from './exec/prActions'
 import { currentBranch } from './engine/sessionBranch'
 import { capturePane, chooseOption, deliverPrompt, interruptPane } from './exec/tmux'
-import { parseActivity, parseTerminalChoice, readChat, readChatImage } from './exec/chatTranscript'
+import {
+  parseActivity,
+  parseBackground,
+  parseTerminalChoice,
+  readChat,
+  readChatImage
+} from './exec/chatTranscript'
 import { validateAttachmentPath } from './exec/attachments'
 import { withAttachments } from './engine/sessions'
 import {
@@ -632,6 +638,12 @@ export function registerSessionsIpc(): void {
   ipcMain.handle('chat:activity', async (_evt, paneId: unknown) =>
     typeof paneId === 'string' && PANE_ID.test(paneId)
       ? parseActivity(await capturePane(paneId, 0))
+      : null
+  )
+  // Shells and agents still running after Claude's turn, from its status bar.
+  ipcMain.handle('chat:background', async (_evt, paneId: unknown) =>
+    typeof paneId === 'string' && PANE_ID.test(paneId)
+      ? parseBackground(await capturePane(paneId, 0))
       : null
   )
   // A choice Claude Code draws itself (no hook fires for it), read off the pane.
