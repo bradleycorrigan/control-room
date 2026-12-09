@@ -1,4 +1,5 @@
 import type { EditorChoice } from './editors'
+import type { BackdropScene } from './scene'
 export type SchemaVersion = 1
 
 export interface Project {
@@ -190,6 +191,11 @@ export interface CustomThemeSpec {
   // much of the theme's background lies over it, 0–1.
   backdrop?: string
   backdropDim?: number
+  // A moving scene behind the chat (store/scene.ts), drawn by the app from
+  // data. Shown instead of the picture when both are set. Faded by
+  // backdropDim like the picture; backdropMotion false holds it still.
+  scene?: BackdropScene
+  backdropMotion?: boolean
 }
 
 export interface AppSettings {

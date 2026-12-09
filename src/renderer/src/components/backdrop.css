@@ -1,0 +1,161 @@
+/* A moving scene behind the chat (Backdrop.tsx). Only transforms and opacity
+   animate, so the compositor moves it and nothing behind the text repaints. */
+.cr-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-backdrop);
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  border-radius: inherit;
+}
+
+/* The theme's own background over the scene, so the words stay readable. */
+.cr-backdrop-fade {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+.cr-scene-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.cr-scene-tile {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat;
+}
+
+/* gradient: a wide band of colour sliding slowly back and forth. */
+.cr-scene-gradient {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 300%;
+  animation: cr-scene-slide var(--scene-seconds) ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes cr-scene-slide {
+  to {
+    transform: translateX(-66.66%);
+  }
+}
+
+/* blobs: soft glows drifting. */
+.cr-scene-blob {
+  position: absolute;
+  filter: blur(24px);
+  animation-name: cr-scene-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  will-change: transform;
+}
+@keyframes cr-scene-float {
+  to {
+    transform: translate(var(--scene-dx), var(--scene-dy)) scale(1.15);
+  }
+}
+
+/* stars: two sheets fading in and out of step. */
+.cr-scene-twinkle {
+  animation: cr-scene-twinkle var(--scene-seconds) ease-in-out infinite alternate;
+}
+@keyframes cr-scene-twinkle {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+/* snow and rain: a sheet one tile taller than the view, moved down by one
+   tile and started again, so the loop has no seam. Rain leans by its angle;
+   the layer grows a little so the tilt never shows a corner. */
+.cr-scene-slant {
+  transform: rotate(var(--scene-angle, 0deg)) scale(1.25);
+}
+.cr-scene-fall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: calc(-1 * var(--scene-tile));
+  background-repeat: repeat;
+  animation-name: cr-scene-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes cr-scene-fall {
+  to {
+    transform: translateY(var(--scene-tile));
+  }
+}
+
+/* waves: rows along the bottom, each one tile wider than the view. */
+.cr-scene-wave {
+  position: absolute;
+  left: 0;
+  width: calc(100% + var(--scene-wave));
+  height: 160px;
+  background-repeat: repeat-x;
+  background-position: bottom left;
+  animation-name: cr-scene-roll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes cr-scene-roll {
+  to {
+    transform: translateX(calc(-1 * var(--scene-wave)));
+  }
+}
+
+/* grid: a floor tilted away, its squares coming towards you. */
+.cr-scene-grid-wrap {
+  position: absolute;
+  inset: 0;
+  perspective: 320px;
+  perspective-origin: 50% 40%;
+}
+.cr-scene-grid-plane {
+  position: absolute;
+  left: -50%;
+  right: -50%;
+  top: 45%;
+  height: 120%;
+  overflow: hidden;
+  transform-origin: top;
+  transform: rotateX(72deg);
+}
+.cr-scene-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: -48px;
+  background-size: 48px 48px;
+  animation: cr-scene-grid var(--scene-seconds) linear infinite;
+  will-change: transform;
+}
+@keyframes cr-scene-grid {
+  to {
+    transform: translateY(48px);
+  }
+}
+
+/* Held still: the theme says so, or macOS has Reduce motion on. */
+.cr-backdrop[data-still] *,
+.cr-backdrop[data-still] {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cr-backdrop * {
+    animation: none;
+  }
+}

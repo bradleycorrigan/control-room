@@ -43,6 +43,7 @@ import { OPEN_SETTINGS_EVENT } from '../lib/openSettings'
 import { DRAFT_THEME_ID, type ThemeController } from '../theme/ThemeProvider'
 import { allThemes, getTheme, isCustomThemeId, type Theme } from '../theme/themes'
 import { ThemeEditor } from '../components/ThemeEditor'
+import { ActiveBackdrop } from '../components/Backdrop'
 import type { CustomThemeSpec } from '../../../main/store/types'
 import './settings.css'
 
@@ -573,6 +574,7 @@ export default function SettingsScreen({
                   {/* A few lines in the chat's own classes, so each choice
                       shows here as it will in a session. */}
                   <div className="settings-chat-preview" aria-hidden="true">
+                    <ActiveBackdrop />
                     <div className="cr-chat-you-wrap">
                       <div className="cr-chat-you">why does the terminal stay dark?</div>
                     </div>

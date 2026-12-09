@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getAppSettings, onSettingsChanged, setAppSettings, type AppSettingsPatch } from '../api'
 import {
   allThemes,
@@ -10,9 +10,47 @@ import {
 } from './themes'
 import { themeBlock } from './themeCss'
 import type { CustomThemeSpec } from '../../../main/store/types'
+import { sanitizeScene, type BackdropScene } from '../../../main/store/scene'
 
 // The draft in the theme editor, shown before it's saved, under its own id.
 export const DRAFT_THEME_ID = 'custom-draft'
+
+// The moving scene of the theme on screen, for the chat view's backdrop
+// (components/Backdrop.tsx). Kept outside React state so the chat view can
+// read it without the theme being passed down to it.
+export interface ActiveBackdrop {
+  scene: BackdropScene
+  dim: number
+  motion: boolean
+}
+let customSpecsById = new Map<string, CustomThemeSpec>()
+let activeBackdrop: ActiveBackdrop | null = null
+const backdropListeners = new Set<() => void>()
+
+function setActiveBackdrop(themeId: string): void {
+  const spec = customSpecsById.get(themeId)
+  const scene = spec ? sanitizeScene(spec.scene) : null
+  const next = scene
+    ? {
+        scene,
+        dim: Math.min(0.95, Math.max(0, spec?.backdropDim ?? 0.7)),
+        motion: spec?.backdropMotion !== false
+      }
+    : null
+  if (JSON.stringify(next) === JSON.stringify(activeBackdrop)) return
+  activeBackdrop = next
+  for (const fn of backdropListeners) fn()
+}
+
+export function useActiveBackdrop(): ActiveBackdrop | null {
+  return useSyncExternalStore(
+    (fn) => {
+      backdropListeners.add(fn)
+      return () => backdropListeners.delete(fn)
+    },
+    () => activeBackdrop
+  )
+}
 
 /** Writes the themes you made, and their pictures, into one <style>. The
  * built-ins' tokens are in tokens.css; these can't be, they change at runtime. */
@@ -26,7 +64,9 @@ function writeCustomThemeCss(specs: CustomThemeSpec[]): void {
   el.textContent = specs
     .map((spec) => {
       const css = themeBlock(buildCustomTheme(spec))
-      return spec.backdrop ? `${css}\n${backdropCss(spec)}` : css
+      // A moving scene is drawn by the chat view; the still picture only
+      // when there's no scene.
+      return spec.backdrop && !spec.scene ? `${css}\n${backdropCss(spec)}` : css
     })
     .join('\n\n')
 }
@@ -59,6 +99,7 @@ function applyTheme(id: string): void {
   document.documentElement.setAttribute('data-theme', theme.id)
   // So the browser's own parts (scrollbars, date pickers, selects) match.
   document.documentElement.style.colorScheme = theme.isDark ? 'dark' : 'light'
+  setActiveBackdrop(theme.id)
 }
 
 export interface ThemeController {
@@ -122,6 +163,7 @@ export function useThemeProvider(): ThemeController {
   useEffect(() => {
     const specs = draft ? [...customThemes, { ...draft, id: DRAFT_THEME_ID }] : customThemes
     setCustomThemes(specs)
+    customSpecsById = new Map(specs.map((spec) => [spec.id, spec]))
     writeCustomThemeCss(specs)
   }, [customThemes, draft])
 

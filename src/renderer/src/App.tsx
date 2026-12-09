@@ -57,6 +57,7 @@ import { DEFAULT_TERMINAL_FONT_SIZE } from './components/Terminal'
 const PrimitivesGallery = lazy(() => import('./dev/PrimitivesGallery'))
 import { useThemeProvider } from './theme/ThemeProvider'
 import { useChatAppearance } from './state/useChatAppearance'
+import { getTheme } from './theme/themes'
 import { useKeyboardMap, isShortcutMod } from './keyboard'
 import { SetupDialog } from './components/SetupDialog'
 
@@ -2757,6 +2758,47 @@ function App(): React.JSX.Element {
       if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click()
       await new Promise((r) => setTimeout(r, 300))
     })
+    // Each moving-scene layer, behind the Appearance chat preview, as an
+    // unsaved draft theme (Backdrop.tsx).
+    for (const kind of ['blobs', 'gradient', 'stars', 'snow', 'rain', 'waves', 'grid'] as const) {
+      registerShotScreen(`theme-scene-${kind}`, async () => {
+        try {
+          localStorage.setItem('settings-section', JSON.stringify('appearance'))
+        } catch {
+          // Blocked storage: the shot shows whichever section it has.
+        }
+        const base = getTheme(theme.themeId)
+        theme.previewDraftTheme({
+          id: 'custom-shot',
+          name: 'Shot',
+          isDark: base.isDark,
+          bg: base.bg,
+          surface: base.surface,
+          text: base.text,
+          accent: base.accent,
+          basedOn: base.id,
+          backdropDim: 0.35,
+          backdropMotion: false,
+          scene: {
+            layers: [
+              {
+                kind,
+                colours: [base.accent, base.status.working, base.status.done],
+                seconds: 20,
+                amount: kind === 'blobs' ? 4 : kind === 'waves' ? 3 : 6,
+                opacity: 0.9,
+                angle: kind === 'rain' ? 14 : 120
+              }
+            ]
+          }
+        })
+        setView('settings')
+        setPaletteOpen(false)
+        await new Promise((r) => setTimeout(r, 400))
+        document.querySelector('[data-chat-appearance]')?.scrollIntoView({ block: 'start' })
+        await new Promise((r) => setTimeout(r, 300))
+      })
+    }
     registerShotScreen('command-palette', () => {
       setView('sessions')
       setOpenSessionKey(null)

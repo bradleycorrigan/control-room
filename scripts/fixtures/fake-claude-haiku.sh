@@ -25,6 +25,13 @@ case "$schema" in
     printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"rules":[{"text":"Always run the gate before calling a task done","reason":"You asked for it in three sessions.","sessions":3},{"text":"Never use em dashes in UI copy","reason":"Corrected twice in review.","sessions":2},{"text":"Keep tests in the pages run, not a private harness","reason":"Came up when checks were added.","sessions":2},{"text":"Fixture rule that already exists","reason":"Already written down.","sessions":2}]}}'
     exit 0
     ;;
+  # "Describe a theme" (schema has a "scene"): a dark theme with a moving
+  # scene, plus one layer of a kind that doesn't exist, which the app drops.
+  *'"scene"'*)
+    sleep 1
+    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"name":"Fixture Aurora","isDark":true,"bg":"#101828","surface":"#1a2438","text":"#e6ecf5","accent":"#5ee0b0","scene":{"layers":[{"kind":"blobs","colours":["#2b7a78","#5ee0b0","#3a4fa0"],"seconds":30,"amount":3,"opacity":0.8},{"kind":"stars","colours":["#ffffff"],"seconds":5,"amount":4,"opacity":0.6},{"kind":"fireworks","colours":["#ff0000"],"seconds":5,"opacity":1}]}}}'
+    exit 0
+    ;;
 esac
 # Slow enough that the form's waiting state can be checked.
 sleep 2

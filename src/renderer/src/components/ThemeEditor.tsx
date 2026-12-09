@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from './primitives'
+import { Button, Switch } from './primitives'
 import { relativeLuminance } from '../theme/color'
+import { describeTheme } from '../api'
 import type { CustomThemeSpec } from '../../../main/store/types'
+import type { SceneLayerKind } from '../../../main/store/scene'
 import './theme-editor.css'
 
 // Making or changing a theme of your own (Settings › Appearance › Theme):
-// four colours, a name, and a picture behind the chat if you want one.
+// four colours, a name, and a moving scene or a picture behind the chat if
+// you want one. Or describe it in a few words and Claude picks the lot.
 // Every change shows across the whole app straight away, as a draft, until
 // Save or Cancel.
 
@@ -17,6 +20,17 @@ const COLOURS: Array<{ key: 'bg' | 'surface' | 'text' | 'accent'; label: string;
 ]
 
 const HEX = /^#[0-9a-f]{6}$/i
+
+const SCENE_WORDS: Record<SceneLayerKind, string> = {
+  gradient: 'drifting colour',
+  blobs: 'floating glow',
+  stars: 'stars',
+  snow: 'snow',
+  rain: 'rain',
+  waves: 'waves',
+  grid: 'retro grid',
+  grain: 'film grain'
+}
 
 // Pictures are kept in the settings file as text, so they're shrunk first:
 // at most this many pixels on the long side, as a JPEG.
@@ -54,6 +68,9 @@ export function ThemeEditor({
 }: ThemeEditorProps): React.JSX.Element {
   const [spec, setSpec] = useState(initial)
   const [pictureError, setPictureError] = useState<string | null>(null)
+  const [description, setDescription] = useState('')
+  const [making, setMaking] = useState(false)
+  const [describeError, setDescribeError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Every change shows across the app as a draft.
@@ -83,10 +100,74 @@ export function ThemeEditor({
     }
   }
 
+  // Claude picks the colours, the name and a moving scene; the rest of the
+  // editor stays open to change any of it before saving.
+  const make = async (): Promise<void> => {
+    const text = description.trim()
+    if (!text || making) return
+    setMaking(true)
+    setDescribeError(null)
+    const res = await describeTheme(text)
+    setMaking(false)
+    if (!res.ok) {
+      setDescribeError(res.error)
+      return
+    }
+    const t = res.theme
+    setSpec((s) => ({
+      ...s,
+      name: t.name,
+      isDark: t.isDark,
+      bg: t.bg,
+      surface: t.surface,
+      text: t.text,
+      accent: t.accent,
+      scene: t.scene ?? undefined,
+      backdropDim: s.backdropDim ?? 0.6
+    }))
+  }
+
   const name = spec.name.trim()
+  const sceneWords = spec.scene?.layers.map((l) => SCENE_WORDS[l.kind]).join(', ')
 
   return (
     <div className="theme-editor" data-theme-editor>
+      <div className="theme-editor-row theme-editor-row--stack">
+        <span className="theme-editor-text">
+          <span className="theme-editor-label">Describe it</span>
+          <span className="theme-editor-note" data-theme-describe-note>
+            {describeError ??
+              (making
+                ? 'Claude is picking colours and a scene…'
+                : 'A few words, like “rainy Tokyo night” or “warm sunset on paper”. Claude picks the colours and a moving scene.')}
+          </span>
+        </span>
+        <span className="theme-editor-describe">
+          <input
+            className="cr-input"
+            aria-label="Describe the theme"
+            value={description}
+            maxLength={500}
+            placeholder="rainy Tokyo night"
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void make()
+              }
+            }}
+          />
+          <Button
+            variant="filled"
+            size="compact"
+            disabled={!description.trim() || making}
+            onClick={() => void make()}
+          >
+            {making ? 'Making…' : 'Make it'}
+          </Button>
+        </span>
+      </div>
+
       <label className="theme-editor-row">
         <span className="theme-editor-label">Name</span>
         <input
@@ -119,11 +200,40 @@ export function ThemeEditor({
         </div>
       ))}
 
+      {spec.scene && (
+        <div className="theme-editor-row" data-theme-scene>
+          <span className="theme-editor-text">
+            <span className="theme-editor-label">Moving scene</span>
+            <span className="theme-editor-note">
+              {sceneWords ? sceneWords[0].toUpperCase() + sceneWords.slice(1) : ''}, behind the
+              chat.
+            </span>
+          </span>
+          <span className="theme-editor-picture">
+            <Switch
+              aria-label="Move the scene"
+              checked={spec.backdropMotion !== false}
+              onChange={(e) => setSpec((s) => ({ ...s, backdropMotion: e.target.checked }))}
+            />
+            <Button
+              variant="ghost"
+              size="compact"
+              onClick={() => setSpec((s) => ({ ...s, scene: undefined }))}
+            >
+              Remove
+            </Button>
+          </span>
+        </div>
+      )}
+
       <div className="theme-editor-row">
         <span className="theme-editor-text">
           <span className="theme-editor-label">Picture behind the chat</span>
           <span className="theme-editor-note">
-            {pictureError ?? 'Shown behind the conversation in the chat view.'}
+            {pictureError ??
+              (spec.scene
+                ? 'Shown instead when there’s no moving scene.'
+                : 'Shown behind the conversation in the chat view.')}
           </span>
         </span>
         <span className="theme-editor-picture">
@@ -161,10 +271,12 @@ export function ThemeEditor({
         </span>
       </div>
 
-      {spec.backdrop && (
+      {(spec.backdrop || spec.scene) && (
         <label className="theme-editor-row">
           <span className="theme-editor-text">
-            <span className="theme-editor-label">Fade the picture</span>
+            <span className="theme-editor-label">
+              {spec.scene ? 'Fade the scene' : 'Fade the picture'}
+            </span>
             <span className="theme-editor-note">More fade keeps the words easier to read.</span>
           </span>
           <input

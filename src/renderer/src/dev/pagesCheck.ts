@@ -2917,6 +2917,37 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             )
             const field = (label: string): HTMLInputElement | null =>
               $<HTMLInputElement>(`[data-theme-editor] [aria-label="${label}"]`)
+            // Describe it: Claude (a stand-in here) picks the colours, the
+            // name and a moving scene; a layer kind it made up is dropped.
+            await click(field('Describe the theme'))
+            await typeText('aurora')
+            await click(byText('[data-theme-editor] button', 'Make it'))
+            await until(
+              () =>
+                $<HTMLInputElement>('[data-theme-editor] .theme-editor-name')?.value ===
+                'Fixture Aurora',
+              6000
+            )
+            const scene = $('[data-chat-appearance] [data-backdrop]')
+            await check(
+              'Describe it fills the colours and name, and the scene shows behind the chat preview',
+              cssVar('--bg') === '#101828' &&
+                Boolean($('[data-theme-scene]')?.textContent?.includes('Floating glow, stars')) &&
+                Boolean(scene) &&
+                !scene?.hasAttribute('data-still') &&
+                (scene?.querySelectorAll('.cr-scene-blob').length ?? 0) === 3 &&
+                (scene?.querySelectorAll('.cr-scene-twinkle').length ?? 0) === 2,
+              `--bg ${cssVar('--bg')}; scene row "${$('[data-theme-scene]')?.textContent ?? ''}"; backdrop ${scene ? scene.children.length : 'none'}`
+            )
+            await click($('[data-theme-scene] [aria-label="Move the scene"]'))
+            await check(
+              'turning Move off holds the scene still',
+              await until(
+                () =>
+                  Boolean($('[data-chat-appearance] [data-backdrop]')?.hasAttribute('data-still')),
+                2000
+              )
+            )
             await click(field('Background colour code'))
             field('Background colour code')?.select()
             await typeText('#203040')
@@ -2937,6 +2968,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               'Save keeps the theme, switches to it and lists it under Yours',
               saved.length === 1 &&
                 saved[0].name === 'Check theme' &&
+                saved[0].scene?.layers.length === 2 &&
+                saved[0].backdropMotion === false &&
                 saved[0].bg === '#203040' &&
                 id === saved[0].id &&
                 cssVar('--bg') === '#203040' &&
@@ -2952,7 +2985,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             const pixel =
               'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
             await api.invoke('settings:set', {
-              customThemes: [{ ...saved[0], backdrop: pixel, backdropDim: 0.5 }]
+              customThemes: [{ ...saved[0], scene: undefined, backdrop: pixel, backdropDim: 0.5 }]
             })
             const probe = document.createElement('div')
             probe.className = 'cr-chat'

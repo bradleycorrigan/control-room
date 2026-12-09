@@ -1,0 +1,108 @@
+import { headlessHaikuArgs } from './ticketDraft'
+import { SCENE_LAYER_KINDS, sanitizeScene, type DescribeThemeResult } from '../store/scene'
+
+export type { DescribeThemeResult }
+
+// "Describe a theme": you write what you'd like ("a rainy Tokyo night",
+// "warm sunset on paper"), Claude answers with four colours and a moving
+// scene for behind the chat, as data the app draws itself. Pure helpers only;
+// the run itself lives in ipc-sessions.ts.
+
+const MAX_DESCRIPTION_CHARS = 500
+
+export const DESCRIBE_THEME_SYSTEM_PROMPT = `You design colour themes for a desktop app where developers watch coding agents work. You get a short description and answer with one theme.
+Colours are exact #rrggbb. bg is the page behind everything; surface is cards and panels, a small step from bg (lighter on a dark theme, a touch darker or whiter on a light one); text must be easy to read on both (contrast 7:1 or more); accent is for buttons and selection and must stand out on bg.
+isDark is true when bg is dark.
+The scene is a calm moving backdrop shown faded behind the conversation, built from one to three layers. Kinds:
+- gradient: a slow colour drift. colours: 2 to 4. angle: its direction in degrees.
+- blobs: soft glowing shapes that float, like an aurora or lava lamp. colours: 2 to 4. amount: how many, 1 to 6.
+- stars: twinkling points. amount: density 1 to 10.
+- snow: falling flakes. amount: density 1 to 10.
+- rain: falling streaks. amount: density 1 to 10. angle: slant in degrees, 0 to 30.
+- waves: rolling waves along the bottom. amount: 1 to 4 rows.
+- grid: a retro grid moving towards you.
+- grain: film grain over everything. No colours needed.
+seconds is one loop of the movement: slow and calm reads best (gradient and blobs 20 to 60, snow 12 to 30, rain about 1, waves 12 to 30). opacity is 0.2 to 1.
+Keep it subtle: it sits behind text people read all day. Use the theme's own colours.
+name is two or three words, title case, no quotes. Reply only through the structured output.`
+
+export function buildDescribeThemePrompt(description: string): string {
+  const text = description.trim().slice(0, MAX_DESCRIPTION_CHARS)
+  return `Description: ${text}`
+}
+
+export function describeThemeSchema(): string {
+  const hex = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+  return JSON.stringify({
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      isDark: { type: 'boolean' },
+      bg: hex,
+      surface: hex,
+      text: hex,
+      accent: hex,
+      scene: {
+        type: 'object',
+        properties: {
+          layers: {
+            type: 'array',
+            maxItems: 3,
+            items: {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: [...SCENE_LAYER_KINDS] },
+                colours: { type: 'array', items: hex, maxItems: 4 },
+                seconds: { type: 'number' },
+                amount: { type: 'number' },
+                opacity: { type: 'number' },
+                angle: { type: 'number' }
+              },
+              required: ['kind', 'colours', 'seconds', 'opacity']
+            }
+          }
+        },
+        required: ['layers']
+      }
+    },
+    required: ['name', 'isDark', 'bg', 'surface', 'text', 'accent', 'scene']
+  })
+}
+
+export function describeThemeArgs(prompt: string): string[] {
+  return headlessHaikuArgs(prompt, DESCRIBE_THEME_SYSTEM_PROMPT, describeThemeSchema())
+}
+
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** `claude -p --output-format json` output to a theme, or why not. */
+export function parseDescribedTheme(stdout: string): DescribeThemeResult {
+  let outer: { is_error?: boolean; result?: string; structured_output?: unknown }
+  try {
+    outer = JSON.parse(stdout.trim())
+  } catch {
+    return { ok: false, error: 'Claude gave an answer that could not be read.' }
+  }
+  if (outer.is_error)
+    return { ok: false, error: String(outer.result ?? 'Claude failed.').slice(0, 200) }
+  const t = (outer.structured_output ?? {}) as Record<string, unknown>
+  const colours = ['bg', 'surface', 'text', 'accent'] as const
+  if (!colours.every((k) => typeof t[k] === 'string' && HEX.test(t[k] as string)))
+    return { ok: false, error: 'Claude gave colours that could not be used. Try again.' }
+  const name =
+    typeof t.name === 'string' && t.name.trim()
+      ? t.name.trim().replace(/["'`]/g, '').slice(0, 40)
+      : 'Described theme'
+  return {
+    ok: true,
+    theme: {
+      name,
+      isDark: t.isDark === true,
+      bg: (t.bg as string).toLowerCase(),
+      surface: (t.surface as string).toLowerCase(),
+      text: (t.text as string).toLowerCase(),
+      accent: (t.accent as string).toLowerCase(),
+      scene: sanitizeScene(t.scene)
+    }
+  }
+}

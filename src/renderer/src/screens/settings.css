@@ -480,6 +480,10 @@ label.settings-item .settings-item-control {
 
 /* A few lines of chat in the chat's own classes and the chosen settings. */
 .settings-chat-preview {
+  /* Holds the theme's moving scene, if it has one, behind the sample. */
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--chat-gap);

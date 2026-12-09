@@ -36,6 +36,12 @@ import {
   ruleSuggestArgs,
   type RuleSuggestResult
 } from './exec/ruleSuggest'
+import {
+  buildDescribeThemePrompt,
+  describeThemeArgs,
+  parseDescribedTheme,
+  type DescribeThemeResult
+} from './exec/themeDescribe'
 import { readFileSync } from 'node:fs'
 import {
   buildTicketDraftPrompt,
@@ -376,6 +382,35 @@ export function registerSessionsIpc(): void {
     })
     return result
   })
+
+  // Describe a theme (Settings › Appearance): Haiku turns a few words into
+  // four colours and a moving scene, as data the renderer checks and draws.
+  ipcMain.handle(
+    'themes:describe',
+    async (_evt, description: string): Promise<DescribeThemeResult> => {
+      if (typeof description !== 'string' || !description.trim())
+        return { ok: false, error: 'Say what you would like first.' }
+      const bin = await haikuBin()
+      if (!bin) return { ok: false, error: 'Claude Code was not found.' }
+      const started = Date.now()
+      const res = await run(bin, describeThemeArgs(buildDescribeThemePrompt(description)), {
+        cwd: tmpdir(),
+        timeoutMs: 90_000
+      })
+      const result: DescribeThemeResult =
+        res.code !== 0 && !res.stdout.trim()
+          ? {
+              ok: false,
+              error: res.stderr.trim().split('\n').pop() || 'Claude stopped without an answer.'
+            }
+          : parseDescribedTheme(res.stdout)
+      log[result.ok ? 'info' : 'warn']('theme from description', {
+        ms: Date.now() - started,
+        ...(result.ok ? {} : { error: result.error })
+      })
+      return result
+    }
+  )
 
   // Create ticket from a session: Haiku drafts the fields from what the
   // session asked, did and opened. Headless and quiet: no tools, no hooks

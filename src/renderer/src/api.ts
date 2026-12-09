@@ -1,4 +1,5 @@
 import type { AppSettings, LiveSession, Project, SessionRecord } from '../../main/store/types'
+import type { DescribeThemeResult } from '../../main/store/scene'
 import type { HooksConfig } from '../../main/engine/hooks-settings'
 import type { EditorId } from '../../main/store/editors'
 import type { CliHistoryEntry, ContextWindowUsage } from '../../main/exec/transcripts'
@@ -789,6 +790,11 @@ export type RuleSuggestResult =
   { ok: true; suggestions: RuleSuggestion[]; sessionsRead: number } | { ok: false; error: string }
 
 /** Haiku reads this project's recent user prompts and proposes durable rules. */
+/** Settings › Appearance: four colours and a moving scene from a few words. */
+export function describeTheme(description: string): Promise<DescribeThemeResult> {
+  return window.api.invoke<DescribeThemeResult>('themes:describe', description)
+}
+
 export function suggestRules(projectId: string): Promise<RuleSuggestResult> {
   return window.api.invoke<RuleSuggestResult>('rules:suggest', projectId)
 }

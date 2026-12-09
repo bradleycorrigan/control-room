@@ -1,3 +1,4 @@
+import { ActiveBackdrop } from './Backdrop'
 import {
   Fragment,
   createContext,
@@ -429,6 +430,7 @@ export default function ChatView({
   return (
     <ToolContext.Provider value={toolContext}>
       <div className="cr-chat" data-chat-view>
+        <ActiveBackdrop />
         <FindBar scrollRef={scrollRef} />
         {/* Each message is a direct child of the scroller: that is what lets
           useStickToBottom hold the one you're reading still while content
