@@ -56,6 +56,7 @@ import { DEFAULT_TERMINAL_FONT_SIZE } from './components/Terminal'
 // so the app people use doesn't carry it.
 const PrimitivesGallery = lazy(() => import('./dev/PrimitivesGallery'))
 import { useThemeProvider } from './theme/ThemeProvider'
+import { useChatAppearance } from './state/useChatAppearance'
 import { useKeyboardMap, isShortcutMod } from './keyboard'
 import { SetupDialog } from './components/SetupDialog'
 
@@ -308,6 +309,7 @@ function App(): React.JSX.Element {
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
+  useChatAppearance()
 
   // Auto-tidy removed merged worktrees in the background: say so, and keep
   // Undo for as long as main keeps the list (24 hours; the toast itself is brief).

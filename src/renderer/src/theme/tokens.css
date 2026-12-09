@@ -86,6 +86,7 @@
      Add a layer here, in order, rather than inventing a number at the call
      site. The gaps are deliberate — room to slot something between two
      layers without renumbering. ============================================= */
+  --layer-backdrop: -1; /* a picture behind a region's content, inside its own stacking context */
   --layer-raised: 5; /* lifts off the flow inside a panel: resize handles, scroll pills */
   --layer-sticky: 20; /* sticky section headers */
   --layer-overlay: 100; /* a backdrop that dims one region, not the window */

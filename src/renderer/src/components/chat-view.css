@@ -1,4 +1,15 @@
 /* The chat view: a session as a conversation, in a reading-width column. */
+
+/* Its type and spacing, from Settings › Appearance › Chat. These are the
+   defaults, the look it had before there were settings; useChatAppearance
+   sets the chosen values on <html>, which wins over these. */
+:root {
+  --chat-font: var(--font-ui);
+  --chat-size: var(--text-body-size);
+  --chat-line: 1.55;
+  --chat-gap: var(--space-16);
+  --chat-column: 744px;
+}
 .cr-chat {
   position: relative;
   flex: 1;
@@ -6,6 +17,20 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+  /* So the backdrop below sits behind the messages, not behind the page. */
+  isolation: isolate;
+}
+
+/* A picture behind the conversation, from a theme you made. ThemeProvider
+   writes each such theme's picture into this layer, with content: ''; a
+   theme without one leaves the layer undrawn. */
+.cr-chat::before {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-backdrop);
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
 }
 
 .cr-chat-scroll {
@@ -17,10 +42,11 @@
   scrollbar-color: var(--border) transparent;
   display: flex;
   flex-direction: column;
-  gap: var(--space-16);
+  gap: var(--chat-gap);
   /* The reading-width column, as padding: messages are the scroller's own
-     children (see ChatView), each as wide as the column's 760px less its 8px sides. */
-  padding: var(--space-8) max(var(--space-8), calc((100% - 744px) / 2)) var(--space-16);
+     children (see ChatView), each as wide as the column. Full width sets the
+     column wider than any window, so the sides fall back to 8px. */
+  padding: var(--space-8) max(var(--space-8), calc((100% - var(--chat-column)) / 2)) var(--space-16);
   /* Messages fade out at the top edge instead of being cut. The foot fades
      only while there's more below: at the end, the last message is whole. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, black 16px);
@@ -49,7 +75,7 @@
 }
 
 .cr-chat-composer {
-  width: min(760px, 100%);
+  width: min(calc(var(--chat-column) + 2 * var(--space-8)), 100%);
   margin: 0 auto;
   box-sizing: border-box;
 }
@@ -72,17 +98,70 @@
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-xl) var(--radius-xl) var(--space-1) var(--radius-xl);
   background: var(--surface-raised);
-  font-size: var(--text-body-size);
-  line-height: 1.5;
+  font-family: var(--chat-font);
+  font-size: var(--chat-size);
+  line-height: var(--chat-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 /* Claude: plain text on the page, like a document, not a bubble. */
 .cr-chat-claude {
-  font-size: var(--text-body-size);
-  line-height: 1.55;
+  font-family: var(--chat-font);
+  font-size: var(--chat-size);
+  line-height: var(--chat-line);
   overflow-wrap: anywhere;
+}
+/* The markdown's own fixed sizes (body 14/20, headings, code) follow the
+   chat's text size, so a bigger size or more line spacing reaches all of it. */
+.cr-chat-claude .md-text {
+  font-size: inherit;
+  line-height: inherit;
+}
+.cr-chat-claude .md-text > * {
+  margin-bottom: calc(var(--chat-size) * var(--chat-line) * 0.6);
+}
+.cr-chat-claude .md-text > :last-child {
+  margin-bottom: 0;
+}
+.cr-chat-claude .md-heading--1 {
+  font-size: 1.15em;
+  line-height: 1.35;
+}
+.cr-chat-claude .md-heading--2,
+.cr-chat-claude .md-heading--3 {
+  font-size: 1em;
+  line-height: inherit;
+}
+.cr-chat-claude .md-code {
+  font-size: calc(var(--chat-size) - 2px);
+}
+
+/* Your messages as a line across the column, not a bubble on the right
+   (Settings › Appearance › Chat › Your messages). */
+:root[data-chat-you='line'] .cr-chat-you-wrap {
+  align-self: stretch;
+  max-width: none;
+  align-items: stretch;
+}
+:root[data-chat-you='line'] .cr-chat-you {
+  display: flex;
+  gap: var(--space-12);
+  padding: var(--space-12) 0 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+:root[data-chat-you='line'] .cr-chat-you::before {
+  content: 'You';
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 500;
+  white-space: nowrap;
+}
+:root[data-chat-you='line'] .cr-chat-you > * {
+  min-width: 0;
+  flex: 1;
 }
 
 .cr-chat-claude .md-text > :first-child {
@@ -795,7 +874,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  width: min(760px, 100%);
+  width: min(calc(var(--chat-column) + 2 * var(--space-8)), 100%);
   margin: 0 auto;
   box-sizing: border-box;
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12);
@@ -1029,7 +1108,7 @@
   /* The message box's width and centring, so the queue sits on it rather
      than stretching edge to edge across the window. */
   box-sizing: border-box;
-  width: min(760px, calc(100% - 2 * var(--space-8)));
+  width: min(calc(var(--chat-column) + 2 * var(--space-8)), calc(100% - 2 * var(--space-8)));
   margin: 0 auto var(--space-8);
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-lg);

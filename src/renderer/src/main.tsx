@@ -1,6 +1,11 @@
 import './assets/base.css'
 // Bundled with the app (Electron is offline): the face for page titles only.
 import '@fontsource-variable/funnel-display/wght.css'
+// The chat view's font choices (Settings › Appearance › Chat).
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/inter/wght-italic.css'
+import '@fontsource-variable/source-serif-4/wght.css'
+import '@fontsource-variable/source-serif-4/wght-italic.css'
 import './theme/tokens.css'
 import './styles.css'
 import './components/app-shell.css'

@@ -1,0 +1,58 @@
+// One theme's CSS: its tokens under :root[data-theme='<id>']. The built-in
+// themes' blocks are written into tokens.css by scripts/generate-tokens-css.ts;
+// themes you made are put in a <style> at runtime by ThemeProvider.
+import { LABEL_IDS, type Theme } from './themes'
+
+export function themeBlock(theme: Theme): string {
+  const a = theme.ansi
+  const lines = [
+    `:root[data-theme='${theme.id}'] {`,
+    `  --bg: ${theme.bg};`,
+    `  --bg-sunken: ${theme.bgSunken};`,
+    `  --bg-frame: ${theme.bgFrame};`,
+    `  --surface: ${theme.surface};`,
+    `  --surface-raised: ${theme.surfaceRaised};`,
+    `  --border: ${theme.border};`,
+    `  --border-strong: ${theme.borderStrong};`,
+    `  --text: ${theme.text};`,
+    `  --text-muted: ${theme.textMuted};`,
+    `  --text-faint: ${theme.textFaint};`,
+    `  --accent: ${theme.accent};`,
+    `  --accent-fg: ${theme.accentFg};`,
+    `  --accent-soft: ${theme.accentSoft};`,
+    ``,
+    `  --status-working: ${theme.status.working};`,
+    `  --status-attention: ${theme.status.attention};`,
+    `  --status-done: ${theme.status.done};`,
+    `  --status-idle: ${theme.status.idle};`,
+    `  --status-error: ${theme.status.error};`,
+    `  --status-seen: ${theme.status.seen};`,
+    ``,
+    ...LABEL_IDS.map((id) => `  --label-${id}: ${theme.labels[id]};`),
+    ``,
+    `  --term-bg: ${theme.termBg};`,
+    `  --term-fg: ${theme.termFg};`,
+    `  --term-cursor-fg: ${theme.termCursorFg};`,
+    `  --term-selection: ${theme.termSelection};`,
+    `  --term-min-contrast: ${theme.termMinContrast};`,
+    `  --term-font-smoothing: ${theme.termFontSmoothing};`,
+    `  --term-ansi-0: ${a.black};`,
+    `  --term-ansi-1: ${a.red};`,
+    `  --term-ansi-2: ${a.green};`,
+    `  --term-ansi-3: ${a.yellow};`,
+    `  --term-ansi-4: ${a.blue};`,
+    `  --term-ansi-5: ${a.magenta};`,
+    `  --term-ansi-6: ${a.cyan};`,
+    `  --term-ansi-7: ${a.white};`,
+    `  --term-ansi-8: ${a.brightBlack};`,
+    `  --term-ansi-9: ${a.brightRed};`,
+    `  --term-ansi-10: ${a.brightGreen};`,
+    `  --term-ansi-11: ${a.brightYellow};`,
+    `  --term-ansi-12: ${a.brightBlue};`,
+    `  --term-ansi-13: ${a.brightMagenta};`,
+    `  --term-ansi-14: ${a.brightCyan};`,
+    `  --term-ansi-15: ${a.brightWhite};`,
+    `}`
+  ]
+  return lines.join('\n')
+}

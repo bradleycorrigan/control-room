@@ -7,6 +7,7 @@ import { EditorView } from '@codemirror/view'
 import { failureSnapshot, trackPointer } from './failureSnapshot'
 import { themes } from '../theme/themes'
 import { contrastRatio } from '../theme/color'
+import type { AppSettings } from '../../../main/store/types'
 
 type Api = { invoke: <T>(channel: string, ...args: unknown[]) => Promise<T> }
 const api = (window as unknown as { api: Api }).api
@@ -2898,7 +2899,139 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               () => $$('[role="radiogroup"][aria-label="Theme"] [role="radio"]').length > 1
             )
           )
+
+          // A theme of your own: New theme copies the current one, every
+          // change shows across the app as a draft, Save keeps it, Delete
+          // takes it away and goes back to the theme it started from.
+          {
+            const root = document.documentElement
+            const original = root.getAttribute('data-theme') ?? ''
+            const cssVar = (name: string): string =>
+              getComputedStyle(root).getPropertyValue(name).trim()
+            await click(byText('[data-custom-themes] button', 'New theme'))
+            await until(() => Boolean($('[data-theme-editor]')), 2000)
+            await check(
+              'New theme opens the editor and shows its draft across the app',
+              root.getAttribute('data-theme') === 'custom-draft',
+              `data-theme ${root.getAttribute('data-theme')}`
+            )
+            const field = (label: string): HTMLInputElement | null =>
+              $<HTMLInputElement>(`[data-theme-editor] [aria-label="${label}"]`)
+            await click(field('Background colour code'))
+            field('Background colour code')?.select()
+            await typeText('#203040')
+            await until(() => cssVar('--bg') === '#203040', 2000)
+            await check(
+              'typing a background colour changes the page colour straight away',
+              cssVar('--bg') === '#203040',
+              `--bg ${cssVar('--bg')}`
+            )
+            await click($('[data-theme-editor] .theme-editor-name'))
+            $<HTMLInputElement>('[data-theme-editor] .theme-editor-name')?.select()
+            await typeText('Check theme')
+            await click(byText('[data-theme-editor] button', 'Save theme'))
+            await until(() => !$('[data-theme-editor]'), 2000)
+            const saved = (await api.invoke<AppSettings>('settings:get')).customThemes ?? []
+            const id = root.getAttribute('data-theme') ?? ''
+            await check(
+              'Save keeps the theme, switches to it and lists it under Yours',
+              saved.length === 1 &&
+                saved[0].name === 'Check theme' &&
+                saved[0].bg === '#203040' &&
+                id === saved[0].id &&
+                cssVar('--bg') === '#203040' &&
+                $$('[data-custom-themes] [role="radio"]').some(
+                  (r) =>
+                    Boolean(r.textContent?.includes('Check theme')) &&
+                    r.getAttribute('aria-checked') === 'true'
+                ),
+              `saved ${JSON.stringify(saved.map((t) => [t.id, t.name, t.bg]))}; data-theme ${id}`
+            )
+            // A picture behind the chat: set through the settings (a file
+            // chooser can't be driven here), then read off a chat view's layer.
+            const pixel =
+              'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+            await api.invoke('settings:set', {
+              customThemes: [{ ...saved[0], backdrop: pixel, backdropDim: 0.5 }]
+            })
+            const probe = document.createElement('div')
+            probe.className = 'cr-chat'
+            document.body.appendChild(probe)
+            await until(
+              () => getComputedStyle(probe, '::before').backgroundImage.includes('url('),
+              2000
+            )
+            const layer = getComputedStyle(probe, '::before').backgroundImage
+            await check(
+              "a theme's picture is drawn behind the chat, faded by the theme's background",
+              layer.includes('url(') && layer.includes('gradient'),
+              layer.slice(0, 80)
+            )
+            probe.remove()
+            await click(byText('[data-custom-themes] button', 'Edit Check theme'))
+            await until(() => Boolean($('[data-theme-editor]')), 2000)
+            await click(byText('[data-theme-editor] button', 'Delete theme'))
+            await until(() => Boolean(byText('.cr-confirm-actions button', 'Delete theme')), 2000)
+            await click(byText('.cr-confirm-actions button', 'Delete theme'))
+            await until(() => root.getAttribute('data-theme') === original, 2000)
+            const left = (await api.invoke<AppSettings>('settings:get')).customThemes ?? []
+            await check(
+              'Delete removes the theme and goes back to the one it started from',
+              root.getAttribute('data-theme') === original &&
+                left.length === 0 &&
+                !$$('[data-custom-themes] [role="radio"]').length,
+              `data-theme ${root.getAttribute('data-theme')}, started ${original}; ${left.length} left`
+            )
+          }
           await click(themeHeader())
+
+          // Chat: font, size, spacing and your messages' look, shown in the
+          // preview here and set on <html> for every chat view.
+          {
+            const preview = (): HTMLElement | null => $('[data-chat-appearance] .cr-chat-claude')
+            await click(byText('[aria-label="Chat font"] button', 'Serif'))
+            await click(byText('[aria-label="Chat text size"] button', '17px'))
+            await click(byText('[aria-label="Chat spacing"] button', 'Roomy'))
+            await click(byText('[aria-label="Your messages"] button', 'Line'))
+            await until(
+              () => document.documentElement.getAttribute('data-chat-you') === 'line',
+              2000
+            )
+            const el = preview()
+            const style = el ? getComputedStyle(el) : null
+            const you = $('[data-chat-appearance] .cr-chat-you')
+            const youBorder = you ? getComputedStyle(you).borderTopWidth : 'none'
+            await check(
+              'the chat settings change the font, size, spacing and your messages, in the preview',
+              Boolean(style?.fontFamily.includes('Source Serif')) &&
+                style?.fontSize === '17px' &&
+                Math.abs(parseFloat(style?.lineHeight ?? '0') - 17 * 1.7) < 0.5 &&
+                youBorder === '1px',
+              `${style?.fontFamily} ${style?.fontSize}/${style?.lineHeight}; you border ${youBorder}`
+            )
+            const chat = await api.invoke<AppSettings>('settings:get')
+            await check(
+              'the chat settings are saved',
+              chat.chatFont === 'serif' &&
+                chat.chatTextSize === 17 &&
+                chat.chatSpacing === 'roomy' &&
+                chat.chatYouStyle === 'line',
+              JSON.stringify([
+                chat.chatFont,
+                chat.chatTextSize,
+                chat.chatSpacing,
+                chat.chatYouStyle
+              ])
+            )
+            await api.invoke('settings:set', {
+              chatFont: 'system',
+              chatTextSize: 14,
+              chatSpacing: 'comfortable',
+              chatWidth: 'medium',
+              chatYouStyle: 'bubble'
+            })
+            await until(() => !document.documentElement.hasAttribute('data-chat-you'), 2000)
+          }
         }
         await openSettingsSection('Hooks')
         await check(

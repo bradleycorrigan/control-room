@@ -10,7 +10,8 @@
 // same anchors with `mix()` so it always stays in the theme's own family
 // rather than introducing an invented hex. Blend ratios were tuned against
 // contrast-check.ts until every theme passes with zero failures.
-import { mix, withAlpha, nudgeForContrast, oklch } from './color'
+import { mix, withAlpha, nudgeForContrast, oklch, contrastRatio } from './color'
+import type { CustomThemeSpec } from '../../../main/store/types'
 
 /**
  * The status colours: one family for every theme, not each editor theme's
@@ -160,6 +161,9 @@ interface ThemeSeed {
   // `bg_dark`, Catppuccin's `crust`) — used instead of the mathematical mix.
   bgSunken?: string
   surfaceRaised?: string
+  // A theme you made: bg and surface are the page and the cards exactly as
+  // picked, not the built-ins' "published bg becomes the card colour" ramp.
+  exact?: boolean
   textMuted?: string
   textFaint?: string
   border?: string
@@ -236,7 +240,14 @@ function build(seed: ThemeSeed): Theme {
   let border: string
   let borderStrong: string
 
-  if (isDark) {
+  if (seed.exact) {
+    bg = seed.bg
+    bgSunken = mix(bg, isDark ? '#000000' : seed.surface, isDark ? 0.3 : 0.5)
+    surface = seed.surface
+    surfaceRaised = mix(surface, text, isDark ? 0.06 : 0.03)
+    border = mix(surface, text, isDark ? 0.14 : 0.16)
+    borderStrong = mix(surface, text, 0.3)
+  } else if (isDark) {
     bg = mix(seed.bg, '#000000', 0.55)
     bgSunken = mix(bg, '#000000', 0.45)
     surface = seed.bg
@@ -1565,8 +1576,53 @@ export const defaultThemeId = 'tokyo-night'
 export const defaultLightThemeId = 'github-light'
 export const defaultDarkThemeId = 'tokyo-night'
 
+// Themes you made (Settings › Appearance), built by the same rules as the
+// built-ins: four colours you pick, the rest derived, every colour nudged to
+// the same contrast floors. Set by ThemeProvider from the saved settings.
+let customThemes: Theme[] = []
+
+export function isCustomThemeId(id: string): boolean {
+  return id.startsWith('custom-')
+}
+
+/** Builds one theme you made. Its terminal colours come from the built-in
+ * theme it started from (or the default dark or light one). */
+export function buildCustomTheme(spec: CustomThemeSpec): Theme {
+  const base =
+    seeds.find((x) => x.id === spec.basedOn && x.isDark === spec.isDark) ??
+    seeds.find((x) => x.id === (spec.isDark ? defaultDarkThemeId : defaultLightThemeId)) ??
+    seeds[0]
+  const direction = spec.isDark ? 'lighten' : 'darken'
+  // Text reads on the page and the cards, whatever was picked.
+  const text = nudgeForContrast(spec.text, [spec.bg, spec.surface], TEXT_MIN, direction)
+  // Words on an accent button: the page colour if it reads, else the text.
+  const accentFg = contrastRatio(spec.bg, spec.accent) >= 4.5 ? spec.bg : text
+  return build({
+    id: spec.id,
+    name: spec.name,
+    isDark: spec.isDark,
+    exact: true,
+    bg: spec.bg,
+    surface: spec.surface,
+    text,
+    accent: spec.accent,
+    accentFg,
+    status: base.status,
+    ansi: base.ansi
+  })
+}
+
+export function setCustomThemes(specs: CustomThemeSpec[]): void {
+  customThemes = specs.map(buildCustomTheme)
+}
+
+/** The built-in themes, then the ones you made. */
+export function allThemes(): Theme[] {
+  return customThemes.length ? [...themes, ...customThemes] : themes
+}
+
 export function getTheme(id: string): Theme {
-  return themesById[id] ?? themesById[defaultThemeId]
+  return themesById[id] ?? customThemes.find((t) => t.id === id) ?? themesById[defaultThemeId]
 }
 
 // Prep for U5's per-session accent: map a Cursor `workbench.colorTheme` name

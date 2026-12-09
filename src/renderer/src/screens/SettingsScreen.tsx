@@ -29,11 +29,21 @@ import { PromptEntryDialog } from '../components/PromptEntryDialog'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { EditorPicker } from '../components/EditorPicker'
 import { TERMINAL_FONT_SIZES } from '../components/Terminal'
+import {
+  CHAT_DEFAULTS,
+  CHAT_FONTS,
+  CHAT_SPACINGS,
+  CHAT_TEXT_SIZES,
+  CHAT_WIDTHS,
+  CHAT_YOU_STYLES
+} from '../state/useChatAppearance'
 import { SidebarPortal } from '../components/SidebarSlot'
 import { useStoredState } from '../state/useStoredState'
 import { OPEN_SETTINGS_EVENT } from '../lib/openSettings'
-import type { ThemeController } from '../theme/ThemeProvider'
-import { themes, type Theme } from '../theme/themes'
+import { DRAFT_THEME_ID, type ThemeController } from '../theme/ThemeProvider'
+import { allThemes, getTheme, isCustomThemeId, type Theme } from '../theme/themes'
+import { ThemeEditor } from '../components/ThemeEditor'
+import type { CustomThemeSpec } from '../../../main/store/types'
 import './settings.css'
 
 interface SettingsScreenProps {
@@ -81,7 +91,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     id: 'appearance',
     label: 'Appearance',
     icon: 'Palette',
-    blurb: 'The terminal and the colours of this window.'
+    blurb: 'The terminal, the chat, and the colours of this window, including themes you make.'
   },
   {
     id: 'hooks',
@@ -110,6 +120,14 @@ export default function SettingsScreen({
   const [stored, setSection] = useStoredState<SectionId>('settings-section', 'views')
   const [themesOpen, setThemesOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  // The theme being made or changed, if the editor is open.
+  const [themeEditing, setThemeEditing] = useState<{
+    spec: CustomThemeSpec
+    existing: boolean
+  } | null>(null)
+  const { previewDraftTheme } = theme
+  // Leaving Settings with the editor open drops the unsaved draft.
+  useEffect(() => () => previewDraftTheme(null), [previewDraftTheme])
   const [confirmNode, confirm] = useConfirm()
   const section = SECTIONS.find((s) => s.id === stored) ?? SECTIONS[0]
   // "Manage…" links elsewhere switch an already-open Settings screen.
@@ -204,7 +222,35 @@ export default function SettingsScreen({
     }
   }
 
+  const themes = allThemes()
   const current = themes.find((t) => t.id === theme.themeId)
+
+  const closeEditor = (): void => {
+    previewDraftTheme(null)
+    setThemeEditing(null)
+  }
+  // A new theme starts as a copy of the one you're using.
+  const newTheme = (): void => {
+    const base = getTheme(theme.themeId)
+    const basedOn = isCustomThemeId(base.id)
+      ? (theme.customThemes.find((t) => t.id === base.id)?.basedOn ?? base.id)
+      : base.id
+    const n = theme.customThemes.length
+    setThemeEditing({
+      existing: false,
+      spec: {
+        id: `custom-${Date.now().toString(36)}`,
+        name: n ? `My theme ${n + 1}` : 'My theme',
+        isDark: base.isDark,
+        bg: base.bg,
+        surface: base.surface,
+        text: base.text,
+        accent: base.accent,
+        basedOn
+      }
+    })
+  }
+  const editCurrent = theme.customThemes.find((t) => t.id === theme.themeId)
 
   return (
     <div className="settings-layout">
@@ -521,6 +567,70 @@ export default function SettingsScreen({
                 </Card>
               )}
 
+              {settings && (
+                <Card className="settings-group" data-chat-appearance>
+                  <h3 className="settings-card-title">Chat</h3>
+                  {/* A few lines in the chat's own classes, so each choice
+                      shows here as it will in a session. */}
+                  <div className="settings-chat-preview" aria-hidden="true">
+                    <div className="cr-chat-you-wrap">
+                      <div className="cr-chat-you">why does the terminal stay dark?</div>
+                    </div>
+                    <div className="cr-chat-claude">
+                      <div className="md-text">
+                        <p>
+                          tmux answers the background question itself, and nobody had told it the
+                          app went light. Fixed: the app now tells it first.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <Item label="Font">
+                    <SegmentedControl
+                      value={settings.chatFont ?? CHAT_DEFAULTS.chatFont}
+                      onChange={(v) => void patchSettings({ chatFont: v })}
+                      aria-label="Chat font"
+                      options={CHAT_FONTS.map((f) => ({ value: f.value, label: f.label }))}
+                    />
+                  </Item>
+                  <Item label="Text size">
+                    <SegmentedControl
+                      value={settings.chatTextSize ?? CHAT_DEFAULTS.chatTextSize}
+                      onChange={(v) => void patchSettings({ chatTextSize: v })}
+                      aria-label="Chat text size"
+                      options={CHAT_TEXT_SIZES.map((size) => ({
+                        value: size as number,
+                        label: `${size}px`
+                      }))}
+                    />
+                  </Item>
+                  <Item label="Spacing">
+                    <SegmentedControl
+                      value={settings.chatSpacing ?? CHAT_DEFAULTS.chatSpacing}
+                      onChange={(v) => void patchSettings({ chatSpacing: v })}
+                      aria-label="Chat spacing"
+                      options={CHAT_SPACINGS.map((x) => ({ value: x.value, label: x.label }))}
+                    />
+                  </Item>
+                  <Item label="Reading width" note="How wide the conversation runs in the window.">
+                    <SegmentedControl
+                      value={settings.chatWidth ?? CHAT_DEFAULTS.chatWidth}
+                      onChange={(v) => void patchSettings({ chatWidth: v })}
+                      aria-label="Chat reading width"
+                      options={CHAT_WIDTHS.map((w) => ({ value: w.value, label: w.label }))}
+                    />
+                  </Item>
+                  <Item label="Your messages">
+                    <SegmentedControl
+                      value={settings.chatYouStyle ?? CHAT_DEFAULTS.chatYouStyle}
+                      onChange={(v) => void patchSettings({ chatYouStyle: v })}
+                      aria-label="Your messages"
+                      options={CHAT_YOU_STYLES.map((x) => ({ value: x.value, label: x.label }))}
+                    />
+                  </Item>
+                </Card>
+              )}
+
               <Card className="settings-group">
                 <Item
                   as="label"
@@ -557,6 +667,71 @@ export default function SettingsScreen({
                     onToggle={setThemesOpen}
                   >
                     <div className="theme-card-list" role="radiogroup" aria-label="Theme">
+                      <div className="theme-card-group" data-custom-themes>
+                        <div className="theme-card-group-head">
+                          <h3 className="theme-card-group-title">Yours</h3>
+                          {!themeEditing && (
+                            <span className="theme-card-group-buttons">
+                              {editCurrent && (
+                                <Button
+                                  variant="ghost"
+                                  size="compact"
+                                  onClick={() =>
+                                    setThemeEditing({ spec: editCurrent, existing: true })
+                                  }
+                                >
+                                  Edit {editCurrent.name}
+                                </Button>
+                              )}
+                              <Button variant="outlined" size="compact" onClick={newTheme}>
+                                New theme
+                              </Button>
+                            </span>
+                          )}
+                        </div>
+                        {themes.some((t) => isCustomThemeId(t.id)) && (
+                          <div className="theme-card-grid">
+                            {themes
+                              .filter((t) => isCustomThemeId(t.id) && t.id !== DRAFT_THEME_ID)
+                              .map((t) => (
+                                <ThemeCard
+                                  key={t.id}
+                                  theme={t}
+                                  selected={theme.themeId === t.id}
+                                  disabled={theme.themeFollowsSystem}
+                                  onPick={() => {
+                                    closeEditor()
+                                    theme.setTheme(t.id)
+                                  }}
+                                />
+                              ))}
+                          </div>
+                        )}
+                        {themeEditing && (
+                          <ThemeEditor
+                            key={themeEditing.spec.id}
+                            initial={themeEditing.spec}
+                            existing={themeEditing.existing}
+                            onDraft={previewDraftTheme}
+                            onCancel={closeEditor}
+                            onSave={(spec) => {
+                              theme.saveCustomTheme(spec)
+                              setThemeEditing(null)
+                            }}
+                            onDelete={async () => {
+                              const ok = await confirm({
+                                title: `Delete ${themeEditing.spec.name}?`,
+                                body: 'The theme and its picture go. If you were using it, Control Room switches to the theme it started from.',
+                                confirmLabel: 'Delete theme',
+                                danger: true
+                              })
+                              if (!ok) return
+                              closeEditor()
+                              theme.deleteCustomTheme(themeEditing.spec.id)
+                            }}
+                          />
+                        )}
+                      </div>
                       {(['dark', 'light'] as const).map((kind) => (
                         <div key={kind} className="theme-card-group">
                           <h3 className="theme-card-group-title">
@@ -564,7 +739,9 @@ export default function SettingsScreen({
                           </h3>
                           <div className="theme-card-grid">
                             {themes
-                              .filter((t) => t.isDark === (kind === 'dark'))
+                              .filter(
+                                (t) => !isCustomThemeId(t.id) && t.isDark === (kind === 'dark')
+                              )
                               .map((t) => (
                                 <ThemeCard
                                   key={t.id}

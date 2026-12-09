@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession, Project } from '../../../main/store/types'
-import { themes } from '../theme/themes'
+import { allThemes } from '../theme/themes'
 import { findTicket, listCheckoutBranches, type CheckoutBranch } from '../api-palette'
 import { getJiraStatus, listWorktreePullRequests } from '../api'
 import { getAllSessionPrNumbers } from '../api-sessions'
@@ -500,7 +500,7 @@ export default function CommandPalette({
   // The theme sub-list: the same filter, over the themes.
   const themeItems = useMemo<PaletteItem[]>(
     () =>
-      themes.map((theme) => ({
+      allThemes().map((theme) => ({
         id: `theme:${theme.id}`,
         section: 'themes' as const,
         label: theme.name,
@@ -552,7 +552,7 @@ export default function CommandPalette({
       setHighlighted(
         Math.max(
           0,
-          themes.findIndex((t) => t.id === currentThemeId)
+          allThemes().findIndex((t) => t.id === currentThemeId)
         )
       )
   }

@@ -171,6 +171,27 @@ export interface PromptEntry {
   planMode?: boolean
 }
 
+export type ChatFont = 'system' | 'inter' | 'serif' | 'mono'
+export type ChatSpacing = 'compact' | 'comfortable' | 'roomy'
+export type ChatWidth = 'narrow' | 'medium' | 'wide' | 'full'
+export type ChatYouStyle = 'bubble' | 'line'
+
+export interface CustomThemeSpec {
+  id: string // "custom-…", never a built-in theme's id
+  name: string
+  isDark: boolean
+  bg: string // #rrggbb
+  surface: string
+  text: string
+  accent: string
+  // The built-in theme it started from: terminal colours come from here.
+  basedOn: string
+  // A picture behind the chat, as a data: URL (downscaled JPEG), and how
+  // much of the theme's background lies over it, 0–1.
+  backdrop?: string
+  backdropDim?: number
+}
+
 export interface AppSettings {
   hookPort: number // default 47821
   pollIntervalMs: number // default 2000
@@ -194,7 +215,18 @@ export interface AppSettings {
   // Chromium's GPU process crashes (a CHECK on its main thread), and every
   // crash showed a sad face where the terminal was. Off by default.
   terminalGpu: boolean // default false
-  theme: string // theme id, e.g. "tokyo-night"; default "tokyo-night"
+  theme: string // theme id, e.g. "tokyo-night", or a custom theme's id; default "tokyo-night"
+  // Themes you made in Settings › Appearance. Each one is four colours and a
+  // built-in theme it borrows the rest from (terminal and status colours).
+  customThemes?: CustomThemeSpec[]
+  // The chat view's type and spacing (Settings › Appearance › Chat). Absent
+  // means the look it had before these settings: system font, 14px,
+  // comfortable spacing, the medium column, your messages in bubbles.
+  chatFont?: ChatFont
+  chatTextSize?: number
+  chatSpacing?: ChatSpacing
+  chatWidth?: ChatWidth
+  chatYouStyle?: ChatYouStyle
   themeFollowsSystem: boolean // default false; when on, swap dark/light theme with the OS
   // How Sessions and Tickets open. The switch on each screen still changes
   // it for the moment; this is where each one starts.
