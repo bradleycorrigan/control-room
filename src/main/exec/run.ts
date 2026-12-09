@@ -85,7 +85,7 @@ export function run(
   opts: { cwd?: string; timeoutMs?: number } = {}
 ): Promise<RunResult> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       file,
       args,
       {
@@ -105,6 +105,9 @@ export function run(
         })
       }
     )
+    // Nothing here ever writes to a command's input, so say so straight away.
+    // Left open, `claude -p` waited 3 seconds for input before every answer.
+    child.stdin?.end()
   })
 }
 
