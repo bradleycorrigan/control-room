@@ -133,7 +133,8 @@ function withDays(items: Item[]): Row[] {
   const out: Row[] = []
   let last: string | null = null
   for (const item of items) {
-    const at = item.kind === 'user' || item.kind === 'assistant' ? item.at : null
+    const at =
+      item.kind === 'user' || item.kind === 'assistant' || item.kind === 'shell' ? item.at : null
     const d = at ? new Date(at) : null
     if (d && !Number.isNaN(d.getTime())) {
       const day = d.toDateString()
@@ -196,7 +197,8 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
     turn = []
   }
   for (const item of items) {
-    if (item.kind === 'user') {
+    if (item.kind === 'user' || item.kind === 'shell') {
+      // A command you ran with ! ends Claude's turn as a message does.
       flush(false)
       out.push(item)
       asked = item.at
@@ -466,6 +468,8 @@ export default function ChatView({
                 >
                   <span>Conversation compacted</span>
                 </div>
+              ) : item.kind === 'shell' ? (
+                <ShellMessage key={item.id} entry={item} isNew={isNew(item.id)} />
               ) : item.kind === 'user' ? (
                 <YouMessage
                   key={item.id}
@@ -1086,6 +1090,41 @@ function YouText({ text }: { text: string }): React.JSX.Element {
     </div>
   )
 }
+
+/**
+ * A command you ran yourself with ! in the terminal: on your side, in the
+ * terminal's font, its output one click away.
+ */
+const ShellMessage = memo(function ShellMessage({
+  entry,
+  isNew
+}: {
+  entry: Extract<ChatEntry, { kind: 'shell' }>
+  isNew?: boolean
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="cr-chat-you-wrap" data-chat-shell data-new={isNew}>
+      <div className="cr-chat-you cr-chat-shell" title="A command you ran in the terminal">
+        <span className="cr-chat-shell-mark" aria-hidden="true">
+          !
+        </span>
+        {entry.command}
+      </div>
+      {entry.output && (
+        <button
+          type="button"
+          className="cr-chat-you-more"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Hide output' : entry.failed ? 'Show output (errors)' : 'Show output'}
+        </button>
+      )}
+      {open && <pre className="cr-chat-tool-full cr-chat-shell-output">{entry.output}</pre>}
+    </div>
+  )
+})
 
 const YouMessage = memo(function YouMessage({
   text,

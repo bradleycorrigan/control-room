@@ -176,6 +176,27 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     appendFileSync(path, `${lead}${JSON.stringify(line)}\n`)
     return true
   })
+  // Any transcript lines, as Claude Code would write them: for shapes a plain
+  // reply doesn't cover (a ! command, a tool call).
+  ipcMain.handle('dev:chat-lines', async (_evt, sessionId: string, lines: object[]) => {
+    const { findSessionTranscriptPath } = await import('../exec/transcripts')
+    const { appendFileSync, readFileSync } = await import('node:fs')
+    const path = findSessionTranscriptPath(sessionId)
+    if (!path || !Array.isArray(lines)) return false
+    const lead = readFileSync(path, 'utf8').endsWith('\n') ? '' : '\n'
+    const now = Date.now()
+    const text = lines
+      .map((l, i) =>
+        JSON.stringify({
+          uuid: `dev-line-${now}-${i}`,
+          timestamp: new Date(now + i).toISOString(),
+          ...l
+        })
+      )
+      .join('\n')
+    appendFileSync(path, `${lead}${text}\n`)
+    return true
+  })
   // Reveal in Finder / Open are recorded, not run, while the gate runs. Also
   // gives a file that exists, inside the fixture folder.
   ipcMain.handle('dev:path-actions', async () => {
@@ -185,7 +206,7 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
       sample: join(process.env.CR_SESSIONS_DIR ?? '', 'waiting.json')
     }
   })
-  ipcMain.handle('dev:pages-sections',() => process.env.CR_PAGES_SECTIONS ?? '')
+  ipcMain.handle('dev:pages-sections', () => process.env.CR_PAGES_SECTIONS ?? '')
   // Minimise/restore, for checks of what a window looks like coming back.
   ipcMain.handle('dev:window', async (_evt, action: 'minimize' | 'restore') => {
     // A background run never touches the window's state or focus.

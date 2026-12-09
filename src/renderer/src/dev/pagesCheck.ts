@@ -4866,6 +4866,86 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             `${hidden.length} pieces still fading`
           )
           {
+            // A command you run with ! in the terminal: shown on your side
+            // with its output behind a button, and it ends Claude's turn, so
+            // the reply before it stays a reply when Claude works again.
+            await api.invoke('dev:chat-lines', 'fixture-waiting', [
+              {
+                type: 'assistant',
+                message: {
+                  role: 'assistant',
+                  content: [
+                    {
+                      type: 'tool_use',
+                      id: 'dev-shell-t1',
+                      name: 'Bash',
+                      input: { command: 'ls', description: 'List files' }
+                    }
+                  ]
+                }
+              },
+              {
+                type: 'assistant',
+                message: {
+                  role: 'assistant',
+                  content: [
+                    { type: 'text', text: 'Should I go ahead with the shell check report?' }
+                  ]
+                }
+              },
+              {
+                type: 'user',
+                message: {
+                  role: 'user',
+                  content: '<bash-input>omni documents create "Shell check"</bash-input>'
+                }
+              },
+              {
+                type: 'user',
+                message: {
+                  role: 'user',
+                  content:
+                    '<bash-stdout>{"identifier": "5ad28c1d"}</bash-stdout><bash-stderr></bash-stderr>'
+                }
+              },
+              {
+                type: 'assistant',
+                message: {
+                  role: 'assistant',
+                  content: [
+                    {
+                      type: 'tool_use',
+                      id: 'dev-shell-t2',
+                      name: 'Bash',
+                      input: { command: 'pwd', description: 'Show folder' }
+                    }
+                  ]
+                }
+              }
+            ])
+            const shellRow = (): HTMLElement | null => $('[data-chat-view] [data-chat-shell]')
+            await until(() => Boolean(shellRow()), 6000)
+            const reply = $$<HTMLElement>('[data-chat-claude]').find((e) =>
+              (e.textContent ?? '').includes('shell check report')
+            )
+            await check(
+              'a ! command shows on your side, and the reply before it stays a full reply',
+              Boolean(shellRow()?.textContent?.includes('omni documents create "Shell check"')) &&
+                Boolean(reply) &&
+                !reply?.closest('[data-chat-work], .cr-chat-work'),
+              `shell "${shellRow()?.textContent ?? 'none'}"; reply ${reply ? 'shown' : 'missing'}`
+            )
+            await click(byText('[data-chat-shell] button', 'Show output'))
+            await check(
+              "Show output opens the command's output",
+              await until(
+                () => Boolean($('[data-chat-shell] pre')?.textContent?.includes('5ad28c1d')),
+                2000
+              ),
+              $('[data-chat-shell]')?.textContent ?? ''
+            )
+          }
+          {
             // A file path in Claude's reply gets Reveal in Finder and Open when
             // it exists; a missing one stays plain code. Main records the call
             // instead of opening Finder while the gate runs.

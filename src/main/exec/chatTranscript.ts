@@ -29,6 +29,22 @@ export type ChatEntry =
    * long message you never wrote. Shown as a divider.
    */
   | { kind: 'compacted'; id: string; at: string | null }
+  /**
+   * A command you ran yourself with `!` in the terminal. Claude Code stores
+   * it as two messages from you, the command and then its output, both in
+   * tags, so it used to vanish, and the reply before it folded into the next
+   * turn's work as if no turn had ended.
+   */
+  | {
+      kind: 'shell'
+      id: string
+      command: string
+      /** What it printed, output then errors; empty until the output line arrives. */
+      output: string
+      /** It printed to its error output. */
+      failed: boolean
+      at: string | null
+    }
   | {
       kind: 'tool'
       id: string
@@ -241,6 +257,11 @@ function unwrapPaste(raw: string): string {
   )
 }
 
+const SHELL_INPUT = /^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/
+const SHELL_OUTPUT =
+  /^\s*<bash-stdout>([\s\S]*?)<\/bash-stdout>\s*<bash-stderr>([\s\S]*?)<\/bash-stderr>\s*$/
+const MAX_SHELL_OUTPUT = 4_000
+
 /** A typed slash command arrives as tags; show it as you typed it. Other tagged text is Claude Code's own. */
 export function userText(raw: string): string | null {
   const t = unwrapPaste(raw).trim()
@@ -338,6 +359,16 @@ export class ChatParser {
       return
     }
     if (line.type === 'user') {
+      const plain =
+        typeof content === 'string'
+          ? content
+          : Array.isArray(content)
+            ? content
+                .filter((b) => b.type === 'text')
+                .map((b) => str(b.text))
+                .join('')
+            : ''
+      if (this.shell(plain, id, at)) return
       if (typeof content === 'string') {
         const t = userText(content)
         if (t) this.out.push({ kind: 'user', id, text: t, at, images: [] })
@@ -394,6 +425,27 @@ export class ChatParser {
         }
       })
     }
+  }
+
+  /** A `!` command, or its output: true when the text was one of them. */
+  private shell(text: string, id: string, at: string | null): boolean {
+    const input = text.match(SHELL_INPUT)
+    if (input) {
+      this.out.push({ kind: 'shell', id, command: input[1].trim(), output: '', failed: false, at })
+      return true
+    }
+    const output = text.match(SHELL_OUTPUT)
+    if (!output) return false
+    const last = this.out[this.out.length - 1]
+    if (last?.kind === 'shell' && !last.output) {
+      const both = [output[1], output[2]]
+        .map((x) => x.trimEnd())
+        .filter(Boolean)
+        .join('\n')
+      last.output = both.length > MAX_SHELL_OUTPUT ? `${both.slice(0, MAX_SHELL_OUTPUT)}\n…` : both
+      last.failed = output[2].trim().length > 0
+    }
+    return true
   }
 
   private queueOp(line: Line): void {

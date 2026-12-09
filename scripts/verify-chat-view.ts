@@ -179,6 +179,63 @@ async function main(): Promise<void> {
     JSON.stringify(compacted)
   )
 
+  // ---- A command you ran with ! shows, with its output ----
+  const shell = parseChat(
+    [
+      line({
+        type: 'assistant',
+        uuid: 'a1',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Should I go ahead?' }] }
+      }),
+      line({
+        type: 'user',
+        uuid: 'b1',
+        timestamp: '2026-12-09T10:56:00.000Z',
+        message: {
+          role: 'user',
+          content: '<bash-input>omni documents create "Report"</bash-input>'
+        }
+      }),
+      line({
+        type: 'user',
+        uuid: 'b2',
+        message: {
+          role: 'user',
+          content:
+            '<bash-stdout>{"identifier": "5ad28c1d"}</bash-stdout><bash-stderr></bash-stderr>'
+        }
+      }),
+      line({
+        type: 'user',
+        uuid: 'b3',
+        message: { role: 'user', content: '<bash-input>false</bash-input>' }
+      }),
+      line({
+        type: 'user',
+        uuid: 'b4',
+        message: {
+          role: 'user',
+          content: '<bash-stdout></bash-stdout><bash-stderr>failed</bash-stderr>'
+        }
+      })
+    ].join('')
+  )
+  const ran = shell[1]
+  const broke = shell[2]
+  check(
+    'a ! command shows as one entry with its output, not as hidden tags',
+    shell.length === 3 &&
+      ran?.kind === 'shell' &&
+      ran.command === 'omni documents create "Report"' &&
+      ran.output === '{"identifier": "5ad28c1d"}' &&
+      !ran.failed &&
+      ran.at === '2026-12-09T10:56:00.000Z' &&
+      broke?.kind === 'shell' &&
+      broke.failed &&
+      broke.output === 'failed',
+    JSON.stringify(shell)
+  )
+
   // ---- The window trims in steps, not one entry per poll ----
   {
     const { ChatParser: P } = await import('../src/main/exec/chatTranscript')

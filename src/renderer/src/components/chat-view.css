@@ -1204,3 +1204,23 @@
   height: 0;
   margin-top: calc(-1 * var(--space-16));
 }
+
+/* A command you ran with ! in the terminal: your side, the terminal's font. */
+.cr-chat-you.cr-chat-shell {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+}
+.cr-chat-shell-mark {
+  margin-right: var(--space-8);
+  color: var(--accent);
+  font-weight: 600;
+}
+:root[data-chat-you='line'] .cr-chat-you.cr-chat-shell::before {
+  content: none;
+}
+.cr-chat-shell-output {
+  align-self: stretch;
+  max-height: 320px;
+  overflow: auto;
+}
