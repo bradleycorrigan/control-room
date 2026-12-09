@@ -504,3 +504,49 @@ label.settings-item .settings-item-control {
 .terminal-preview + .settings-item {
   border-top: 1px solid var(--border);
 }
+
+/* Appearance › Terminal › Commands on the keys bar. */
+.quick-commands-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 100%;
+}
+.quick-commands-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.quick-commands-chip {
+  cursor: default;
+}
+.quick-commands-remove {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0 0 var(--space-4);
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.quick-commands-remove:hover {
+  color: var(--text);
+}
+.quick-commands-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+}
+.quick-commands-empty {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.quick-commands-add {
+  display: flex;
+  gap: var(--space-8);
+}
+.quick-commands-add .cr-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 280px;
+}

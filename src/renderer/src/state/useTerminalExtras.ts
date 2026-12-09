@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getAppSettings, onSettingsChanged } from '../api'
 import type { AppSettings } from '../../../main/store/types'
+import { DEFAULT_QUICK_COMMANDS, quickCommandsOf } from './terminalLook'
 
 // The terminal's extras (Settings › Appearance › Terminal), kept in step
 // with the saved settings for TerminalFrame.
@@ -10,16 +11,25 @@ export interface TerminalExtras {
   quickKeys: boolean
   sideBySide: boolean
   backdrop: boolean
+  /** The commands on the quick keys bar. */
+  commands: string[]
 }
 
-const OFF: TerminalExtras = { marks: false, quickKeys: false, sideBySide: false, backdrop: false }
+const OFF: TerminalExtras = {
+  marks: false,
+  quickKeys: false,
+  sideBySide: false,
+  backdrop: false,
+  commands: DEFAULT_QUICK_COMMANDS
+}
 
 function extrasOf(s: Partial<AppSettings>): TerminalExtras {
   return {
     marks: s.terminalMarks === true,
     quickKeys: s.terminalQuickKeys === true,
     sideBySide: s.terminalSideBySide === true,
-    backdrop: s.terminalBackdrop === true
+    backdrop: s.terminalBackdrop === true,
+    commands: quickCommandsOf(s)
   }
 }
 

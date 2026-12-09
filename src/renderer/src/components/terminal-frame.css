@@ -420,3 +420,43 @@
 .terminal-quick-key-dot[data-on] {
   background: var(--status-attention);
 }
+
+/* The quick keys bar's Skills menu. */
+.skills-menu {
+  width: 340px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.skills-menu-heading {
+  padding: var(--space-4) var(--space-8) 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-micro-size);
+  font-weight: var(--text-micro-weight);
+  color: var(--text-muted);
+}
+.skills-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.skills-menu-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+  color: var(--text);
+}
+.skills-menu-description {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skills-menu-note {
+  padding: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}

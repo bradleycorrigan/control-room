@@ -5321,6 +5321,28 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           rows().includes('/compact') && !rows().includes('command not found'),
           rows().slice(-200)
         )
+        // Your own commands on the bar, and your skills under Skills.
+        await api.invoke('settings:set', { terminalQuickCommands: ['/review', '/compact'] })
+        await until(() => Boolean($('[data-quick-command="/review"]')), 3000)
+        await check(
+          'the keys bar shows the commands you chose, and only those',
+          Boolean($('[data-quick-command="/review"]')) && !$('[data-quick-command="/clear"]'),
+          $$('[data-quick-command]')
+            .map((b) => b.getAttribute('data-quick-command'))
+            .join(',')
+        )
+        await click($('[data-quick-skills]'))
+        await until(() => $$('.skills-menu [data-skill]').length > 0, 4000)
+        // The menu settles into place before it takes a click.
+        await wait(300)
+        const skill = $('.skills-menu [data-skill]')?.getAttribute('data-skill') ?? ''
+        await click($('.skills-menu [data-skill]'))
+        await until(() => rows().includes(`/${skill}`), 3000)
+        await check(
+          'Skills lists your skills, and picking one types it into the terminal',
+          skill !== '' && rows().includes(`/${skill}`),
+          `skill "${skill}"; ${rows().slice(-160)}`
+        )
         // The same choices, previewed in Settings before opening a session.
         await ctx.goTo('settings')
         await openSettingsSection('Appearance')
@@ -5336,6 +5358,20 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             Boolean($('[data-terminal-preview] [data-terminal-marks-strip]')) &&
             Boolean($('[data-terminal-preview] [data-quick-keys]')),
           preview ? getComputedStyle(preview).fontFamily.slice(0, 60) : 'no preview'
+        )
+        await click($('[aria-label="Add a command to the keys bar"]'))
+        await typeText('/pr-comments')
+        await click(byText('[data-quick-commands-editor] button', 'Add'))
+        let savedCommands: string[] = []
+        for (let i = 0; i < 15 && !savedCommands.includes('/pr-comments'); i++) {
+          await wait(200)
+          savedCommands =
+            (await api.invoke<AppSettings>('settings:get')).terminalQuickCommands ?? []
+        }
+        await check(
+          'a command added in Settings is saved to the bar',
+          savedCommands.includes('/pr-comments'),
+          savedCommands.join(',')
         )
         // Settings lists its sections in the sidebar: opening Settings opens
         // it, and leaving puts it back as it was.
@@ -5363,7 +5399,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           terminalCursor: 'block',
           terminalMarks: false,
           terminalQuickKeys: false,
-          terminalBackdrop: false
+          terminalBackdrop: false,
+          terminalQuickCommands: ['/model', '/compact', '/clear']
         })
         await until(() => !$('[data-quick-keys]'), 3000)
       }

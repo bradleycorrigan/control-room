@@ -1102,6 +1102,7 @@ export default function SessionDetail({
         <TerminalFrame
           tmuxSessionName={session.tmux.sessionName}
           backdrop={session.record?.backdrop ?? null}
+          projectId={session.record?.projectId}
           paneId={paneId}
           maximized={maximized}
           onToggleMaximize={() => setMaximized((m) => !m)}

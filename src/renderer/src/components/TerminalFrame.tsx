@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Terminal, { type TerminalHandle } from './Terminal'
 import type { PromptMarks } from '../../../main/exec/promptMarks'
 import { ActiveBackdrop } from './Backdrop'
+import { SkillsMenu } from './SkillsMenu'
 import { useTerminalExtras } from '../state/useTerminalExtras'
 import type { SessionBackdrop } from '../../../main/store/scene'
 import PaneOutput from './PaneOutput'
@@ -46,6 +47,8 @@ interface Props {
   onFocusChange?: (focused: boolean) => void
   /** The session's own background, shown behind the terminal when that setting is on. */
   backdrop?: SessionBackdrop | null
+  /** The session's project, for its skills in the quick keys bar. */
+  projectId?: string
 }
 
 // Claude Code's modes, as its status line names them, in the words of the
@@ -57,14 +60,12 @@ const MODE_LABEL: Record<string, string> = {
   'auto mode': 'Auto mode'
 }
 
-// The quick keys bar. Commands are typed, not sent: you press Enter to run
-// them, so a stray click can't clear a conversation.
+// The quick keys bar: two keys, then your commands (Settings › Terminal),
+// then your skills. Commands and skills are typed, not sent: you press Enter
+// to run them, so a stray click can't clear a conversation.
 const QUICK_KEYS: Array<{ label: string; keys: string; tip: string }> = [
   { label: 'Esc', keys: '\x1b', tip: 'Stop what Claude is doing (Esc)' },
-  { label: '↑ Last message', keys: '\x1b[A', tip: 'Bring back your last message (↑)' },
-  { label: '/model', keys: '/model', tip: 'Types /model: press Enter to pick a model' },
-  { label: '/compact', keys: '/compact', tip: 'Types /compact: press Enter to run it' },
-  { label: '/clear', keys: '/clear', tip: 'Types /clear: press Enter to run it' }
+  { label: '↑ Last message', keys: '\x1b[A', tip: 'Bring back your last message (↑)' }
 ]
 
 type PaneTab = 'agent' | 'shell'
@@ -89,7 +90,8 @@ export default function TerminalFrame({
   maximized,
   onToggleMaximize,
   onFocusChange,
-  backdrop
+  backdrop,
+  projectId
 }: Props): React.JSX.Element {
   const extras = useTerminalExtras()
   // Your messages in the scrollback, while marks are on.
@@ -455,7 +457,12 @@ export default function TerminalFrame({
         </div>
       </div>
       {extras.quickKeys && !fallback && (
-        <QuickKeysBar mode={marks?.mode ?? null} onKeys={(k) => void quickKey(k)} />
+        <QuickKeysBar
+          mode={marks?.mode ?? null}
+          commands={extras.commands}
+          projectId={projectId}
+          onKeys={(k) => void quickKey(k)}
+        />
       )}
     </div>
   )
@@ -471,9 +478,14 @@ export default function TerminalFrame({
  */
 export function QuickKeysBar({
   mode,
+  commands,
+  projectId,
   onKeys
 }: {
   mode: string | null
+  commands: string[]
+  /** For the Skills menu: this project's skills beside your global ones. */
+  projectId?: string
   onKeys: (keys: string) => void
 }): React.JSX.Element {
   return (
@@ -498,6 +510,19 @@ export function QuickKeysBar({
           {k.label}
         </button>
       ))}
+      {commands.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className="terminal-quick-key"
+          title={`Types ${c}: press Enter to run it`}
+          data-quick-command={c}
+          onClick={() => onKeys(c)}
+        >
+          {c}
+        </button>
+      ))}
+      <SkillsMenu projectId={projectId} onPick={(name) => onKeys(`/${name} `)} />
     </div>
   )
 }

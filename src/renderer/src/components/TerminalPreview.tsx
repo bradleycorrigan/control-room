@@ -1,5 +1,5 @@
 import type { AppSettings } from '../../../main/store/types'
-import { terminalLook } from '../state/terminalLook'
+import { quickCommandsOf, terminalLook } from '../state/terminalLook'
 import { ActiveBackdrop } from './Backdrop'
 import { MarksStrip, QuickKeysBar } from './TerminalFrame'
 import './terminal-preview.css'
@@ -95,7 +95,9 @@ export default function TerminalPreview({
           </div>
         )}
       </div>
-      {settings.terminalQuickKeys && <QuickKeysBar mode="accept edits" onKeys={() => {}} />}
+      {settings.terminalQuickKeys && (
+        <QuickKeysBar mode="accept edits" commands={quickCommandsOf(settings)} onKeys={() => {}} />
+      )}
     </div>
   )
 }

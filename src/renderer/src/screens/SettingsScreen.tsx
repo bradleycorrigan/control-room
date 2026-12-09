@@ -33,7 +33,8 @@ import {
   TERMINAL_CURSORS,
   TERMINAL_FONTS,
   TERMINAL_LINE_HEIGHTS,
-  TERMINAL_PADDINGS
+  TERMINAL_PADDINGS,
+  quickCommandsOf
 } from '../state/terminalLook'
 import {
   CHAT_DEFAULTS,
@@ -50,6 +51,7 @@ import { DRAFT_THEME_ID, type ThemeController } from '../theme/ThemeProvider'
 import { allThemes, getTheme, isCustomThemeId, type Theme } from '../theme/themes'
 import { ThemeEditor } from '../components/ThemeEditor'
 import TerminalPreview from '../components/TerminalPreview'
+import { QuickCommandsEditor } from '../components/QuickCommandsEditor'
 import { ActiveBackdrop } from '../components/Backdrop'
 import type { CustomThemeSpec } from '../../../main/store/types'
 import './settings.css'
@@ -628,6 +630,21 @@ export default function SettingsScreen({
                       onChange={(e) => void patchSettings({ terminalQuickKeys: e.target.checked })}
                     />
                   </Item>
+                  {settings.terminalQuickKeys && (
+                    <div className="settings-item settings-item--stack">
+                      <span className="settings-item-text">
+                        <span className="settings-item-label">Commands on the keys bar</span>
+                        <span className="settings-item-note">
+                          Any slash command, yours too. Your skills are under the bar’s Skills
+                          button.
+                        </span>
+                      </span>
+                      <QuickCommandsEditor
+                        commands={quickCommandsOf(settings)}
+                        onChange={(next) => void patchSettings({ terminalQuickCommands: next })}
+                      />
+                    </div>
+                  )}
                   <Item
                     as="label"
                     label="Open a second terminal beside the agent"

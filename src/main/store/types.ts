@@ -249,6 +249,8 @@ export interface AppSettings {
   terminalMarks?: boolean
   /** A row of buttons under the terminal for Esc, mode, last message and commands. */
   terminalQuickKeys?: boolean
+  /** The commands on that row, each typed into the terminal for you to run. */
+  terminalQuickCommands?: string[]
   /** A second terminal opens beside the agent rather than as a tab. */
   terminalSideBySide?: boolean
   /** The session's (or theme's) background shows behind the terminal too. */

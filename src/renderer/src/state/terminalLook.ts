@@ -88,3 +88,23 @@ export function terminalLook(s: Partial<AppSettings>): TerminalLook {
       : 'block'
   }
 }
+
+/** The commands on the quick keys bar until you choose your own. */
+export const DEFAULT_QUICK_COMMANDS = ['/model', '/compact', '/clear']
+export const MAX_QUICK_COMMANDS = 8
+
+/** A command you can put on the bar: one line, starting with /, short. */
+export function cleanQuickCommand(raw: string): string | null {
+  const t = raw.trim().replace(/\s+/g, ' ')
+  if (!t) return null
+  const withSlash = t.startsWith('/') ? t : `/${t}`
+  return withSlash.length > 1 && withSlash.length <= 60 ? withSlash : null
+}
+
+export function quickCommandsOf(s: Partial<AppSettings>): string[] {
+  if (!Array.isArray(s.terminalQuickCommands)) return DEFAULT_QUICK_COMMANDS
+  const list = s.terminalQuickCommands
+    .map((c) => (typeof c === 'string' ? cleanQuickCommand(c) : null))
+    .filter((c): c is string => c !== null)
+  return [...new Set(list)].slice(0, MAX_QUICK_COMMANDS)
+}
