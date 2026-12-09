@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Switch } from './primitives'
 import { relativeLuminance } from '../theme/color'
-import { describeTheme } from '../api'
+import { describeScene, describeTheme } from '../api'
+import { themePalette } from '../theme/scenePalette'
+import { useActiveThemeId } from '../theme/ThemeProvider'
 import type { CustomThemeSpec } from '../../../main/store/types'
 import type { SceneLayerKind } from '../../../main/store/scene'
 import './theme-editor.css'
@@ -71,6 +73,12 @@ export function ThemeEditor({
   const [description, setDescription] = useState('')
   const [making, setMaking] = useState(false)
   const [describeError, setDescribeError] = useState<string | null>(null)
+  const [sceneDescription, setSceneDescription] = useState('')
+  const [makingScene, setMakingScene] = useState(false)
+  const [sceneError, setSceneError] = useState<string | null>(null)
+  // The draft is the theme on screen while the editor is open, so its
+  // colours are the ones a background is made in.
+  const themeId = useActiveThemeId()
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Every change shows across the app as a draft.
@@ -125,6 +133,18 @@ export function ThemeEditor({
       scene: t.scene ?? undefined,
       backdropDim: s.backdropDim ?? 0.6
     }))
+  }
+
+  // A background alone, in this theme's colours: the colours stay as they are.
+  const makeScene = async (): Promise<void> => {
+    const text = sceneDescription.trim()
+    if (!text || makingScene) return
+    setMakingScene(true)
+    setSceneError(null)
+    const res = await describeScene(text, themePalette(themeId))
+    setMakingScene(false)
+    if (!res.ok) return setSceneError(res.error)
+    setSpec((s) => ({ ...s, scene: res.scene, backdropDim: s.backdropDim ?? 0.6 }))
   }
 
   const name = spec.name.trim()
@@ -200,31 +220,61 @@ export function ThemeEditor({
         </div>
       ))}
 
-      {spec.scene && (
-        <div className="theme-editor-row" data-theme-scene>
+      <div className="theme-editor-row theme-editor-row--stack" data-theme-scene>
+        <span className="theme-editor-row-head">
           <span className="theme-editor-text">
-            <span className="theme-editor-label">Moving scene</span>
-            <span className="theme-editor-note">
-              {sceneWords ? sceneWords[0].toUpperCase() + sceneWords.slice(1) : ''}, behind the
-              chat.
+            <span className="theme-editor-label">Moving background</span>
+            <span className="theme-editor-note" data-theme-scene-note>
+              {sceneError ??
+                (makingScene
+                  ? 'Claude is picking a scene…'
+                  : sceneWords
+                    ? `${sceneWords[0].toUpperCase()}${sceneWords.slice(1)}, behind the chat.`
+                    : 'None yet. Describe one to change only the background, not the colours.')}
             </span>
           </span>
-          <span className="theme-editor-picture">
-            <Switch
-              aria-label="Move the scene"
-              checked={spec.backdropMotion !== false}
-              onChange={(e) => setSpec((s) => ({ ...s, backdropMotion: e.target.checked }))}
-            />
-            <Button
-              variant="ghost"
-              size="compact"
-              onClick={() => setSpec((s) => ({ ...s, scene: undefined }))}
-            >
-              Remove
-            </Button>
-          </span>
-        </div>
-      )}
+          {spec.scene && (
+            <span className="theme-editor-picture">
+              <Switch
+                aria-label="Move the scene"
+                checked={spec.backdropMotion !== false}
+                onChange={(e) => setSpec((s) => ({ ...s, backdropMotion: e.target.checked }))}
+              />
+              <Button
+                variant="ghost"
+                size="compact"
+                onClick={() => setSpec((s) => ({ ...s, scene: undefined }))}
+              >
+                Remove
+              </Button>
+            </span>
+          )}
+        </span>
+        <span className="theme-editor-describe">
+          <input
+            className="cr-input"
+            aria-label="Describe the background"
+            value={sceneDescription}
+            maxLength={500}
+            placeholder="slow snow at night"
+            onChange={(e) => setSceneDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void makeScene()
+              }
+            }}
+          />
+          <Button
+            variant="outlined"
+            size="compact"
+            disabled={!sceneDescription.trim() || makingScene}
+            onClick={() => void makeScene()}
+          >
+            {makingScene ? 'Making…' : 'Make background'}
+          </Button>
+        </span>
+      </div>
 
       <div className="theme-editor-row">
         <span className="theme-editor-text">

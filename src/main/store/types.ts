@@ -1,5 +1,5 @@
 import type { EditorChoice } from './editors'
-import type { BackdropScene } from './scene'
+import type { BackdropScene, SessionBackdrop } from './scene'
 export type SchemaVersion = 1
 
 export interface Project {
@@ -113,6 +113,8 @@ export interface SessionRecord {
   lastPrompt: string | null
   /** The person's own Markdown notes on this session (⌘J). Saved with the record. */
   notes?: string
+  /** Its own background behind the chat, instead of the theme's (Background… in its menu). */
+  backdrop?: SessionBackdrop
   // Resuming can mint Claude Code a new session id while the old transcript
   // stays filed under the first one — this keeps that first id so the
   // session's whole history is traceable across however many resumes

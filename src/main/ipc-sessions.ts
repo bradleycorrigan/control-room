@@ -37,11 +37,16 @@ import {
   type RuleSuggestResult
 } from './exec/ruleSuggest'
 import {
+  buildDescribeScenePrompt,
   buildDescribeThemePrompt,
+  describeSceneArgs,
   describeThemeArgs,
+  parseDescribedScene,
   parseDescribedTheme,
+  type DescribeSceneResult,
   type DescribeThemeResult
 } from './exec/themeDescribe'
+import { sanitizeSessionBackdrop, type ScenePalette } from './store/scene'
 import { readFileSync } from 'node:fs'
 import {
   buildTicketDraftPrompt,
@@ -142,6 +147,60 @@ export function registerSessionsIpc(): void {
         if (notes.trim() === '') delete target.notes
         else target.notes = notes.slice(0, 200_000)
       }
+    })
+    return { ok: true }
+  })
+
+  // Describe a background alone: a scene in the colours of the theme it sits
+  // on, for a session's own background or a theme's.
+  ipcMain.handle(
+    'themes:describeScene',
+    async (_evt, description: string, palette: ScenePalette): Promise<DescribeSceneResult> => {
+      if (typeof description !== 'string' || !description.trim())
+        return { ok: false, error: 'Say what you would like first.' }
+      const hex = /^#[0-9a-f]{6}$/i
+      const p = palette as Partial<Record<keyof ScenePalette, unknown>> | null
+      const keys = ['accent', 'second', 'third', 'fourth', 'text'] as const
+      if (!p || !keys.every((k) => typeof p[k] === 'string' && hex.test(p[k] as string)))
+        return { ok: false, error: 'The theme colours could not be read.' }
+      const bin = await haikuBin()
+      if (!bin) return { ok: false, error: 'Claude Code was not found.' }
+      const started = Date.now()
+      const res = await run(
+        bin,
+        describeSceneArgs(buildDescribeScenePrompt(description, palette)),
+        {
+          cwd: tmpdir(),
+          timeoutMs: 90_000
+        }
+      )
+      const result: DescribeSceneResult =
+        res.code !== 0 && !res.stdout.trim()
+          ? {
+              ok: false,
+              error: res.stderr.trim().split('\n').pop() || 'Claude stopped without an answer.'
+            }
+          : parseDescribedScene(res.stdout)
+      log[result.ok ? 'info' : 'warn']('background from description', {
+        ms: Date.now() - started,
+        ...(result.ok ? {} : { error: result.error })
+      })
+      return result
+    }
+  )
+
+  // A session's own background behind the chat. Null goes back to the
+  // theme's. Checked here, so a stored scene is always one the app can draw.
+  ipcMain.handle('sessions:setBackdrop', (_evt, id: string, raw: unknown) => {
+    if (!getState().sessions.some((s) => s.id === id))
+      return { ok: false, error: 'session not found' }
+    const backdrop = raw === null ? null : sanitizeSessionBackdrop(raw)
+    if (raw !== null && !backdrop) return { ok: false, error: 'not a background the app can draw' }
+    mutate((draft) => {
+      const target = draft.sessions.find((s) => s.id === id)
+      if (!target) return
+      if (backdrop) target.backdrop = backdrop
+      else delete target.backdrop
     })
     return { ok: true }
   })

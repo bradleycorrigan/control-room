@@ -25,9 +25,14 @@ export interface ActiveBackdrop {
 }
 let customSpecsById = new Map<string, CustomThemeSpec>()
 let activeBackdrop: ActiveBackdrop | null = null
+let activeThemeId = ''
 const backdropListeners = new Set<() => void>()
 
 function setActiveBackdrop(themeId: string): void {
+  if (themeId !== activeThemeId) {
+    activeThemeId = themeId
+    for (const fn of backdropListeners) fn()
+  }
   const spec = customSpecsById.get(themeId)
   const scene = spec ? sanitizeScene(spec.scene) : null
   const next = scene
@@ -40,6 +45,16 @@ function setActiveBackdrop(themeId: string): void {
   if (JSON.stringify(next) === JSON.stringify(activeBackdrop)) return
   activeBackdrop = next
   for (const fn of backdropListeners) fn()
+}
+
+const subscribe = (fn: () => void): (() => void) => {
+  backdropListeners.add(fn)
+  return () => backdropListeners.delete(fn)
+}
+
+/** The theme on screen right now, drafts and previews included. */
+export function useActiveThemeId(): string {
+  return useSyncExternalStore(subscribe, () => activeThemeId)
 }
 
 export function useActiveBackdrop(): ActiveBackdrop | null {

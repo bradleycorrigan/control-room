@@ -1,4 +1,5 @@
 import { ActiveBackdrop } from './Backdrop'
+import type { SessionBackdrop } from '../../../main/store/scene'
 import {
   Fragment,
   createContext,
@@ -50,6 +51,8 @@ interface Props {
   startPrompt?: string | null
   /** Forks the session from one of Claude's replies (its transcript uuid). Left out where it can't fork. */
   onFork?: (at: string) => void
+  /** The session's own background behind the chat; absent uses the theme's. */
+  backdrop?: SessionBackdrop | null
   /** Switches to the Terminal view, for a choice that is easier to answer there. */
   onShowTerminal?: () => void
   /**
@@ -245,7 +248,8 @@ export default function ChatView({
   startPrompt,
   onFork,
   onShowTerminal,
-  files
+  files,
+  backdrop
 }: Props): React.JSX.Element {
   // One stable function for every reply, so a re-render above never redraws
   // a reply's markdown; it reads the latest onFork when clicked.
@@ -431,8 +435,8 @@ export default function ChatView({
 
   return (
     <ToolContext.Provider value={toolContext}>
-      <div className="cr-chat" data-chat-view>
-        <ActiveBackdrop />
+      <div className="cr-chat" data-chat-view data-own-backdrop={backdrop ? true : undefined}>
+        <ActiveBackdrop session={backdrop} />
         <FindBar scrollRef={scrollRef} />
         {/* Each message is a direct child of the scroller: that is what lets
           useStickToBottom hold the one you're reading still while content

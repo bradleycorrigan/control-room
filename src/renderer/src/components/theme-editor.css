@@ -120,3 +120,10 @@
   flex: 1;
   min-width: 0;
 }
+
+.theme-editor-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-24);
+}

@@ -24,6 +24,11 @@
 /* A picture behind the conversation, from a theme you made. ThemeProvider
    writes each such theme's picture into this layer, with content: ''; a
    theme without one leaves the layer undrawn. */
+/* A session with its own background hides the theme's picture. Doubled
+   :root outranks the theme's own rule, which ThemeProvider writes per theme. */
+:root:root .cr-chat[data-own-backdrop]::before {
+  content: none;
+}
 .cr-chat::before {
   position: absolute;
   inset: 0;

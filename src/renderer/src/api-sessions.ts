@@ -3,6 +3,7 @@
 // stay untouched). The renderer sends the session id only; main resolves
 // the worktree and transcript itself.
 
+import type { SessionBackdrop } from '../../main/store/scene'
 import type { HandoffGitSummary } from '../../main/exec/sessionGit'
 import type { PullRequestInfo, LinkedPullRequest } from '../../main/exec/pullRequests'
 import type { MergeMethod, PrStatusResult } from '../../main/exec/prActions'
@@ -26,6 +27,14 @@ export function draftTicketFromSession(
   choices: TicketDraftChoices
 ): Promise<TicketDraftResult> {
   return window.api.invoke<TicketDraftResult>('sessions:draftTicket', id, choices)
+}
+
+/** A session's own background behind the chat; null goes back to the theme's. */
+export function setSessionBackdrop(
+  id: string,
+  backdrop: SessionBackdrop | null
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string }>('sessions:setBackdrop', id, backdrop)
 }
 
 /** Saves a session's notes. An empty text clears them. */

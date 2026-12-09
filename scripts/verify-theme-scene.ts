@@ -4,8 +4,18 @@
 //
 // Run: npx tsx scripts/verify-theme-scene.ts
 
-import { sanitizeScene } from '../src/main/store/scene'
-import { describeThemeSchema, parseDescribedTheme } from '../src/main/exec/themeDescribe'
+import {
+  SCENE_PRESETS,
+  presetScene,
+  sanitizeScene,
+  sanitizeSessionBackdrop
+} from '../src/main/store/scene'
+import {
+  describeSceneSchema,
+  describeThemeSchema,
+  parseDescribedScene,
+  parseDescribedTheme
+} from '../src/main/exec/themeDescribe'
 
 let failures = 0
 function check(name: string, ok: boolean, detail = ''): void {
@@ -69,7 +79,10 @@ check(
 parsed = parseDescribedTheme(answer({ ...good, accent: 'teal' }))
 check('a colour that is not #rrggbb is refused', !parsed.ok)
 parsed = parseDescribedTheme(answer({ ...good, scene: { layers: [{ kind: 'video' }] } }))
-check('a theme with no usable scene still comes back, without one', parsed.ok && !parsed.theme.scene)
+check(
+  'a theme with no usable scene still comes back, without one',
+  parsed.ok && !parsed.theme.scene
+)
 check('unreadable output is an error', !parseDescribedTheme('not json').ok)
 check(
   'an error from Claude is passed on',
@@ -79,6 +92,48 @@ check(
   })()
 )
 check('the schema is JSON', Boolean(JSON.parse(describeThemeSchema()).properties.scene))
+
+const palette = {
+  accent: '#7aa2f7',
+  second: '#7dcfff',
+  third: '#9ece6a',
+  fourth: '#e0af68',
+  text: '#c0caf5'
+}
+check(
+  'every ready-made scene survives the same checks as a described one',
+  SCENE_PRESETS.every((p) => {
+    const scene = presetScene(p.id, palette)
+    return JSON.stringify(sanitizeScene(scene)) === JSON.stringify(scene)
+  })
+)
+check(
+  'a session background keeps only what the app can draw',
+  sanitizeSessionBackdrop({ kind: 'preset', id: 'rain', dim: 3 })?.dim === 0.95 &&
+    sanitizeSessionBackdrop({ kind: 'preset', id: 'lava' }) === null &&
+    sanitizeSessionBackdrop({ kind: 'none' })?.kind === 'none' &&
+    sanitizeSessionBackdrop({ kind: 'scene', scene: { layers: [] } }) === null &&
+    sanitizeSessionBackdrop('anything') === null
+)
+const sceneOnly = parseDescribedScene(
+  answer({ layers: [{ kind: 'snow', colours: ['#ffffff'], seconds: 20, opacity: 0.6 }] })
+)
+check(
+  'a background described alone comes back as a scene',
+  sceneOnly.ok && sceneOnly.scene.layers[0]?.kind === 'snow',
+  JSON.stringify(sceneOnly)
+)
+check(
+  'a background with nothing drawable is an error, not an empty scene',
+  !parseDescribedScene(answer({ layers: [{ kind: 'video' }] })).ok
+)
+check(
+  'the background-only schema asks for layers and no colours of its own',
+  (() => {
+    const props = JSON.parse(describeSceneSchema()).properties
+    return Boolean(props.layers) && !props.bg
+  })()
+)
 
 if (failures) {
   console.error(`${failures} check(s) failed`)

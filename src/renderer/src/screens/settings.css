@@ -480,6 +480,8 @@ label.settings-item .settings-item-control {
 
 /* A few lines of chat in the chat's own classes and the chosen settings. */
 .settings-chat-preview {
+  /* A narrower fade at the edges than a whole chat's: this box is small. */
+  --backdrop-edge: 12px;
   /* Holds the theme's moving scene, if it has one, behind the sample. */
   position: relative;
   isolation: isolate;

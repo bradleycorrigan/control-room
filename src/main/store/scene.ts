@@ -102,3 +102,95 @@ export interface DescribedTheme {
 }
 
 export type DescribeThemeResult = { ok: true; theme: DescribedTheme } | { ok: false; error: string }
+
+/**
+ * Ready-made scenes for a session's own background, drawn in the colours of
+ * whatever theme is on, so they fit after a theme change too.
+ */
+export interface ScenePalette {
+  accent: string
+  /** Three more colours from the theme: its working, done and question colours. */
+  second: string
+  third: string
+  fourth: string
+  text: string
+}
+
+export const SCENE_PRESETS = [
+  { id: 'aurora', name: 'Aurora' },
+  { id: 'starfield', name: 'Starfield' },
+  { id: 'rain', name: 'Rain' },
+  { id: 'snow', name: 'Snow' },
+  { id: 'waves', name: 'Waves' },
+  { id: 'synthwave', name: 'Synthwave' },
+  { id: 'drift', name: 'Drift' }
+] as const
+export type ScenePresetId = (typeof SCENE_PRESETS)[number]['id']
+
+const layer = (
+  kind: SceneLayerKind,
+  colours: string[],
+  seconds: number,
+  amount: number,
+  opacity: number,
+  angle = 135
+): SceneLayer => ({ kind, colours, seconds, amount, opacity, angle })
+
+export function presetScene(id: ScenePresetId, p: ScenePalette): BackdropScene {
+  const { accent: a, second: b, third: c, fourth: d, text: t } = p
+  switch (id) {
+    case 'aurora':
+      return { layers: [layer('blobs', [a, b, c], 36, 4, 0.75), layer('stars', [t], 5, 3, 0.4)] }
+    case 'starfield':
+      return { layers: [layer('blobs', [a], 50, 1, 0.3), layer('stars', [t], 5, 7, 0.85)] }
+    case 'rain':
+      return {
+        layers: [layer('gradient', [a, b], 40, 1, 0.25, 160), layer('rain', [t], 1.1, 5, 0.45, 12)]
+      }
+    case 'snow':
+      return {
+        layers: [layer('gradient', [b, a], 50, 1, 0.2, 180), layer('snow', [t], 20, 5, 0.7)]
+      }
+    case 'waves':
+      return { layers: [layer('waves', [a, b, c], 20, 3, 0.6)] }
+    case 'synthwave':
+      return { layers: [layer('gradient', [d, a], 30, 1, 0.3, 180), layer('grid', [a], 6, 1, 0.7)] }
+    case 'drift':
+      return {
+        layers: [layer('gradient', [a, b, c, d], 40, 1, 0.6, 120), layer('grain', [], 1, 1, 0.25)]
+      }
+  }
+}
+
+/** A session's own background, instead of its theme's. Absent: the theme's. */
+export type SessionBackdrop = (
+  | { kind: 'none' }
+  | { kind: 'preset'; id: ScenePresetId }
+  | { kind: 'scene'; scene: BackdropScene; label: string }
+) & {
+  /** 0–0.95: how much of the theme's background lies over it. */
+  dim?: number
+}
+
+/** Any value to a session background that's safe to keep, or null for "the theme's". */
+export function sanitizeSessionBackdrop(raw: unknown): SessionBackdrop | null {
+  const r = raw as Record<string, unknown> | null
+  if (!r || typeof r !== 'object') return null
+  const dim =
+    typeof r.dim === 'number' && Number.isFinite(r.dim)
+      ? { dim: Math.min(0.95, Math.max(0, r.dim)) }
+      : {}
+  if (r.kind === 'none') return { kind: 'none', ...dim }
+  if (r.kind === 'preset' && SCENE_PRESETS.some((p) => p.id === r.id))
+    return { kind: 'preset', id: r.id as ScenePresetId, ...dim }
+  if (r.kind === 'scene') {
+    const scene = sanitizeScene(r.scene)
+    if (!scene) return null
+    const label = typeof r.label === 'string' ? r.label.trim().slice(0, 80) : ''
+    return { kind: 'scene', scene, label: label || 'Described', ...dim }
+  }
+  return null
+}
+
+/** What Claude made of a description of a background alone (exec/themeDescribe.ts). */
+export type DescribeSceneResult = { ok: true; scene: BackdropScene } | { ok: false; error: string }

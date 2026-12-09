@@ -2928,6 +2928,13 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                 'Fixture Aurora',
               6000
             )
+            // The name box updates a render before the draft theme does.
+            await until(
+              () =>
+                cssVar('--bg') === '#101828' &&
+                Boolean($('[data-chat-appearance] [data-backdrop]')),
+              3000
+            )
             const scene = $('[data-chat-appearance] [data-backdrop]')
             await check(
               'Describe it fills the colours and name, and the scene shows behind the chat preview',
@@ -2938,6 +2945,20 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                 (scene?.querySelectorAll('.cr-scene-blob').length ?? 0) === 3 &&
                 (scene?.querySelectorAll('.cr-scene-twinkle').length ?? 0) === 2,
               `--bg ${cssVar('--bg')}; scene row "${$('[data-theme-scene]')?.textContent ?? ''}"; backdrop ${scene ? scene.children.length : 'none'}`
+            )
+            // A background alone: the colours stay, the scene changes.
+            await click(field('Describe the background'))
+            await typeText('snow')
+            await click(byText('[data-theme-editor] button', 'Make background'))
+            await until(
+              () => Boolean($('[data-theme-scene-note]')?.textContent?.startsWith('Snow')),
+              6000
+            )
+            await check(
+              'Make background changes only the background, not the colours',
+              Boolean($('[data-theme-scene-note]')?.textContent?.startsWith('Snow')) &&
+                cssVar('--bg') === '#101828',
+              `note "${$('[data-theme-scene-note]')?.textContent ?? ''}"; --bg ${cssVar('--bg')}`
             )
             await click($('[data-theme-scene] [aria-label="Move the scene"]'))
             await check(
@@ -2968,7 +2989,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               'Save keeps the theme, switches to it and lists it under Yours',
               saved.length === 1 &&
                 saved[0].name === 'Check theme' &&
-                saved[0].scene?.layers.length === 2 &&
+                saved[0].scene?.layers.length === 1 &&
+                saved[0].scene?.layers[0]?.kind === 'snow' &&
                 saved[0].backdropMotion === false &&
                 saved[0].bg === '#203040' &&
                 id === saved[0].id &&
@@ -4944,6 +4966,51 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               ),
               $('[data-chat-shell]')?.textContent ?? ''
             )
+          }
+          {
+            // A session's own background: Background… in its menu, picked
+            // from ready-made scenes or described, shown behind its chat.
+            await click($('[aria-label="More actions"]'))
+            await click(byText('.session-detail-menu button', 'Background…'))
+            await until(() => Boolean($('[data-session-backdrop]')), 3000)
+            await click($('[data-backdrop-option="rain"]'))
+            const sheets = (): HTMLElement[] =>
+              $$<HTMLElement>('[data-chat-view][data-own-backdrop] [data-backdrop] .cr-scene-fall')
+            await until(() => sheets().length === 2, 6000)
+            const layer = $<HTMLElement>('[data-chat-view] [data-backdrop]')
+            const timing = sheets()[0] ? getComputedStyle(sheets()[0]).animationTimingFunction : ''
+            await check(
+              'picking Rain draws it behind this session’s chat, in steps, fading at the edges',
+              sheets().length === 2 &&
+                timing.startsWith('steps(') &&
+                Boolean(layer && getComputedStyle(layer).maskImage.includes('linear-gradient')),
+              `sheets ${sheets().length}; timing ${timing}; mask ${layer ? getComputedStyle(layer).maskImage.slice(0, 40) : 'none'}`
+            )
+            await click($('[aria-label="Describe a background"]'))
+            await typeText('snow')
+            await click(byText('[data-session-backdrop] button', 'Make it'))
+            await until(
+              () => $('[data-backdrop-option="scene"]')?.getAttribute('aria-checked') === 'true',
+              6000
+            )
+            await check(
+              'Describe one makes a background alone and picks it, dropping a made-up layer',
+              $('[data-backdrop-option="scene"]')?.textContent?.includes('snow') === true &&
+                (await until(
+                  () =>
+                    $$('[data-chat-view] [data-backdrop] .cr-scene-layer').length === 1 &&
+                    $$('[data-chat-view] [data-backdrop] .cr-scene-fall').length === 2,
+                  6000
+                )),
+              `chosen "${$('[aria-checked="true"][data-backdrop-option]')?.textContent ?? 'none'}"; layers ${$$('[data-chat-view] [data-backdrop] .cr-scene-layer').length}`
+            )
+            await click($('[data-backdrop-option="theme"]'))
+            await check(
+              'Same as theme takes the session’s own background away again',
+              await until(() => !$('[data-chat-view][data-own-backdrop]'), 6000)
+            )
+            await key('Escape')
+            await until(() => !$('[data-session-backdrop]'), 2000)
           }
           {
             // A file path in Claude's reply gets Reveal in Finder and Open when

@@ -1,6 +1,13 @@
 import { useMemo } from 'react'
-import type { BackdropScene, SceneLayer } from '../../../main/store/scene'
-import { useActiveBackdrop } from '../theme/ThemeProvider'
+import {
+  presetScene,
+  type BackdropScene,
+  type SceneLayer,
+  type ScenePresetId,
+  type SessionBackdrop
+} from '../../../main/store/scene'
+import { useActiveBackdrop, useActiveThemeId } from '../theme/ThemeProvider'
+import { themePalette } from '../theme/scenePalette'
 import './backdrop.css'
 
 // A moving scene behind the chat, from a theme you made. Every layer is drawn
@@ -72,17 +79,36 @@ const GRAIN = svgUrl(
 
 type Vars = React.CSSProperties & Record<`--${string}`, string>
 
+/**
+ * Movement goes in steps, this many a second, not at the display's own rate
+ * (120 on a ProMotion screen). Each step makes the compositor redraw the
+ * window; ambient movement reads the same at a fifth of the work.
+ */
+const STEPS_PER_SECOND = 24
+const steps = (seconds: number, perSecond = STEPS_PER_SECOND): string =>
+  String(Math.max(2, Math.round(seconds * perSecond)))
+
 function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JSX.Element {
   const { kind, colours, seconds, amount, opacity, angle } = layer
   const first = colours[0]
-  const base: Vars = { opacity, '--scene-seconds': `${seconds}s` }
+  const base: Vars = {
+    opacity,
+    '--scene-seconds': `${seconds}s`,
+    '--scene-steps': steps(seconds)
+  }
 
   if (kind === 'gradient') {
     const stops = [...colours, colours[0]].join(', ')
     return (
       <div
         className="cr-scene-gradient"
-        style={{ ...base, backgroundImage: `linear-gradient(${angle}deg, ${stops})` }}
+        style={
+          {
+            ...base,
+            '--scene-steps': steps(seconds, 12),
+            backgroundImage: `linear-gradient(${angle}deg, ${stops})`
+          } as Vars
+        }
       />
     )
   }
@@ -93,15 +119,24 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
       <div className="cr-scene-layer" style={{ opacity }}>
         {Array.from({ length: amount }, (_, i) => {
           const c = colours[i % colours.length]
+          // Drawn at a quarter of its size and scaled up four times: a soft
+          // glow looks the same, and the compositor moves a sixteenth of the
+          // pixels. The box sits so its centre is where the full one's was.
+          const left = rand() * 80 - 10
+          const top = rand() * 70 - 10
+          const w = 35 + rand() * 25
+          const h = 35 + rand() * 25
+          const duration = seconds * (0.75 + rand() * 0.5)
           const style: Vars = {
-            left: `${(rand() * 80 - 10).toFixed(1)}%`,
-            top: `${(rand() * 70 - 10).toFixed(1)}%`,
-            width: `${(35 + rand() * 25).toFixed(0)}vmax`,
-            height: `${(35 + rand() * 25).toFixed(0)}vmax`,
+            left: `calc(${left.toFixed(1)}% + ${((w * 3) / 8).toFixed(1)}vmax)`,
+            top: `calc(${top.toFixed(1)}% + ${((h * 3) / 8).toFixed(1)}vmax)`,
+            width: `${(w / 4).toFixed(1)}vmax`,
+            height: `${(h / 4).toFixed(1)}vmax`,
             backgroundImage: `radial-gradient(closest-side, ${c}, transparent)`,
             '--scene-dx': `${(rand() * 30 - 15).toFixed(0)}vmax`,
             '--scene-dy': `${(rand() * 24 - 12).toFixed(0)}vmax`,
-            animationDuration: `${(seconds * (0.75 + rand() * 0.5)).toFixed(1)}s`,
+            '--scene-steps': steps(duration, 12),
+            animationDuration: `${duration.toFixed(1)}s`,
             animationDelay: `${(-rand() * seconds).toFixed(1)}s`
           }
           return <div key={i} className="cr-scene-blob" style={style} />
@@ -117,10 +152,13 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
           <div
             key={i}
             className="cr-scene-tile cr-scene-twinkle"
-            style={{
-              backgroundImage: particleTile('stars', first, amount, 360, 2000 + index * 7 + i),
-              animationDelay: `${(-seconds * i) / 2}s`
-            }}
+            style={
+              {
+                backgroundImage: particleTile('stars', first, amount, 360, 2000 + index * 7 + i),
+                '--scene-steps': steps(seconds, 8),
+                animationDelay: `${(-seconds * i) / 2}s`
+              } as Vars
+            }
           />
         ))}
       </div>
@@ -141,6 +179,7 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
           const style: Vars = {
             backgroundImage: particleTile(kind, first, amount, size, 3000 + index * 7 + i),
             '--scene-tile': `${size}px`,
+            '--scene-steps': steps(seconds * speed),
             animationDuration: `${(seconds * speed).toFixed(2)}s`,
             opacity: i === 0 ? 1 : 0.6
           }
@@ -158,6 +197,7 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
             backgroundImage: waveTile(colours[row % colours.length], row),
             bottom: `${-row * 24}px`,
             '--scene-wave': `${WAVE_W}px`,
+            '--scene-steps': steps(seconds * (1 + row * 0.35)),
             animationDuration: `${(seconds * (1 + row * 0.35)).toFixed(1)}s`,
             opacity: (0.5 + 0.5 / (row + 1)).toFixed(2)
           }
@@ -176,6 +216,7 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
             style={
               {
                 '--scene-seconds': `${seconds}s`,
+                '--scene-steps': steps(seconds),
                 backgroundImage: `linear-gradient(${first} 1px, transparent 1px), linear-gradient(90deg, ${first} 1px, transparent 1px)`
               } as Vars
             }
@@ -211,9 +252,35 @@ export function Backdrop({
   )
 }
 
-/** The current theme's scene, if it has one, for the chat view. */
-export function ActiveBackdrop(): React.JSX.Element | null {
+/** A ready-made scene in the colours of the theme on screen. */
+function usePresetScene(id: ScenePresetId): BackdropScene {
+  const themeId = useActiveThemeId()
+  return useMemo(() => presetScene(id, themePalette(themeId)), [id, themeId])
+}
+
+const SESSION_DIM = 0.6
+
+function PresetBackdrop({ id, dim }: { id: ScenePresetId; dim: number }): React.JSX.Element {
+  const scene = usePresetScene(id)
+  return <Backdrop scene={scene} dim={dim} motion />
+}
+
+/**
+ * The scene behind a chat: the session's own background when it has one
+ * (None shows nothing), else the current theme's, if it has one.
+ */
+export function ActiveBackdrop({
+  session
+}: {
+  session?: SessionBackdrop | null
+}): React.JSX.Element | null {
   const active = useActiveBackdrop()
+  if (session) {
+    const dim = session.dim ?? SESSION_DIM
+    if (session.kind === 'none') return null
+    if (session.kind === 'preset') return <PresetBackdrop id={session.id} dim={dim} />
+    return <Backdrop scene={session.scene} dim={dim} motion />
+  }
   if (!active?.scene) return null
   return <Backdrop scene={active.scene} dim={active.dim} motion={active.motion} />
 }

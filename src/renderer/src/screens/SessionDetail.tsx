@@ -1074,6 +1074,7 @@ export default function SessionDetail({
       {canChat && paneView === 'chat' ? (
         <ChatView
           claudeSessionId={session.claudeSessionId}
+          backdrop={session.record?.backdrop ?? null}
           paneId={paneId}
           working={session.status === 'working'}
           onShowTerminal={() => choosePaneView('terminal')}

@@ -1,7 +1,13 @@
 import { headlessHaikuArgs } from './ticketDraft'
-import { SCENE_LAYER_KINDS, sanitizeScene, type DescribeThemeResult } from '../store/scene'
+import {
+  SCENE_LAYER_KINDS,
+  sanitizeScene,
+  type DescribeSceneResult,
+  type DescribeThemeResult,
+  type ScenePalette
+} from '../store/scene'
 
-export type { DescribeThemeResult }
+export type { DescribeSceneResult, DescribeThemeResult }
 
 // "Describe a theme": you write what you'd like ("a rainy Tokyo night",
 // "warm sunset on paper"), Claude answers with four colours and a moving
@@ -10,10 +16,7 @@ export type { DescribeThemeResult }
 
 const MAX_DESCRIPTION_CHARS = 500
 
-export const DESCRIBE_THEME_SYSTEM_PROMPT = `You design colour themes for a desktop app where developers watch coding agents work. You get a short description and answer with one theme.
-Colours are exact #rrggbb. bg is the page behind everything; surface is cards and panels, a small step from bg (lighter on a dark theme, a touch darker or whiter on a light one); text must be easy to read on both (contrast 7:1 or more); accent is for buttons and selection and must stand out on bg.
-isDark is true when bg is dark.
-The scene is a calm moving backdrop shown faded behind the conversation, built from one to three layers. Kinds:
+const SCENE_GUIDE = `The scene is a calm moving backdrop shown faded behind the conversation, built from one to three layers. Kinds:
 - gradient: a slow colour drift. colours: 2 to 4. angle: its direction in degrees.
 - blobs: soft glowing shapes that float, like an aurora or lava lamp. colours: 2 to 4. amount: how many, 1 to 6.
 - stars: twinkling points. amount: density 1 to 10.
@@ -23,8 +26,71 @@ The scene is a calm moving backdrop shown faded behind the conversation, built f
 - grid: a retro grid moving towards you.
 - grain: film grain over everything. No colours needed.
 seconds is one loop of the movement: slow and calm reads best (gradient and blobs 20 to 60, snow 12 to 30, rain about 1, waves 12 to 30). opacity is 0.2 to 1.
-Keep it subtle: it sits behind text people read all day. Use the theme's own colours.
+Keep it subtle: it sits behind text people read all day. Use the theme's own colours.`
+
+export const DESCRIBE_THEME_SYSTEM_PROMPT = `You design colour themes for a desktop app where developers watch coding agents work. You get a short description and answer with one theme.
+Colours are exact #rrggbb. bg is the page behind everything; surface is cards and panels, a small step from bg (lighter on a dark theme, a touch darker or whiter on a light one); text must be easy to read on both (contrast 7:1 or more); accent is for buttons and selection and must stand out on bg.
+isDark is true when bg is dark.
+${SCENE_GUIDE}
 name is two or three words, title case, no quotes. Reply only through the structured output.`
+
+export const DESCRIBE_SCENE_SYSTEM_PROMPT = `You design a calm moving background for the chat in a desktop app where developers watch coding agents work. You get a short description and the colours of the theme it sits on, and answer with one scene.
+${SCENE_GUIDE}
+Reply only through the structured output.`
+
+export function buildDescribeScenePrompt(description: string, palette: ScenePalette): string {
+  const text = description.trim().slice(0, MAX_DESCRIPTION_CHARS)
+  return [
+    `Description: ${text}`,
+    `Theme colours: accent ${palette.accent}, others ${palette.second}, ${palette.third}, ${palette.fourth}, text ${palette.text}.`
+  ].join('\n')
+}
+
+export function describeSceneSchema(): string {
+  const hex = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+  return JSON.stringify({
+    type: 'object',
+    properties: {
+      layers: {
+        type: 'array',
+        maxItems: 3,
+        items: {
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: [...SCENE_LAYER_KINDS] },
+            colours: { type: 'array', items: hex, maxItems: 4 },
+            seconds: { type: 'number' },
+            amount: { type: 'number' },
+            opacity: { type: 'number' },
+            angle: { type: 'number' }
+          },
+          required: ['kind', 'colours', 'seconds', 'opacity']
+        }
+      }
+    },
+    required: ['layers']
+  })
+}
+
+export function describeSceneArgs(prompt: string): string[] {
+  return headlessHaikuArgs(prompt, DESCRIBE_SCENE_SYSTEM_PROMPT, describeSceneSchema())
+}
+
+/** `claude -p --output-format json` output to a scene alone, or why not. */
+export function parseDescribedScene(stdout: string): DescribeSceneResult {
+  let outer: { is_error?: boolean; result?: string; structured_output?: unknown }
+  try {
+    outer = JSON.parse(stdout.trim())
+  } catch {
+    return { ok: false, error: 'Claude gave an answer that could not be read.' }
+  }
+  if (outer.is_error)
+    return { ok: false, error: String(outer.result ?? 'Claude failed.').slice(0, 200) }
+  const scene = sanitizeScene(outer.structured_output)
+  return scene
+    ? { ok: true, scene }
+    : { ok: false, error: 'Claude gave no scene that could be drawn. Try other words.' }
+}
 
 export function buildDescribeThemePrompt(description: string): string {
   const text = description.trim().slice(0, MAX_DESCRIPTION_CHARS)

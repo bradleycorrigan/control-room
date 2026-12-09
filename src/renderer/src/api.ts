@@ -1,5 +1,5 @@
 import type { AppSettings, LiveSession, Project, SessionRecord } from '../../main/store/types'
-import type { DescribeThemeResult } from '../../main/store/scene'
+import type { DescribeSceneResult, DescribeThemeResult, ScenePalette } from '../../main/store/scene'
 import type { HooksConfig } from '../../main/engine/hooks-settings'
 import type { EditorId } from '../../main/store/editors'
 import type { CliHistoryEntry, ContextWindowUsage } from '../../main/exec/transcripts'
@@ -790,6 +790,14 @@ export type RuleSuggestResult =
   { ok: true; suggestions: RuleSuggestion[]; sessionsRead: number } | { ok: false; error: string }
 
 /** Haiku reads this project's recent user prompts and proposes durable rules. */
+/** A moving background alone, from a few words, in the given theme colours. */
+export function describeScene(
+  description: string,
+  palette: ScenePalette
+): Promise<DescribeSceneResult> {
+  return window.api.invoke<DescribeSceneResult>('themes:describeScene', description, palette)
+}
+
 /** Settings › Appearance: four colours and a moving scene from a few words. */
 export function describeTheme(description: string): Promise<DescribeThemeResult> {
   return window.api.invoke<DescribeThemeResult>('themes:describe', description)

@@ -32,6 +32,13 @@ case "$schema" in
     printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"name":"Fixture Aurora","isDark":true,"bg":"#101828","surface":"#1a2438","text":"#e6ecf5","accent":"#5ee0b0","scene":{"layers":[{"kind":"blobs","colours":["#2b7a78","#5ee0b0","#3a4fa0"],"seconds":30,"amount":3,"opacity":0.8},{"kind":"stars","colours":["#ffffff"],"seconds":5,"amount":4,"opacity":0.6},{"kind":"fireworks","colours":["#ff0000"],"seconds":5,"opacity":1}]}}}'
     exit 0
     ;;
+  # A background alone (schema is just "layers"): snow, plus a made-up kind
+  # the app drops.
+  *'"layers"'*)
+    sleep 1
+    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"layers":[{"kind":"snow","colours":["#e6ecf5"],"seconds":20,"amount":5,"opacity":0.7},{"kind":"lasers","colours":["#ff0000"],"seconds":2,"opacity":1}]}}'
+    exit 0
+    ;;
 esac
 # Slow enough that the form's waiting state can be checked.
 sleep 2

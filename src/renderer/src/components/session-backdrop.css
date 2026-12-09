@@ -1,0 +1,100 @@
+/* Background… for one session: a grid of live previews, then Describe one. */
+.session-backdrop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.session-backdrop-note {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.session-backdrop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+.session-backdrop-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.session-backdrop-card:hover {
+  border-color: var(--border-strong);
+}
+.session-backdrop-card--on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.session-backdrop-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A small chat-shaped window: the scene draws inside it, not the page. */
+.session-backdrop-preview {
+  /* A narrower fade at the edges than a whole chat's: this box is small. */
+  --backdrop-edge: 12px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: block;
+  height: 72px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.session-backdrop-label {
+  overflow: hidden;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-backdrop-describe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--border);
+}
+
+.session-backdrop-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.session-backdrop-heading {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+}
+
+.session-backdrop-row {
+  display: flex;
+  gap: var(--space-8);
+}
+.session-backdrop-row .cr-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-backdrop-fade {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}

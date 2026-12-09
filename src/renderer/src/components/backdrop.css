@@ -7,7 +7,16 @@
   overflow: hidden;
   pointer-events: none;
   contain: strict;
-  border-radius: inherit;
+  /* Fades out at every edge instead of stopping in a hard rectangle at the
+     panel's corners. */
+  -webkit-mask-image:
+    linear-gradient(to right, transparent, black var(--backdrop-edge, 48px), black calc(100% - var(--backdrop-edge, 48px)), transparent),
+    linear-gradient(to bottom, transparent, black var(--backdrop-edge, 48px), black calc(100% - var(--backdrop-edge, 48px)), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent, black var(--backdrop-edge, 48px), black calc(100% - var(--backdrop-edge, 48px)), transparent),
+    linear-gradient(to bottom, transparent, black var(--backdrop-edge, 48px), black calc(100% - var(--backdrop-edge, 48px)), transparent);
+  mask-composite: intersect;
 }
 
 /* The theme's own background over the scene, so the words stay readable. */
@@ -28,41 +37,49 @@
   background-repeat: repeat;
 }
 
-/* gradient: a wide band of colour sliding slowly back and forth. */
+/* Every movement goes in steps (Backdrop.tsx STEPS_PER_SECOND), not at the
+   display's refresh rate: each step is a whole-window redraw for the GPU. */
+
+/* gradient: a band of colour three views wide, sliding slowly back and
+   forth. Drawn at a quarter size and scaled up four times: a smooth gradient
+   looks the same, with a sixteenth of the pixels to move. */
 .cr-scene-gradient {
   position: absolute;
   top: 0;
-  bottom: 0;
   left: 0;
-  width: 300%;
-  animation: cr-scene-slide var(--scene-seconds) ease-in-out infinite alternate;
+  width: 75%;
+  height: 25%;
+  transform-origin: 0 0;
+  transform: scale(4);
+  animation: cr-scene-slide var(--scene-seconds) steps(var(--scene-steps)) infinite alternate;
   will-change: transform;
 }
 @keyframes cr-scene-slide {
   to {
-    transform: translateX(-66.66%);
+    transform: scale(4) translateX(-66.66%);
   }
 }
 
-/* blobs: soft glows drifting. */
+/* blobs: soft glows drifting. No blur filter: the radial gradient is already
+   soft, and a blur on a moving layer is the GPU's most expensive job. */
 .cr-scene-blob {
   position: absolute;
-  filter: blur(24px);
+  transform: scale(4);
   animation-name: cr-scene-float;
-  animation-timing-function: ease-in-out;
+  animation-timing-function: steps(var(--scene-steps));
   animation-iteration-count: infinite;
   animation-direction: alternate;
   will-change: transform;
 }
 @keyframes cr-scene-float {
   to {
-    transform: translate(var(--scene-dx), var(--scene-dy)) scale(1.15);
+    transform: translate(var(--scene-dx), var(--scene-dy)) scale(4.6);
   }
 }
 
 /* stars: two sheets fading in and out of step. */
 .cr-scene-twinkle {
-  animation: cr-scene-twinkle var(--scene-seconds) ease-in-out infinite alternate;
+  animation: cr-scene-twinkle var(--scene-seconds) steps(var(--scene-steps)) infinite alternate;
 }
 @keyframes cr-scene-twinkle {
   from {
@@ -87,7 +104,7 @@
   top: calc(-1 * var(--scene-tile));
   background-repeat: repeat;
   animation-name: cr-scene-fall;
-  animation-timing-function: linear;
+  animation-timing-function: steps(var(--scene-steps));
   animation-iteration-count: infinite;
   will-change: transform;
 }
@@ -106,7 +123,7 @@
   background-repeat: repeat-x;
   background-position: bottom left;
   animation-name: cr-scene-roll;
-  animation-timing-function: linear;
+  animation-timing-function: steps(var(--scene-steps));
   animation-iteration-count: infinite;
   will-change: transform;
 }
@@ -140,7 +157,7 @@
   bottom: 0;
   top: -48px;
   background-size: 48px 48px;
-  animation: cr-scene-grid var(--scene-seconds) linear infinite;
+  animation: cr-scene-grid var(--scene-seconds) steps(var(--scene-steps)) infinite;
   will-change: transform;
 }
 @keyframes cr-scene-grid {

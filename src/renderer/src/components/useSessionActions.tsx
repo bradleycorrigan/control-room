@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { MenuItem as SessionCardAction } from './MenuItems'
 import HandoffNoteDialog from './HandoffNoteDialog'
+import SessionBackdropDialog from './SessionBackdropDialog'
 import DeleteSessionsDialog from './DeleteSessionsDialog'
 import {
   archiveSession,
@@ -104,6 +105,7 @@ export function useSessionActions({
   onRename
 }: Options): [React.ReactNode, (session: LiveSession) => SessionCardAction[]] {
   const [writingHandoff, setWritingHandoff] = useState<LiveSession | null>(null)
+  const [choosingBackdrop, setChoosingBackdrop] = useState<LiveSession | null>(null)
   const [deleting, setDeleting] = useState<NonNullable<LiveSession['record']> | null>(null)
 
   const [confirmNode, confirm] = useConfirm()
@@ -338,6 +340,13 @@ export function useSessionActions({
         group: 'organise',
         onClick: () => onRename(session)
       },
+      // What moves behind its chat, instead of the theme's.
+      {
+        label: 'Background…',
+        icon: 'Image',
+        group: 'organise',
+        onClick: () => setChoosingBackdrop(session)
+      },
       {
         label: record.pinned ? 'Unpin' : 'Pin',
         icon: record.pinned ? 'PinOff' : 'Pin',
@@ -462,6 +471,14 @@ export function useSessionActions({
               { tone: failed.length === 0 ? 'success' : 'error' }
             )
           }}
+        />
+      )}
+      {choosingBackdrop?.record && (
+        <SessionBackdropDialog
+          record={choosingBackdrop.record}
+          onClose={() => setChoosingBackdrop(null)}
+          onChanged={onChanged}
+          pushToast={pushToast}
         />
       )}
       {writingHandoff?.record && (

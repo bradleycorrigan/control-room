@@ -335,7 +335,9 @@
   stroke-linecap: round;
   transform-box: view-box;
   transform-origin: 50% 50%;
-  animation: status-dot-spin 1.2s linear infinite;
+  /* 24 steps a turn, not the display's 120 a second: a working session spins
+     for as long as it works, and every frame was a repaint. */
+  animation: status-dot-spin 1.2s steps(24) infinite;
 }
 .status-dot-cut {
   fill: none;
@@ -1217,7 +1219,9 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: cr-working-sweep 2.4s linear infinite;
+  /* In steps, about 15 a second: the shimmer repaints the title each frame,
+     for as long as the session works. */
+  animation: cr-working-sweep 2.4s steps(36) infinite;
 }
 
 @keyframes cr-working-sweep {
