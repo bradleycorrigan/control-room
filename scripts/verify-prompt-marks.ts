@@ -20,9 +20,9 @@ const rows = [
   '⏺ Read(src/main/exec/tmux-control.ts)',
   '  > not a message: indented',
   '>no space, not a message',
-  '> works now, thanks   ',
+  '❯ works now, thanks   ',
   '────────────────────────────────',
-  '> half-typed in the input box',
+  '❯ half-typed in the input box',
   '────────────────────────────────',
   '  ⏵⏵ accept edits on (shift+tab to cycle)'
 ]

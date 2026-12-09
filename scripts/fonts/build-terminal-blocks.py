@@ -11,6 +11,7 @@ code points only (unicode-range), so everything else is still Menlo.
 
 Run with fontTools installed:  python3 scripts/fonts/build-terminal-blocks.py
 For another font's grid:  CR_BLOCKS_FOR=jetbrains python3 scripts/fonts/build-terminal-blocks.py
+For looser line spacing:  CR_BLOCKS_LH=1.2 (writes cr-terminal-blocks…-120.ttf)
 """
 
 import math
@@ -36,11 +37,19 @@ GRIDS = {
 }
 FOR = os.environ.get("CR_BLOCKS_FOR", "menlo")
 ADV, ASC, DESC = GRIDS[FOR]
+# Line spacing (Settings › Terminal): 1, 1.1 or 1.2. A row is that many times
+# the font's line box, the extra split above and below the text, so the
+# glyphs reach that far past the ascent and descent to fill the whole row.
+# The font's own ascent and descent stay the text font's, so it sits on the
+# same baseline as the letters beside it.
+LH = float(os.environ.get("CR_BLOCKS_LH", "1"))
+PAD = (LH - 1) * (ASC - DESC) / 2
+TOP, BOT = ASC + PAD, DESC - PAD
 OV = 36  # overshoot past the cell on every side, so neighbours overlap
 X0, X1 = -OV, ADV + OV
-Y0, Y1 = DESC - OV, ASC + OV
+Y0, Y1 = BOT - OV, TOP + OV
 CX = ADV / 2
-CY = (DESC + ASC) / 2
+CY = (BOT + TOP) / 2
 W = {"light": 150, "heavy": 300}
 DOUBLE_STROKE = 110
 DOUBLE_GAP = 110
@@ -78,7 +87,7 @@ def fx(f):
 
 def fy(f):
     """Cell y at fraction f (0 bottom .. 1 top)."""
-    return Y0 if f <= 0 else Y1 if f >= 1 else DESC + f * (ASC - DESC)
+    return Y0 if f <= 0 else Y1 if f >= 1 else BOT + f * (TOP - BOT)
 
 
 # ---- Block elements -------------------------------------------------------
@@ -96,7 +105,7 @@ def blocks(cp, pen):
         rect(pen, fx(0.5), Y0, X1, Y1)
     elif cp in (0x2591, 0x2592, 0x2593):  # shades: a dot grid of 25 / 50 / 75%
         cols, rows = 4, 8
-        cw, ch = ADV / cols, (ASC - DESC) / rows
+        cw, ch = ADV / cols, (TOP - BOT) / rows
         for r in range(rows):
             for c in range(cols):
                 on = {
@@ -105,7 +114,7 @@ def blocks(cp, pen):
                     0x2593: not (r % 2 == 1 and c % 2 == 1),
                 }[cp]
                 if on:
-                    rect(pen, c * cw, DESC + r * ch, (c + 1) * cw, DESC + (r + 1) * ch)
+                    rect(pen, c * cw, BOT + r * ch, (c + 1) * cw, BOT + (r + 1) * ch)
     elif cp == 0x2594:  # upper 1/8
         rect(pen, X0, fy(7 / 8), X1, Y1)
     elif cp == 0x2595:  # right 1/8
@@ -169,7 +178,7 @@ def box(cp, pen):
             (Y1, "up") if "up" in arms else (Y0, "down"),
             (X1, "right") if "right" in arms else (X0, "left"),
         )
-        r = min(ADV / 2, (ASC - DESC) / 2)
+        r = min(ADV / 2, (TOP - BOT) / 2)
         sx = 1 if hdir == "right" else -1
         sy = 1 if vdir == "up" else -1
         # Arc centre sits r from the cell centre, towards the two arms.
@@ -249,11 +258,13 @@ def main():
         metrics[name] = (ADV, g.xMin if g.numberOfContours else 0)
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=ASC, descent=DESC)
+    suffix = "" if LH == 1 else f"-{round(LH * 100)}"
     family = "CR Terminal Blocks" if FOR == "menlo" else f"CR Terminal Blocks {FOR}"
+    family += suffix.replace("-", " ")
     fb.setupNameTable({"familyName": family, "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=ASC, sTypoDescender=DESC, usWinAscent=ASC, usWinDescent=-DESC)
     fb.setupPost()
-    name = "cr-terminal-blocks.ttf" if FOR == "menlo" else f"cr-terminal-blocks-{FOR}.ttf"
+    name = ("cr-terminal-blocks" if FOR == "menlo" else f"cr-terminal-blocks-{FOR}") + suffix + ".ttf"
     out = Path(__file__).resolve().parents[2] / "src/renderer/src/assets" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     fb.save(str(out))

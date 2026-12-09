@@ -22,9 +22,10 @@ export interface PromptMarks {
   mode: string | null
 }
 
-// Claude Code echoes each message you send as a row starting "> ". The input
-// box also starts "> ", under a rule of ─; that one is not a message yet.
-const PROMPT_ROW = /^> (\S.*)$/
+// Claude Code echoes each message you send as a row starting "❯ " (older
+// versions used "> "). The input box starts the same way, under a rule of ─;
+// that one is not a message yet.
+const PROMPT_ROW = /^[>❯] (\S.*)$/
 const RULE_ROW = /^[─━]{8,}/
 const MODE_ROW = /⏵⏵ ([a-z ]+?) on\b|⏸ (plan mode) on\b/
 

@@ -36,6 +36,58 @@
   font-display: block;
 }
 
+/* Looser line spacing (Settings › Terminal › Line spacing) makes each row
+   taller than the font's line box, so these reach that much further up and
+   down to fill it: built with CR_BLOCKS_LH=1.1 and 1.2. */
+@font-face {
+  font-family: 'CR Terminal Blocks 110';
+  src: url('../assets/cr-terminal-blocks-110.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks 120';
+  src: url('../assets/cr-terminal-blocks-120.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks jetbrains 110';
+  src: url('../assets/cr-terminal-blocks-jetbrains-110.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks jetbrains 120';
+  src: url('../assets/cr-terminal-blocks-jetbrains-120.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks fira 110';
+  src: url('../assets/cr-terminal-blocks-fira-110.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks fira 120';
+  src: url('../assets/cr-terminal-blocks-fira-120.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks plex 110';
+  src: url('../assets/cr-terminal-blocks-plex-110.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+@font-face {
+  font-family: 'CR Terminal Blocks plex 120';
+  src: url('../assets/cr-terminal-blocks-plex-120.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+
 /* ============================================================================
    Terminal frame (plan 7, stage B5) — full pane container for xterm.js.
    The terminal fills edge to edge on --term-bg with no border/radius.

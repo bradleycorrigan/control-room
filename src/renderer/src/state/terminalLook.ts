@@ -45,8 +45,8 @@ export const TERMINAL_FONTS: Array<{
 
 /**
  * Line spacing. Claude Code draws boxes and its banner from block glyphs
- * that fill their cell; extra spacing leaves a thin gap between rows of
- * them, which is why Tight (1) is the default.
+ * that fill their cell, so each spacing has its own block-glyph font, taller
+ * to match (blocksFamily below).
  */
 export const TERMINAL_LINE_HEIGHTS = [
   { value: 1, label: 'Tight' },
@@ -76,11 +76,19 @@ export interface TerminalLook {
   cursor: TerminalCursor
 }
 
+/** The block-glyph font for a line spacing: 'CR Terminal Blocks fira 120' at 1.2. */
+function blocksFamily(family: string, lineHeight: number): string {
+  return lineHeight === 1 ? family : family.replace(/'$/, ` ${Math.round(lineHeight * 100)}'`)
+}
+
 export function terminalLook(s: Partial<AppSettings>): TerminalLook {
   const line = TERMINAL_LINE_HEIGHTS.find((l) => l.value === s.terminalLineHeight)
   return {
     family: TERMINAL_FONTS.find((f) => f.value === s.terminalFont)?.family ?? null,
-    blocks: (TERMINAL_FONTS.find((f) => f.value === s.terminalFont) ?? TERMINAL_FONTS[0]).blocks,
+    blocks: blocksFamily(
+      (TERMINAL_FONTS.find((f) => f.value === s.terminalFont) ?? TERMINAL_FONTS[0]).blocks,
+      line ? line.value : 1
+    ),
     lineHeight: line ? line.value : 1,
     padding: TERMINAL_PADDINGS.find((p) => p.value === s.terminalPadding)?.px ?? 2,
     cursor: TERMINAL_CURSORS.some((c) => c.value === s.terminalCursor)

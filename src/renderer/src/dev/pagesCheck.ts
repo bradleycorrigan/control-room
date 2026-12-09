@@ -5258,6 +5258,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await wait(800)
         await api.invoke('settings:set', {
           terminalFont: 'jetbrains',
+          terminalLineHeight: 1.2,
           terminalPadding: 'roomy',
           terminalCursor: 'bar',
           terminalMarks: true,
@@ -5280,6 +5281,13 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             (rowsEl ? getComputedStyle(rowsEl).fontFamily : '').includes('JetBrains') &&
             $('.terminal-xterm')?.getAttribute('data-cursor') === 'bar',
           `padding ${xterm() ? getComputedStyle(xterm()!).paddingTop : 'none'}; font ${rowsEl ? getComputedStyle(rowsEl).fontFamily.slice(0, 60) : 'none'}; cursor ${$('.terminal-xterm')?.getAttribute('data-cursor')}`
+        )
+        await check(
+          'Loose spacing uses the block-glyph font made for it, so tables and the logo join up',
+          (rowsEl ? getComputedStyle(rowsEl).fontFamily : '').includes(
+            'CR Terminal Blocks jetbrains 120'
+          ),
+          `font ${rowsEl ? getComputedStyle(rowsEl).fontFamily.slice(0, 60) : 'none'}`
         )
         await check(
           'with Background on, the terminal draws no background of its own',
@@ -5395,6 +5403,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await api.invoke('dev:pane-command', 'clear')
         await api.invoke('settings:set', {
           terminalFont: 'system',
+          terminalLineHeight: 1,
           terminalPadding: 'none',
           terminalCursor: 'block',
           terminalMarks: false,
