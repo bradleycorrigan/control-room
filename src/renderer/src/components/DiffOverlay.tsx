@@ -430,7 +430,15 @@ export default function DiffOverlay({
     setWasOpen(open)
     if (open) {
       const has = (u: string | null | undefined): u is string => !!u && prs.some((p) => p.url === u)
-      setChoice(focus ? 'worktree' : has(initialPrUrl) ? initialPrUrl : has(ownPrUrl) ? ownPrUrl : 'worktree')
+      setChoice(
+        focus
+          ? 'worktree'
+          : has(initialPrUrl)
+            ? initialPrUrl
+            : has(ownPrUrl)
+              ? ownPrUrl
+              : 'worktree'
+      )
       setPrTries(0)
     }
   }
@@ -502,7 +510,8 @@ export default function DiffOverlay({
   }, [sessionId, open, prUrl, prTries])
 
   const wtDiff = loaded?.sessionId === sessionId ? loaded.diff : null
-  const prResult = prLoaded && prLoaded.url === prUrl && prLoaded.tries === prTries ? prLoaded.result : null
+  const prResult =
+    prLoaded && prLoaded.url === prUrl && prLoaded.tries === prTries ? prLoaded.result : null
   const prPatch = prResult?.ok ? prResult.patch : ''
   const prByPath = useMemo(() => splitPatchByFile(prPatch), [prPatch])
   const wtByPath = useMemo(() => (wtDiff ? splitPatchByFile(wtDiff.patch) : new Map()), [wtDiff])
@@ -523,9 +532,10 @@ export default function DiffOverlay({
   const fileCount = shownFiles.length + shownUntracked.length
   const added = shownFiles.reduce((n, f) => n + f.added, 0)
   const removed = shownFiles.reduce((n, f) => n + f.removed, 0)
-  const worktreeLabel = wtDiff?.baseRef || wtDiff?.base
-    ? `This worktree vs ${wtDiff.baseRef || (wtDiff.base ?? '').slice(0, 8)}`
-    : 'This worktree'
+  const worktreeLabel =
+    wtDiff?.baseRef || wtDiff?.base
+      ? `This worktree vs ${wtDiff.baseRef || (wtDiff.base ?? '').slice(0, 8)}`
+      : 'This worktree'
   const prLabel = (p: DiffPr): string =>
     [
       `#${p.number}`,

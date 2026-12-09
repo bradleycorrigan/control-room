@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { terminalLook, type TerminalLook } from '../state/terminalLook'
+import { DEFAULT_TERMINAL_FONT_SIZE, terminalLook, type TerminalLook } from '../state/terminalLook'
 import { Terminal as XTerm } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -62,9 +62,6 @@ function seamlessFontSize(size: number, fontFamily: string): number {
   if (device - whole < 0.001) return size
   return (size * (whole - 0.005)) / device
 }
-
-export const DEFAULT_TERMINAL_FONT_SIZE = 13
-export const TERMINAL_FONT_SIZES = [11, 13, 15, 17] as const
 
 // Plan 7 (ok-now-i-want-rippling-starlight.md, Part 3): xterm.js driven by a
 // real PTY transport in src/main/exec/tmux-pty.ts (node-pty, rebuilt against

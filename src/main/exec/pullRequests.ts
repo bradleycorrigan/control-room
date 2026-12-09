@@ -86,9 +86,13 @@ function pullRequestDetails(url: string): Promise<PrDetails> {
 async function fetchPullRequestDetails(url: string): Promise<PrDetails> {
   const details: PrDetails = { state: null, title: null, isDraft: false, checks: null }
   // gh takes a PR's URL from any directory, so no checkout of its repo is needed.
-  const res = await run('gh', ['pr', 'view', url, '--json', 'state,title,isDraft,statusCheckRollup'], {
-    timeoutMs: 10_000
-  })
+  const res = await run(
+    'gh',
+    ['pr', 'view', url, '--json', 'state,title,isDraft,statusCheckRollup'],
+    {
+      timeoutMs: 10_000
+    }
+  )
   if (res.code === 0) {
     try {
       const j = JSON.parse(res.stdout) as {
@@ -127,8 +131,7 @@ export async function linkedPullRequests(
 }
 
 export type PullRequestDiffResult =
-  | { ok: true; patch: string; truncated: boolean }
-  | { ok: false; error: string }
+  { ok: true; patch: string; truncated: boolean } | { ok: false; error: string }
 
 const MAX_PR_DIFF_BYTES = 2 * 1024 * 1024
 

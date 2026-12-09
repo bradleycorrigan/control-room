@@ -9,7 +9,11 @@ const PR_WORDS: Record<'OPEN' | 'MERGED' | 'CLOSED', string> = {
   CLOSED: 'closed'
 }
 
-const CHECK_WORDS = { passing: 'checks passing', running: 'checks running', failing: 'checks failing' }
+const CHECK_WORDS = {
+  passing: 'checks passing',
+  running: 'checks running',
+  failing: 'checks failing'
+}
 
 export interface PrChipProps {
   pr: {
@@ -85,7 +89,10 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
       {pr.state && ` ${PR_WORDS[pr.state]}`}
       {pr.checks && pr.state === 'OPEN' && (
         <>
-          <span className={`cr-pr-chip-checks cr-pr-chip-checks--${pr.checks}`} aria-hidden="true" />
+          <span
+            className={`cr-pr-chip-checks cr-pr-chip-checks--${pr.checks}`}
+            aria-hidden="true"
+          />
           <span className="sr-only">, {CHECK_WORDS[pr.checks]}</span>
         </>
       )}

@@ -51,7 +51,7 @@ import { useTabsPlace } from './state/useTabsPlace'
 import { TabLayoutContext } from './state/TabLayoutContext'
 import { hiddenTabs, neighbourTab, nextGroupColour, type GroupChoice } from './lib/tabLayout'
 import { initShotListener, registerShotScreen, registerShotReset } from './dev/shot'
-import { DEFAULT_TERMINAL_FONT_SIZE } from './components/Terminal'
+import { DEFAULT_TERMINAL_FONT_SIZE } from './state/terminalLook'
 // Test and gallery code loads only when a check or the gallery asks for it,
 // so the app people use doesn't carry it.
 const PrimitivesGallery = lazy(() => import('./dev/PrimitivesGallery'))

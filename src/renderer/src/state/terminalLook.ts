@@ -108,3 +108,6 @@ export function quickCommandsOf(s: Partial<AppSettings>): string[] {
     .filter((c): c is string => c !== null)
   return [...new Set(list)].slice(0, MAX_QUICK_COMMANDS)
 }
+
+export const DEFAULT_TERMINAL_FONT_SIZE = 13
+export const TERMINAL_FONT_SIZES = [11, 13, 15, 17] as const

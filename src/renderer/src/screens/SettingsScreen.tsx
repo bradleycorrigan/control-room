@@ -28,7 +28,7 @@ import HealthSection from './HealthSection'
 import { PromptEntryDialog } from '../components/PromptEntryDialog'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { EditorPicker } from '../components/EditorPicker'
-import { TERMINAL_FONT_SIZES } from '../components/Terminal'
+import { TERMINAL_FONT_SIZES } from '../state/terminalLook'
 import {
   TERMINAL_CURSORS,
   TERMINAL_FONTS,

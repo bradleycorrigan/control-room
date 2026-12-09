@@ -188,10 +188,9 @@ export default function ShipPanel({
   // Merge, close, back to draft. Merge shows only when GitHub would take it;
   // otherwise the line beside the buttons says why not.
   const prRef = existingPr ? (linkedPr ? existingPr.url : existingPr.number) : null
-  const [mergeStatus, setMergeStatus] = useState<Extract<
-    PrStatusResult,
-    { ok: true }
-  >['value'] | null>(null)
+  const [mergeStatus, setMergeStatus] = useState<
+    Extract<PrStatusResult, { ok: true }>['value'] | null
+  >(null)
   const openNow = existingPr?.state === 'OPEN'
   // Asked when the panel opens and whenever the PR changes, then every 30
   // seconds while it stays open. A failed refresh keeps what it last knew.
@@ -368,349 +367,345 @@ export default function ShipPanel({
             <Skeleton shape="row" height={24} width={104} />
           </div>
         )}
-          {/* 1. Review — this branch's commits; a linked PR's live elsewhere. */}
-          {showReview && (
-            <section className="ship-panel-section">
-              <h3 className="ship-panel-section-title">
-                <StepBadge n={stepNumber.review} done={reviewDone} />
-                Review
-              </h3>
-              {loadingReview ? (
-                showReviewSkeleton ? (
-                  <div className="ship-panel-skeleton" aria-busy="true" aria-label="Loading commits">
-                    <Skeleton shape="row" height={18} />
-                    <Skeleton shape="row" height={18} width="80%" />
-                    <Skeleton shape="row" height={28} width={96} />
-                  </div>
-                ) : null
-              ) : (
-                <>
-                  <div className="ship-panel-commits">
-                    {commits.length === 0 ? (
-                      <p className="ship-panel-muted">
-                        {session.record?.detached
-                          ? `No commits yet. This session started from ${branch} and isn't on a branch of its own yet.`
-                          : `No commits yet on ${branch}.`}
-                      </p>
-                    ) : (
-                      commits.map((c) => (
-                        <div key={c.sha} className="ship-panel-commit">
-                          <span className="ship-panel-commit-sha">{c.sha}</span>
-                          <span className="ship-panel-commit-subject">{c.subject}</span>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <div className="ship-panel-inline">
-                    <Button
-                      variant="outlined"
-                      size="compact"
-                      onClick={() => {
-                        setDiffOpened(true)
-                        onOpenDiff()
-                      }}
-                    >
-                      View diff
-                    </Button>
-                    {info?.git && info.git.filesChanged > 0 && (
-                      <p className="ship-panel-diffstat">
-                        {info.git.filesChanged} file{info.git.filesChanged === 1 ? '' : 's'}{' '}
-                        changed, <span className="ship-panel-add">+{info.git.added}</span>{' '}
-                        <span className="ship-panel-remove">−{info.git.removed}</span>
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-            </section>
-          )}
-
-          {/* 2. Pull request */}
+        {/* 1. Review — this branch's commits; a linked PR's live elsewhere. */}
+        {showReview && (
           <section className="ship-panel-section">
             <h3 className="ship-panel-section-title">
-              <StepBadge n={stepNumber.pr} done={prDone} />
-              Pull request
+              <StepBadge n={stepNumber.review} done={reviewDone} />
+              Review
             </h3>
-            {existingPr === undefined ? (
-              showPrSkeleton ? (
-                <div
-                  className="ship-panel-skeleton"
-                  aria-busy="true"
-                  aria-label="Checking for an existing pull request"
-                >
-                  <Skeleton shape="row" height={20} width="70%" />
-                  <Skeleton shape="row" height={28} width={180} />
+            {loadingReview ? (
+              showReviewSkeleton ? (
+                <div className="ship-panel-skeleton" aria-busy="true" aria-label="Loading commits">
+                  <Skeleton shape="row" height={18} />
+                  <Skeleton shape="row" height={18} width="80%" />
+                  <Skeleton shape="row" height={28} width={96} />
                 </div>
               ) : null
             ) : (
               <>
-                {existingPr && (
-                  <div className="ship-panel-pr-existing">
-                    <a
-                      href={existingPr.url}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        void openExternal(existingPr.url)
-                      }}
-                    >
-                      <span className="ship-panel-pr-number">#{existingPr.number}</span>
-                      {existingPr.title}
-                    </a>
-                    <span className="ship-panel-pr-state">
-                      {existingPr.isDraft
-                        ? 'Draft'
-                        : existingPr.state === 'OPEN'
-                          ? 'Open'
-                          : (prStateLabel[existingPr.state] ?? existingPr.state)}
-                    </span>
-                  </div>
-                )}
-                {openPr && confirming && (
-                  <div className="ship-panel-pr-confirm" role="group" aria-label="Confirm">
-                    <span className="ship-panel-pr-confirm-text">
-                      {confirming === 'merge'
-                        ? `${mergeVerb[mergeStatus?.method ?? 'merge']} #${openPr.number}?`
-                        : `Close #${openPr.number} without merging?`}
-                    </span>
-                    <label className="ship-panel-check">
-                      <input
-                        type="checkbox"
-                        checked={deleteBranch}
-                        onChange={(e) => setDeleteBranch(e.target.checked)}
-                      />
-                      Delete branch
-                    </label>
-                    <span className="ship-panel-pr-confirm-buttons">
-                      <Button
-                        variant="ghost"
-                        size="compact"
-                        onClick={() => setConfirming(null)}
-                        disabled={prAction !== null}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant={confirming === 'merge' ? 'filled' : 'outlined'}
-                        size="compact"
-                        className={confirming === 'close' ? 'ship-panel-danger' : undefined}
-                        onClick={() => void finish(confirming)}
-                        disabled={prAction !== null}
-                      >
-                        {prAction === 'merge'
-                          ? 'Merging…'
-                          : prAction === 'close'
-                            ? 'Closing…'
-                            : confirming === 'merge'
-                              ? mergeVerb[mergeStatus?.method ?? 'merge']
-                              : 'Close pull request'}
-                      </Button>
-                    </span>
-                    {prActionError && <p className="ship-panel-error">{prActionError}</p>}
-                  </div>
-                )}
-                {openPr && !confirming && (
-                  <div className="ship-panel-pr-actions">
-                    {!linkedPr && (info?.unpushed ?? 0) > 0 && (
-                      <Button
-                        size="compact"
-                        onClick={() => void pushToPr()}
-                        disabled={prAction !== null}
-                      >
-                        {prAction === 'push'
-                          ? 'Pushing…'
-                          : `Push ${info!.unpushed} new commit${info!.unpushed === 1 ? '' : 's'}`}
-                      </Button>
-                    )}
-                    {openPr.isDraft && (
-                      <Button
-                        variant="outlined"
-                        size="compact"
-                        onClick={() => void markReady()}
-                        disabled={prAction !== null}
-                      >
-                        {prAction === 'ready' ? 'Marking ready…' : 'Mark ready for review'}
-                      </Button>
-                    )}
-                    {/* Never with commits still to push: they'd be left out. */}
-                    {!openPr.isDraft &&
-                      mergeStatus?.method &&
-                      (linkedPr || (info !== undefined && (info?.unpushed ?? 0) === 0)) && (
-                        <Button
-                          variant="filled"
-                          size="compact"
-                          onClick={() => {
-                            setPrActionError(null)
-                            setConfirming('merge')
-                          }}
-                          disabled={prAction !== null || Boolean(mergeStatus.blocked)}
-                          aria-describedby={
-                            mergeStatus.blocked ? 'ship-panel-merge-reason' : undefined
-                          }
-                        >
-                          <Icon name="GitMerge" size={13} />
-                          Merge
-                        </Button>
-                      )}
-                    <Button
-                      variant="outlined"
-                      size="compact"
-                      onClick={() => void openExternal(openPr.url)}
-                    >
-                      <GitHubGlyph size={13} />
-                      Open in GitHub
-                    </Button>
-                    <div className="ship-panel-pr-more" ref={prMenuAnchor}>
-                      <IconButton
-                        icon="MoreHorizontal"
-                        label="More pull request actions"
-                        size={28}
-                        variant="ghost"
-                        onClick={() => setPrMenuOpen((v) => !v)}
-                      />
-                      <Popover
-                        open={prMenuOpen}
-                        onClose={() => setPrMenuOpen(false)}
-                        anchorRef={prMenuAnchor}
-                        placement="bottom-end"
-                        aria-label="Pull request actions"
-                      >
-                        <MenuItems
-                          onPicked={() => setPrMenuOpen(false)}
-                          items={[
-                            ...(openPr.isDraft
-                              ? []
-                              : [
-                                  {
-                                    label: 'Convert to draft',
-                                    icon: 'FilePen' as const,
-                                    onClick: () => void toDraft()
-                                  }
-                                ]),
-                            {
-                              label: 'Close pull request…',
-                              icon: 'CircleX' as const,
-                              danger: true,
-                              group: 'end',
-                              onClick: () => {
-                                setPrActionError(null)
-                                setConfirming('close')
-                              }
-                            }
-                          ]}
-                        />
-                      </Popover>
-                    </div>
-                    {prAction === 'draft' ? (
-                      <span className="ship-panel-muted">Converting to draft…</span>
-                    ) : !openPr.isDraft && mergeStatus?.blocked ? (
-                      <span id="ship-panel-merge-reason" className="ship-panel-muted">
-                        {mergeStatus.blocked}
-                      </span>
-                    ) : (
-                      !linkedPr &&
-                      info?.unpushed === 0 &&
-                      !openPr.isDraft &&
-                      !mergeStatus?.method && (
-                        <span className="ship-panel-muted">
-                          Up to date with your latest commit.
-                        </span>
-                      )
-                    )}
-                    {prActionError && <p className="ship-panel-error">{prActionError}</p>}
-                  </div>
-                )}
-                {existingPr && !openPr && (
-                  <div className="ship-panel-pr-actions">
-                    <Button
-                      variant="outlined"
-                      size="compact"
-                      onClick={() => void openExternal(existingPr.url)}
-                    >
-                      <GitHubGlyph size={13} />
-                      Open in GitHub
-                    </Button>
-                  </div>
-                )}
-                {!existingPr && (
-                  <p className="ship-panel-muted">
-                    No pull request for this branch yet. Ask Claude to open one.
-                  </p>
-                )}
+                <div className="ship-panel-commits">
+                  {commits.length === 0 ? (
+                    <p className="ship-panel-muted">
+                      {session.record?.detached
+                        ? `No commits yet. This session started from ${branch} and isn't on a branch of its own yet.`
+                        : `No commits yet on ${branch}.`}
+                    </p>
+                  ) : (
+                    commits.map((c) => (
+                      <div key={c.sha} className="ship-panel-commit">
+                        <span className="ship-panel-commit-sha">{c.sha}</span>
+                        <span className="ship-panel-commit-subject">{c.subject}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="ship-panel-inline">
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    onClick={() => {
+                      setDiffOpened(true)
+                      onOpenDiff()
+                    }}
+                  >
+                    View diff
+                  </Button>
+                  {info?.git && info.git.filesChanged > 0 && (
+                    <p className="ship-panel-diffstat">
+                      {info.git.filesChanged} file{info.git.filesChanged === 1 ? '' : 's'} changed,{' '}
+                      <span className="ship-panel-add">+{info.git.added}</span>{' '}
+                      <span className="ship-panel-remove">−{info.git.removed}</span>
+                    </p>
+                  )}
+                </div>
               </>
             )}
           </section>
+        )}
 
-          {/* 3. Jira */}
-          {showJira && (
-            <section className="ship-panel-section">
-              <h3 className="ship-panel-section-title">
-                <StepBadge n={stepNumber.jira} done={jiraDone} />
-                Jira
-              </h3>
-              <div className="ship-panel-jira-row">
-                <Button
-                  variant="outlined"
-                  size="compact"
-                  disabled={!existingPr || commentState === 'busy' || commentState === 'done'}
-                  title={
-                    !existingPr ? 'Open the pull request to add its link as a note.' : undefined
-                  }
-                  onClick={() => void handleComment()}
-                >
-                  {commentState === 'busy'
-                    ? 'Adding note…'
-                    : commentState === 'done'
-                      ? 'Note added'
-                      : 'Add internal note with the PR link'}
-                </Button>
-                {reviewStatus && (
+        {/* 2. Pull request */}
+        <section className="ship-panel-section">
+          <h3 className="ship-panel-section-title">
+            <StepBadge n={stepNumber.pr} done={prDone} />
+            Pull request
+          </h3>
+          {existingPr === undefined ? (
+            showPrSkeleton ? (
+              <div
+                className="ship-panel-skeleton"
+                aria-busy="true"
+                aria-label="Checking for an existing pull request"
+              >
+                <Skeleton shape="row" height={20} width="70%" />
+                <Skeleton shape="row" height={28} width={180} />
+              </div>
+            ) : null
+          ) : (
+            <>
+              {existingPr && (
+                <div className="ship-panel-pr-existing">
+                  <a
+                    href={existingPr.url}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      void openExternal(existingPr.url)
+                    }}
+                  >
+                    <span className="ship-panel-pr-number">#{existingPr.number}</span>
+                    {existingPr.title}
+                  </a>
+                  <span className="ship-panel-pr-state">
+                    {existingPr.isDraft
+                      ? 'Draft'
+                      : existingPr.state === 'OPEN'
+                        ? 'Open'
+                        : (prStateLabel[existingPr.state] ?? existingPr.state)}
+                  </span>
+                </div>
+              )}
+              {openPr && confirming && (
+                <div className="ship-panel-pr-confirm" role="group" aria-label="Confirm">
+                  <span className="ship-panel-pr-confirm-text">
+                    {confirming === 'merge'
+                      ? `${mergeVerb[mergeStatus?.method ?? 'merge']} #${openPr.number}?`
+                      : `Close #${openPr.number} without merging?`}
+                  </span>
+                  <label className="ship-panel-check">
+                    <input
+                      type="checkbox"
+                      checked={deleteBranch}
+                      onChange={(e) => setDeleteBranch(e.target.checked)}
+                    />
+                    Delete branch
+                  </label>
+                  <span className="ship-panel-pr-confirm-buttons">
+                    <Button
+                      variant="ghost"
+                      size="compact"
+                      onClick={() => setConfirming(null)}
+                      disabled={prAction !== null}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      variant={confirming === 'merge' ? 'filled' : 'outlined'}
+                      size="compact"
+                      className={confirming === 'close' ? 'ship-panel-danger' : undefined}
+                      onClick={() => void finish(confirming)}
+                      disabled={prAction !== null}
+                    >
+                      {prAction === 'merge'
+                        ? 'Merging…'
+                        : prAction === 'close'
+                          ? 'Closing…'
+                          : confirming === 'merge'
+                            ? mergeVerb[mergeStatus?.method ?? 'merge']
+                            : 'Close pull request'}
+                    </Button>
+                  </span>
+                  {prActionError && <p className="ship-panel-error">{prActionError}</p>}
+                </div>
+              )}
+              {openPr && !confirming && (
+                <div className="ship-panel-pr-actions">
+                  {!linkedPr && (info?.unpushed ?? 0) > 0 && (
+                    <Button
+                      size="compact"
+                      onClick={() => void pushToPr()}
+                      disabled={prAction !== null}
+                    >
+                      {prAction === 'push'
+                        ? 'Pushing…'
+                        : `Push ${info!.unpushed} new commit${info!.unpushed === 1 ? '' : 's'}`}
+                    </Button>
+                  )}
+                  {openPr.isDraft && (
+                    <Button
+                      variant="outlined"
+                      size="compact"
+                      onClick={() => void markReady()}
+                      disabled={prAction !== null}
+                    >
+                      {prAction === 'ready' ? 'Marking ready…' : 'Mark ready for review'}
+                    </Button>
+                  )}
+                  {/* Never with commits still to push: they'd be left out. */}
+                  {!openPr.isDraft &&
+                    mergeStatus?.method &&
+                    (linkedPr || (info !== undefined && (info?.unpushed ?? 0) === 0)) && (
+                      <Button
+                        variant="filled"
+                        size="compact"
+                        onClick={() => {
+                          setPrActionError(null)
+                          setConfirming('merge')
+                        }}
+                        disabled={prAction !== null || Boolean(mergeStatus.blocked)}
+                        aria-describedby={
+                          mergeStatus.blocked ? 'ship-panel-merge-reason' : undefined
+                        }
+                      >
+                        <Icon name="GitMerge" size={13} />
+                        Merge
+                      </Button>
+                    )}
                   <Button
                     variant="outlined"
                     size="compact"
-                    disabled={moveState === 'busy' || moveState === 'done'}
-                    onClick={() => void handleMove()}
+                    onClick={() => void openExternal(openPr.url)}
                   >
-                    {moveState === 'busy'
-                      ? 'Moving…'
-                      : moveState === 'done'
-                        ? `Moved to ${reviewStatus}`
-                        : `Move to ${reviewStatus}`}
+                    <GitHubGlyph size={13} />
+                    Open in GitHub
                   </Button>
-                )}
-              </div>
-              {commentState === 'error' && <p className="ship-panel-error">{commentError}</p>}
-              {moveState === 'error' && <p className="ship-panel-error">{moveError}</p>}
-            </section>
-          )}
-
-          {/* 4. Slack */}
-          {showSlack && (
-            <section className="ship-panel-section">
-              <h3 className="ship-panel-section-title">
-                <StepBadge n={stepNumber.slack} done={slackDone} />
-                Slack
-              </h3>
-              <div className="ship-panel-jira-row">
-                {slackLink && (
+                  <div className="ship-panel-pr-more" ref={prMenuAnchor}>
+                    <IconButton
+                      icon="MoreHorizontal"
+                      label="More pull request actions"
+                      size={28}
+                      variant="ghost"
+                      onClick={() => setPrMenuOpen((v) => !v)}
+                    />
+                    <Popover
+                      open={prMenuOpen}
+                      onClose={() => setPrMenuOpen(false)}
+                      anchorRef={prMenuAnchor}
+                      placement="bottom-end"
+                      aria-label="Pull request actions"
+                    >
+                      <MenuItems
+                        onPicked={() => setPrMenuOpen(false)}
+                        items={[
+                          ...(openPr.isDraft
+                            ? []
+                            : [
+                                {
+                                  label: 'Convert to draft',
+                                  icon: 'FilePen' as const,
+                                  onClick: () => void toDraft()
+                                }
+                              ]),
+                          {
+                            label: 'Close pull request…',
+                            icon: 'CircleX' as const,
+                            danger: true,
+                            group: 'end',
+                            onClick: () => {
+                              setPrActionError(null)
+                              setConfirming('close')
+                            }
+                          }
+                        ]}
+                      />
+                    </Popover>
+                  </div>
+                  {prAction === 'draft' ? (
+                    <span className="ship-panel-muted">Converting to draft…</span>
+                  ) : !openPr.isDraft && mergeStatus?.blocked ? (
+                    <span id="ship-panel-merge-reason" className="ship-panel-muted">
+                      {mergeStatus.blocked}
+                    </span>
+                  ) : (
+                    !linkedPr &&
+                    info?.unpushed === 0 &&
+                    !openPr.isDraft &&
+                    !mergeStatus?.method && (
+                      <span className="ship-panel-muted">Up to date with your latest commit.</span>
+                    )
+                  )}
+                  {prActionError && <p className="ship-panel-error">{prActionError}</p>}
+                </div>
+              )}
+              {existingPr && !openPr && (
+                <div className="ship-panel-pr-actions">
                   <Button
                     variant="outlined"
                     size="compact"
-                    onClick={() => void openExternal(slackLink.url)}
+                    onClick={() => void openExternal(existingPr.url)}
                   >
-                    Open Slack thread
+                    <GitHubGlyph size={13} />
+                    Open in GitHub
                   </Button>
-                )}
+                </div>
+              )}
+              {!existingPr && (
+                <p className="ship-panel-muted">
+                  No pull request for this branch yet. Ask Claude to open one.
+                </p>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* 3. Jira */}
+        {showJira && (
+          <section className="ship-panel-section">
+            <h3 className="ship-panel-section-title">
+              <StepBadge n={stepNumber.jira} done={jiraDone} />
+              Jira
+            </h3>
+            <div className="ship-panel-jira-row">
+              <Button
+                variant="outlined"
+                size="compact"
+                disabled={!existingPr || commentState === 'busy' || commentState === 'done'}
+                title={!existingPr ? 'Open the pull request to add its link as a note.' : undefined}
+                onClick={() => void handleComment()}
+              >
+                {commentState === 'busy'
+                  ? 'Adding note…'
+                  : commentState === 'done'
+                    ? 'Note added'
+                    : 'Add internal note with the PR link'}
+              </Button>
+              {reviewStatus && (
                 <Button
                   variant="outlined"
                   size="compact"
-                  disabled={!existingPr}
-                  onClick={() => void handleCopyMessage()}
+                  disabled={moveState === 'busy' || moveState === 'done'}
+                  onClick={() => void handleMove()}
                 >
-                  Copy message
+                  {moveState === 'busy'
+                    ? 'Moving…'
+                    : moveState === 'done'
+                      ? `Moved to ${reviewStatus}`
+                      : `Move to ${reviewStatus}`}
                 </Button>
-              </div>
-            </section>
-          )}
+              )}
+            </div>
+            {commentState === 'error' && <p className="ship-panel-error">{commentError}</p>}
+            {moveState === 'error' && <p className="ship-panel-error">{moveError}</p>}
+          </section>
+        )}
+
+        {/* 4. Slack */}
+        {showSlack && (
+          <section className="ship-panel-section">
+            <h3 className="ship-panel-section-title">
+              <StepBadge n={stepNumber.slack} done={slackDone} />
+              Slack
+            </h3>
+            <div className="ship-panel-jira-row">
+              {slackLink && (
+                <Button
+                  variant="outlined"
+                  size="compact"
+                  onClick={() => void openExternal(slackLink.url)}
+                >
+                  Open Slack thread
+                </Button>
+              )}
+              <Button
+                variant="outlined"
+                size="compact"
+                disabled={!existingPr}
+                onClick={() => void handleCopyMessage()}
+              >
+                Copy message
+              </Button>
+            </div>
+          </section>
+        )}
       </div>
     </Modal>
   )

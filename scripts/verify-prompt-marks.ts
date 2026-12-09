@@ -37,7 +37,10 @@ check(
   JSON.stringify(marks)
 )
 check("Claude Code's mode comes from its status line", findMode(rows) === 'accept edits')
-check('plan mode reads as plan mode', findMode(['  ⏸ plan mode on (shift+tab to cycle)']) === 'plan mode')
+check(
+  'plan mode reads as plan mode',
+  findMode(['  ⏸ plan mode on (shift+tab to cycle)']) === 'plan mode'
+)
 check('no status line, no mode', findMode(['hello']) === null)
 check(
   'copy mode goes up from the bottom by history size less the row',

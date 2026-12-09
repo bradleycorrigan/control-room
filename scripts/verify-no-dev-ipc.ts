@@ -30,7 +30,8 @@ function sourceFiles(dir: string): string[] {
 const mentionsFlag = (expr: ts.Expression): boolean => expr.getText().includes(FLAG)
 
 const returns = (stmt: ts.Statement): boolean =>
-  ts.isReturnStatement(stmt) || (ts.isBlock(stmt) && stmt.statements.length === 1 && returns(stmt.statements[0]))
+  ts.isReturnStatement(stmt) ||
+  (ts.isBlock(stmt) && stmt.statements.length === 1 && returns(stmt.statements[0]))
 
 // `if (!<flag>) return` (or `return;` in braces).
 function isEarlyReturnGuard(stmt: ts.Statement): boolean {
@@ -46,7 +47,11 @@ function isEarlyReturnGuard(stmt: ts.Statement): boolean {
 function isGuarded(node: ts.Node): boolean {
   let child: ts.Node = node
   for (let parent = node.parent; parent; child = parent, parent = parent.parent) {
-    if (ts.isIfStatement(parent) && parent.thenStatement === child && mentionsFlag(parent.expression)) {
+    if (
+      ts.isIfStatement(parent) &&
+      parent.thenStatement === child &&
+      mentionsFlag(parent.expression)
+    ) {
       return true
     }
     if (ts.isBlock(parent) || ts.isSourceFile(parent)) {
