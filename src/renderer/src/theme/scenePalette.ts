@@ -10,6 +10,11 @@ export function themePalette(themeId: string): ScenePalette {
     second: t.status.working,
     third: t.status.done,
     fourth: t.status.attention,
-    text: t.text
+    text: t.text,
+    bg: t.bg
   }
 }
+
+/** What a moving background can be made of, in words for the describe boxes. */
+export const SCENE_CAN_DRAW =
+  'It can draw drifting colour, soft glows, stars, snow, rain, waves, a retro grid, film grain and little pixel pets.'

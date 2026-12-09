@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Modal } from './primitives'
 import { ActiveBackdrop } from './Backdrop'
-import { themePalette } from '../theme/scenePalette'
+import { SCENE_CAN_DRAW, themePalette } from '../theme/scenePalette'
 import { describeScene } from '../api'
 import { useActiveThemeId } from '../theme/ThemeProvider'
 import { setSessionBackdrop } from '../api-sessions'
@@ -37,6 +37,8 @@ export default function SessionBackdropDialog({
   const [description, setDescription] = useState('')
   const [making, setMaking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Claude's line on what it couldn't draw, when it left something out.
+  const [note, setNote] = useState<string | null>(null)
   const themeId = useActiveThemeId()
 
   const save = async (next: Choice): Promise<void> => {
@@ -56,9 +58,11 @@ export default function SessionBackdropDialog({
     if (!text || making) return
     setMaking(true)
     setError(null)
+    setNote(null)
     const res = await describeScene(text, themePalette(themeId))
     setMaking(false)
     if (!res.ok) return setError(res.error)
+    setNote(res.note ?? null)
     await save({ kind: 'scene', scene: res.scene, label: text, dim: current?.dim })
   }
 
@@ -76,7 +80,7 @@ export default function SessionBackdropDialog({
   const dim = current && current.kind !== 'none' ? (current.dim ?? 0.6) : null
 
   return (
-    <Modal title="Background" icon="Image" width={640} trapFocus onClose={onClose}>
+    <Modal title="Background" icon="Image" width={760} trapFocus onClose={onClose}>
       <div className="session-backdrop" data-session-backdrop>
         <p className="session-backdrop-note">
           What moves behind this session’s chat. Ready-made ones use the colours of the theme you’re
@@ -121,7 +125,8 @@ export default function SessionBackdropDialog({
               {error ??
                 (making
                   ? 'Claude is picking a scene…'
-                  : 'A few words, like “slow snow at night”. Claude picks the scene.')}
+                  : (note ??
+                    `A few words, like “slow snow at night” or “pixel pets wandering”. ${SCENE_CAN_DRAW}`))}
             </span>
           </span>
           <span className="session-backdrop-row">

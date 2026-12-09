@@ -36,7 +36,7 @@ case "$schema" in
   # the app drops.
   *'"layers"'*)
     sleep 1
-    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"layers":[{"kind":"snow","colours":["#e6ecf5"],"seconds":20,"amount":5,"opacity":0.7},{"kind":"lasers","colours":["#ff0000"],"seconds":2,"opacity":1}]}}'
+    printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"layers":[{"kind":"snow","colours":["#e6ecf5"],"seconds":20,"amount":5,"opacity":0.7},{"kind":"lasers","colours":["#ff0000"],"seconds":2,"opacity":1}],"note":"No dragons yet, so I used snow."}}'
     exit 0
     ;;
 esac

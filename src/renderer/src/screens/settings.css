@@ -482,6 +482,8 @@ label.settings-item .settings-item-control {
 .settings-chat-preview {
   /* A narrower fade at the edges than a whole chat's: this box is small. */
   --backdrop-edge: 12px;
+  /* Pets walk along the foot of a small box, not 140px up. */
+  --walk-floor: 6px;
   /* Holds the theme's moving scene, if it has one, behind the sample. */
   position: relative;
   isolation: isolate;

@@ -160,7 +160,7 @@ export function registerSessionsIpc(): void {
         return { ok: false, error: 'Say what you would like first.' }
       const hex = /^#[0-9a-f]{6}$/i
       const p = palette as Partial<Record<keyof ScenePalette, unknown>> | null
-      const keys = ['accent', 'second', 'third', 'fourth', 'text'] as const
+      const keys = ['accent', 'second', 'third', 'fourth', 'text', 'bg'] as const
       if (!p || !keys.every((k) => typeof p[k] === 'string' && hex.test(p[k] as string)))
         return { ok: false, error: 'The theme colours could not be read.' }
       const bin = await haikuBin()

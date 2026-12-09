@@ -14,7 +14,7 @@
 
 .session-backdrop-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-12);
 }
 
@@ -47,11 +47,13 @@
 .session-backdrop-preview {
   /* A narrower fade at the edges than a whole chat's: this box is small. */
   --backdrop-edge: 12px;
+  /* Pets walk along the foot of a small box, not 140px up. */
+  --walk-floor: 6px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   display: block;
-  height: 72px;
+  height: 64px;
   border-radius: var(--radius-md);
   background: var(--bg);
 }

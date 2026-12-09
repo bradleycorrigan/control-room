@@ -5,6 +5,7 @@
 // Run: npx tsx scripts/verify-theme-scene.ts
 
 import {
+  PETS,
   SCENE_PRESETS,
   presetScene,
   sanitizeScene,
@@ -98,7 +99,8 @@ const palette = {
   second: '#7dcfff',
   third: '#9ece6a',
   fourth: '#e0af68',
-  text: '#c0caf5'
+  text: '#c0caf5',
+  bg: '#0c0c11'
 }
 check(
   'every ready-made scene survives the same checks as a described one',
@@ -133,6 +135,52 @@ check(
     const props = JSON.parse(describeSceneSchema()).properties
     return Boolean(props.layers) && !props.bg
   })()
+)
+
+check(
+  'every ready-made pet is a valid sprite, both frames the same size',
+  Object.values(PETS).every(
+    (p) => p.a.length === p.b.length && [...p.a, ...p.b].every((r) => /^[.12]{12}$/.test(r))
+  )
+)
+{
+  const sprites = sanitizeScene({
+    layers: [
+      {
+        kind: 'sprites',
+        colours: ['#ff8800'],
+        pets: ['cat', 'dragon'],
+        sprites: [{ a: ['.11.', '1221'] }, { a: ['<svg>'] }, { a: Array(17).fill('1') }],
+        ink: 'black',
+        seconds: 40,
+        opacity: 0.9
+      }
+    ]
+  })?.layers[0]
+  check(
+    'sprites keep known pets and safe pixel rows only; a missing step frame repeats the first',
+    JSON.stringify(sprites?.pets) === '["cat"]' &&
+      sprites?.sprites?.length === 1 &&
+      JSON.stringify(sprites?.sprites?.[0].b) === '[".11.","1221"]' &&
+      sprites?.ink === '#101010',
+    JSON.stringify(sprites)
+  )
+  const empty = sanitizeScene({ layers: [{ kind: 'sprites', colours: ['#ff8800'] }] })?.layers[0]
+  check(
+    'a sprites layer with nothing to draw walks the ready-made pets',
+    (empty?.pets?.length ?? 0) === 4
+  )
+}
+const noted = parseDescribedScene(
+  answer({
+    layers: [{ kind: 'snow', colours: ['#ffffff'], seconds: 20, opacity: 0.6 }],
+    note: '  No   dragons. '
+  })
+)
+check(
+  "Claude's note on what it left out comes back, tidied",
+  noted.ok && noted.note === 'No dragons.',
+  JSON.stringify(noted)
 )
 
 if (failures) {

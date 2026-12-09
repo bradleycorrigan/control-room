@@ -2956,7 +2956,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             )
             await check(
               'Make background changes only the background, not the colours',
-              Boolean($('[data-theme-scene-note]')?.textContent?.startsWith('Snow')) &&
+              Boolean($('[data-theme-scene-claude-note]')?.textContent?.includes('No dragons')) &&
+                Boolean($('[data-theme-scene-note]')?.textContent?.startsWith('Snow')) &&
                 cssVar('--bg') === '#101828',
               `note "${$('[data-theme-scene-note]')?.textContent ?? ''}"; --bg ${cssVar('--bg')}`
             )
@@ -4995,14 +4996,28 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             )
             await check(
               'Describe one makes a background alone and picks it, dropping a made-up layer',
-              $('[data-backdrop-option="scene"]')?.textContent?.includes('snow') === true &&
+              Boolean(
+                $('[data-session-backdrop-status]')?.textContent?.includes('No dragons yet')
+              ) &&
+                $('[data-backdrop-option="scene"]')?.textContent?.includes('snow') === true &&
                 (await until(
                   () =>
                     $$('[data-chat-view] [data-backdrop] .cr-scene-layer').length === 1 &&
                     $$('[data-chat-view] [data-backdrop] .cr-scene-fall').length === 2,
                   6000
                 )),
-              `chosen "${$('[aria-checked="true"][data-backdrop-option]')?.textContent ?? 'none'}"; layers ${$$('[data-chat-view] [data-backdrop] .cr-scene-layer').length}`
+              `status "${$('[data-session-backdrop-status]')?.textContent ?? ''}"; chosen "${$('[aria-checked="true"][data-backdrop-option]')?.textContent ?? 'none'}"; layers ${$$('[data-chat-view] [data-backdrop] .cr-scene-layer').length}`
+            )
+            await click($('[data-backdrop-option="pets"]'))
+            const walkers = (): HTMLElement[] =>
+              $$<HTMLElement>('[data-chat-view] [data-backdrop] .cr-scene-walk')
+            await until(() => walkers().length === 4, 6000)
+            await check(
+              'Pets walks four pixel pets across the chat, in steps, two frames each',
+              walkers().length === 4 &&
+                walkers().every((w) => w.querySelectorAll('.cr-scene-frame').length === 2) &&
+                getComputedStyle(walkers()[0]).animationTimingFunction.startsWith('steps('),
+              `walkers ${walkers().length}`
             )
             await click($('[data-backdrop-option="theme"]'))
             await check(

@@ -1,7 +1,9 @@
 import { useMemo } from 'react'
 import {
+  PETS,
   presetScene,
   type BackdropScene,
+  type Sprite,
   type SceneLayer,
   type ScenePresetId,
   type SessionBackdrop
@@ -78,6 +80,27 @@ const GRAIN = svgUrl(
 )
 
 type Vars = React.CSSProperties & Record<`--${string}`, string>
+
+/** Screen pixels per sprite pixel: a 12×8 pet is 48×32. */
+const SPRITE_PX = 4
+
+/** One frame of a sprite as an SVG of squares: '1' body, '2' ink. */
+function spriteFrame(rows: string[], body: string, ink: string): string {
+  const w = Math.max(...rows.map((r) => r.length))
+  const rects: string[] = []
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x]
+      if (ch === '1' || ch === '2')
+        rects.push(
+          `<rect x="${x}" y="${y}" width="1" height="1" fill="${ch === '1' ? body : ink}"/>`
+        )
+    }
+  })
+  return svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${rows.length}" width="${w * SPRITE_PX}" height="${rows.length * SPRITE_PX}" shape-rendering="crispEdges">${rects.join('')}</svg>`
+  )
+}
 
 /**
  * Movement goes in steps, this many a second, not at the display's own rate
@@ -222,6 +245,52 @@ function Layer({ layer, index }: { layer: SceneLayer; index: number }): React.JS
             }
           />
         </div>
+      </div>
+    )
+  }
+
+  if (kind === 'sprites') {
+    // Walkers cross one by one, each a pet in turn, a body colour in turn,
+    // every other one walking the other way.
+    const rand = seeded(5000 + index)
+    const kinds: Sprite[] = [
+      ...(layer.sprites ?? []),
+      ...(layer.pets ?? []).map((id) => PETS[id] as Sprite)
+    ]
+    // store/scene.ts always sets ink on a sprites layer; black only if it's missing.
+    const ink = layer.ink ?? 'black'
+    return (
+      <div className="cr-scene-layer" style={{ opacity }}>
+        {Array.from({ length: amount }, (_, i) => {
+          const sprite = kinds[i % kinds.length]
+          const body = colours[i % colours.length]
+          const w = Math.max(...sprite.a.map((r) => r.length)) * SPRITE_PX
+          const h = sprite.a.length * SPRITE_PX
+          const crossing = seconds * (0.8 + rand() * 0.5)
+          const style: Vars = {
+            '--walker-w': `${w}px`,
+            '--walker-h': `${h}px`,
+            '--walk-row': `${Math.round(rand() * 3) * 10}px`,
+            '--scene-steps': steps(crossing, 12),
+            animationDuration: `${crossing.toFixed(1)}s`,
+            animationDelay: `${(-rand() * crossing).toFixed(1)}s`,
+            animationDirection: i % 2 ? 'reverse' : 'normal'
+          }
+          return (
+            <div key={i} className="cr-scene-walk" style={style}>
+              <div className="cr-scene-walker" data-flip={i % 2 ? true : undefined}>
+                <div
+                  className="cr-scene-frame cr-scene-frame--a"
+                  style={{ backgroundImage: spriteFrame(sprite.a, body, ink) }}
+                />
+                <div
+                  className="cr-scene-frame cr-scene-frame--b"
+                  style={{ backgroundImage: spriteFrame(sprite.b, body, ink) }}
+                />
+              </div>
+            </div>
+          )
+        })}
       </div>
     )
   }

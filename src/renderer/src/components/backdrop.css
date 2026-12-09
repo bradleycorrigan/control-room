@@ -166,6 +166,62 @@
   }
 }
 
+/* sprites: pixel pets walking across, above the composer. A full-width row
+   slides by its own width plus a walker's, carrying its walker (which
+   starts just off the left edge) all the way across; two frames swap for
+   the step. Reversed walkers face left. */
+.cr-scene-walk {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  bottom: calc(var(--walk-floor, 112px) + var(--walk-row, 0px));
+  height: var(--walker-h);
+  animation-name: cr-scene-walk;
+  animation-timing-function: steps(var(--scene-steps));
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes cr-scene-walk {
+  to {
+    transform: translateX(calc(100% + var(--walker-w)));
+  }
+}
+.cr-scene-walker {
+  position: absolute;
+  left: calc(-1 * var(--walker-w));
+  bottom: 0;
+  width: var(--walker-w);
+  height: var(--walker-h);
+}
+.cr-scene-walker[data-flip] {
+  transform: scaleX(-1);
+}
+.cr-scene-frame {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.cr-scene-frame--a {
+  animation: cr-scene-step-a 0.5s steps(1) infinite;
+}
+.cr-scene-frame--b {
+  animation: cr-scene-step-b 0.5s steps(1) infinite;
+}
+@keyframes cr-scene-step-a {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes cr-scene-step-b {
+  0% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* Held still: the theme says so, or macOS has Reduce motion on. */
 .cr-backdrop[data-still] *,
 .cr-backdrop[data-still] {

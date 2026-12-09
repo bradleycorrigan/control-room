@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Switch } from './primitives'
 import { relativeLuminance } from '../theme/color'
 import { describeScene, describeTheme } from '../api'
-import { themePalette } from '../theme/scenePalette'
+import { SCENE_CAN_DRAW, themePalette } from '../theme/scenePalette'
 import { useActiveThemeId } from '../theme/ThemeProvider'
 import type { CustomThemeSpec } from '../../../main/store/types'
 import type { SceneLayerKind } from '../../../main/store/scene'
@@ -31,7 +31,8 @@ const SCENE_WORDS: Record<SceneLayerKind, string> = {
   rain: 'rain',
   waves: 'waves',
   grid: 'retro grid',
-  grain: 'film grain'
+  grain: 'film grain',
+  sprites: 'walking pets'
 }
 
 // Pictures are kept in the settings file as text, so they're shrunk first:
@@ -76,6 +77,9 @@ export function ThemeEditor({
   const [sceneDescription, setSceneDescription] = useState('')
   const [makingScene, setMakingScene] = useState(false)
   const [sceneError, setSceneError] = useState<string | null>(null)
+  // Claude's line on what it couldn't draw, when it left something out.
+  const [describeNote, setDescribeNote] = useState<string | null>(null)
+  const [sceneNote, setSceneNote] = useState<string | null>(null)
   // The draft is the theme on screen while the editor is open, so its
   // colours are the ones a background is made in.
   const themeId = useActiveThemeId()
@@ -115,6 +119,7 @@ export function ThemeEditor({
     if (!text || making) return
     setMaking(true)
     setDescribeError(null)
+    setDescribeNote(null)
     const res = await describeTheme(text)
     setMaking(false)
     if (!res.ok) {
@@ -122,6 +127,7 @@ export function ThemeEditor({
       return
     }
     const t = res.theme
+    setDescribeNote(res.note ?? null)
     setSpec((s) => ({
       ...s,
       name: t.name,
@@ -141,9 +147,11 @@ export function ThemeEditor({
     if (!text || makingScene) return
     setMakingScene(true)
     setSceneError(null)
+    setSceneNote(null)
     const res = await describeScene(text, themePalette(themeId))
     setMakingScene(false)
     if (!res.ok) return setSceneError(res.error)
+    setSceneNote(res.note ?? null)
     setSpec((s) => ({ ...s, scene: res.scene, backdropDim: s.backdropDim ?? 0.6 }))
   }
 
@@ -159,7 +167,8 @@ export function ThemeEditor({
             {describeError ??
               (making
                 ? 'Claude is picking colours and a scene…'
-                : 'A few words, like “rainy Tokyo night” or “warm sunset on paper”. Claude picks the colours and a moving scene.')}
+                : (describeNote ??
+                  'A few words, like “rainy Tokyo night” or “warm sunset on paper”. Claude picks the colours and a moving scene.'))}
           </span>
         </span>
         <span className="theme-editor-describe">
@@ -230,7 +239,12 @@ export function ThemeEditor({
                   ? 'Claude is picking a scene…'
                   : sceneWords
                     ? `${sceneWords[0].toUpperCase()}${sceneWords.slice(1)}, behind the chat.`
-                    : 'None yet. Describe one to change only the background, not the colours.')}
+                    : `None yet. Describe one to change only the background, not the colours. ${SCENE_CAN_DRAW}`)}
+              {sceneNote && !makingScene && !sceneError && (
+                <span className="theme-editor-note-extra" data-theme-scene-claude-note>
+                  {sceneNote}
+                </span>
+              )}
             </span>
           </span>
           {spec.scene && (
