@@ -500,3 +500,7 @@ label.settings-item .settings-item-control {
 .settings-chat-preview + .settings-item {
   border-top: 1px solid var(--border);
 }
+
+.terminal-preview + .settings-item {
+  border-top: 1px solid var(--border);
+}

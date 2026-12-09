@@ -10,6 +10,7 @@ box outlines came apart in rows. The app lists this font first for those
 code points only (unicode-range), so everything else is still Menlo.
 
 Run with fontTools installed:  python3 scripts/fonts/build-terminal-blocks.py
+For another font's grid:  CR_BLOCKS_FOR=jetbrains python3 scripts/fonts/build-terminal-blocks.py
 """
 
 import math
@@ -19,10 +20,22 @@ from pathlib import Path
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
+import os
+
 UPM = 2048
-ADV = 1233  # Menlo's advance width
-ASC = 1901  # Menlo's hhea ascent
-DESC = -483  # Menlo's hhea descent
+# The text font the blocks sit beside, by its own grid scaled to 2048 units:
+# advance width, hhea ascent and descent (the line box a terminal row is).
+# Menlo is the app's own mono font; the others are Settings › Terminal's font
+# choices, measured from the bundled fontsource files. Pick one with
+# CR_BLOCKS_FOR=<name>; none builds Menlo's.
+GRIDS = {
+    "menlo": (1233, 1901, -483),
+    "jetbrains": (1229, 2089, -614),  # upm 1000: adv 600, 1020 / -300
+    "fira": (1229, 2028, -659),  # upm 2000: adv 1200, 1980 / -644
+    "plex": (1229, 2099, -563),  # upm 1000: adv 600, 1025 / -275
+}
+FOR = os.environ.get("CR_BLOCKS_FOR", "menlo")
+ADV, ASC, DESC = GRIDS[FOR]
 OV = 36  # overshoot past the cell on every side, so neighbours overlap
 X0, X1 = -OV, ADV + OV
 Y0, Y1 = DESC - OV, ASC + OV
@@ -236,10 +249,12 @@ def main():
         metrics[name] = (ADV, g.xMin if g.numberOfContours else 0)
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=ASC, descent=DESC)
-    fb.setupNameTable({"familyName": "CR Terminal Blocks", "styleName": "Regular"})
+    family = "CR Terminal Blocks" if FOR == "menlo" else f"CR Terminal Blocks {FOR}"
+    fb.setupNameTable({"familyName": family, "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=ASC, sTypoDescender=DESC, usWinAscent=ASC, usWinDescent=-DESC)
     fb.setupPost()
-    out = Path(__file__).resolve().parents[2] / "src/renderer/src/assets/cr-terminal-blocks.ttf"
+    name = "cr-terminal-blocks.ttf" if FOR == "menlo" else f"cr-terminal-blocks-{FOR}.ttf"
+    out = Path(__file__).resolve().parents[2] / "src/renderer/src/assets" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     fb.save(str(out))
     print(f"wrote {out} ({out.stat().st_size} bytes, {len(cmap) - 1} glyphs)")

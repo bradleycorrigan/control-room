@@ -9,14 +9,39 @@ import type {
 // spacing, padding and cursor, applied to the running terminal without
 // reattaching it (Terminal.tsx).
 
-export const TERMINAL_FONTS: Array<{ value: TerminalFont; label: string; family: string | null }> =
-  [
-    // null: the app's own mono stack (--font-mono), as before these settings.
-    { value: 'system', label: 'System', family: null },
-    { value: 'jetbrains', label: 'JetBrains', family: "'JetBrains Mono Variable'" },
-    { value: 'plex', label: 'Plex', family: "'IBM Plex Mono'" },
-    { value: 'fira', label: 'Fira', family: "'Fira Code Variable'" }
-  ]
+/**
+ * Each font with its own block-glyph font: box drawing and blocks built on
+ * that font's grid (scripts/fonts/build-terminal-blocks.py), so Claude
+ * Code's tables and banner join up row to row whatever font is chosen. With
+ * Menlo's one, Fira's taller rows left a gap between every row of a table.
+ */
+export const TERMINAL_FONTS: Array<{
+  value: TerminalFont
+  label: string
+  family: string | null
+  blocks: string
+}> = [
+  // null: the app's own mono stack (--font-mono), as before these settings.
+  { value: 'system', label: 'System', family: null, blocks: "'CR Terminal Blocks'" },
+  {
+    value: 'jetbrains',
+    label: 'JetBrains',
+    family: "'JetBrains Mono Variable'",
+    blocks: "'CR Terminal Blocks jetbrains'"
+  },
+  {
+    value: 'plex',
+    label: 'Plex',
+    family: "'IBM Plex Mono'",
+    blocks: "'CR Terminal Blocks plex'"
+  },
+  {
+    value: 'fira',
+    label: 'Fira',
+    family: "'Fira Code Variable'",
+    blocks: "'CR Terminal Blocks fira'"
+  }
+]
 
 /**
  * Line spacing. Claude Code draws boxes and its banner from block glyphs
@@ -44,6 +69,8 @@ export const TERMINAL_CURSORS: Array<{ value: TerminalCursor; label: string }> =
 export interface TerminalLook {
   /** The font stack after the block-glyph font, or null for --font-mono. */
   family: string | null
+  /** The block-glyph font made for that font's grid. */
+  blocks: string
   lineHeight: number
   padding: number
   cursor: TerminalCursor
@@ -53,6 +80,7 @@ export function terminalLook(s: Partial<AppSettings>): TerminalLook {
   const line = TERMINAL_LINE_HEIGHTS.find((l) => l.value === s.terminalLineHeight)
   return {
     family: TERMINAL_FONTS.find((f) => f.value === s.terminalFont)?.family ?? null,
+    blocks: (TERMINAL_FONTS.find((f) => f.value === s.terminalFont) ?? TERMINAL_FONTS[0]).blocks,
     lineHeight: line ? line.value : 1,
     padding: TERMINAL_PADDINGS.find((p) => p.value === s.terminalPadding)?.px ?? 2,
     cursor: TERMINAL_CURSORS.some((c) => c.value === s.terminalCursor)

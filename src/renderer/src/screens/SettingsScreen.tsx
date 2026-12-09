@@ -49,6 +49,7 @@ import { OPEN_SETTINGS_EVENT } from '../lib/openSettings'
 import { DRAFT_THEME_ID, type ThemeController } from '../theme/ThemeProvider'
 import { allThemes, getTheme, isCustomThemeId, type Theme } from '../theme/themes'
 import { ThemeEditor } from '../components/ThemeEditor'
+import TerminalPreview from '../components/TerminalPreview'
 import { ActiveBackdrop } from '../components/Backdrop'
 import type { CustomThemeSpec } from '../../../main/store/types'
 import './settings.css'
@@ -555,6 +556,7 @@ export default function SettingsScreen({
               {settings && (
                 <Card className="settings-group" data-terminal-appearance>
                   <h3 className="settings-card-title">Terminal</h3>
+                  <TerminalPreview settings={settings} />
                   <Item label="Text size">
                     <SegmentedControl
                       value={settings.terminalFontSize}

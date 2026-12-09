@@ -5321,6 +5321,41 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           rows().includes('/compact') && !rows().includes('command not found'),
           rows().slice(-200)
         )
+        // The same choices, previewed in Settings before opening a session.
+        await ctx.goTo('settings')
+        await openSettingsSection('Appearance')
+        await until(() => Boolean($('[data-terminal-preview]')), 3000)
+        const preview = $<HTMLElement>('[data-terminal-preview] .terminal-preview-text')
+        await check(
+          'Settings previews the terminal in the chosen font, padding and cursor, with its extras',
+          Boolean(preview && getComputedStyle(preview).fontFamily.includes('JetBrains')) &&
+            preview !== null &&
+            getComputedStyle(preview).paddingTop === '20px' &&
+            $('[data-terminal-preview] .terminal-preview-cursor')?.getAttribute('data-cursor') ===
+              'bar' &&
+            Boolean($('[data-terminal-preview] [data-terminal-marks-strip]')) &&
+            Boolean($('[data-terminal-preview] [data-quick-keys]')),
+          preview ? getComputedStyle(preview).fontFamily.slice(0, 60) : 'no preview'
+        )
+        // Settings lists its sections in the sidebar: opening Settings opens
+        // it, and leaving puts it back as it was.
+        await ctx.goTo('sessions')
+        await wait(300)
+        await click($('[aria-label="Hide sidebar"]'))
+        const hiddenFirst = await until(() => Boolean($('[aria-label="Show sidebar"]')), 2000)
+        await ctx.goTo('settings')
+        await until(() => Boolean($('[aria-label="Hide sidebar"]')), 2000)
+        const shownInSettings = Boolean($('[aria-label="Hide sidebar"]'))
+        await ctx.goTo('sessions')
+        await until(() => Boolean($('[aria-label="Show sidebar"]')), 2000)
+        await check(
+          'opening Settings shows the sidebar, and leaving hides it again',
+          shownInSettings && Boolean($('[aria-label="Show sidebar"]')),
+          `in Settings: ${shownInSettings ? 'shown' : 'hidden'}; back on Sessions: ${$('[aria-label="Show sidebar"]') ? 'hidden' : 'shown'}; hide button before: ${hiddenFirst}`
+        )
+        await click($('[aria-label="Show sidebar"]'))
+        await openSessionByTitle('Working session')
+
         await api.invoke('dev:pane-command', 'clear')
         await api.invoke('settings:set', {
           terminalFont: 'system',

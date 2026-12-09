@@ -218,7 +218,23 @@ function App(): React.JSX.Element {
     [ticketWidth]
   )
 
+  // Settings lists its sections in the sidebar, so opening Settings opens
+  // it. Leaving puts back how you had it, unless you changed it while there.
+  const [reopenedForSettings, setReopenedForSettings] = useState(false)
+  const [lastView, setLastView] = useState(view)
+  if (view !== lastView) {
+    setLastView(view)
+    if (view === 'settings' && sidebarHidden) {
+      setReopenedForSettings(true)
+      setSidebarHidden(false)
+    } else if (lastView === 'settings' && reopenedForSettings) {
+      setReopenedForSettings(false)
+      setSidebarHidden(true)
+    }
+  }
+
   const toggleSidebar = useCallback(() => {
+    setReopenedForSettings(false)
     setSidebarHidden((hidden) => {
       const next = !hidden
       try {

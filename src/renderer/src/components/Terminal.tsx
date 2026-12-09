@@ -158,7 +158,7 @@ function themeFor(el: HTMLElement, transparent: boolean): ITheme {
 function fontFamilyFor(look: TerminalLook): string {
   const mono =
     getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'
-  return `'CR Terminal Blocks', ${look.family ? `${look.family}, ${mono}` : mono}`
+  return `${look.blocks}, ${look.family ? `${look.family}, ${mono}` : mono}`
 }
 
 /** The theme's contrast floor for terminal text (see themes.ts). 1 = off. */
@@ -735,9 +735,12 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     // window is in the background (an unfocused cursor is drawn as an outline).
     container.dataset.cursor = term.options.cursorStyle ?? ''
     // A font that hasn't loaded yet measures as the fallback, and the cells
-    // come out the wrong width: wait for it, then size and fit.
-    void document.fonts
-      .load(`${fontSize}px ${family.split(',')[1]?.trim() || 'monospace'}`)
+    // come out the wrong width: wait for the text font and its block-glyph
+    // font (loaded only when a box character first shows), then size and fit.
+    void Promise.all([
+      document.fonts.load(`${fontSize}px ${family.split(',')[1]?.trim() || 'monospace'}`),
+      document.fonts.load(`${fontSize}px ${look.blocks}`, '─█')
+    ])
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return

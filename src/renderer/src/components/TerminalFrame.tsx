@@ -455,28 +455,7 @@ export default function TerminalFrame({
         </div>
       </div>
       {extras.quickKeys && !fallback && (
-        <div className="terminal-quick-keys" role="toolbar" aria-label="Quick keys" data-quick-keys>
-          <button
-            type="button"
-            className="terminal-quick-key"
-            title="Change Claude's mode (⇧Tab)"
-            onClick={() => void quickKey('\x1b[Z')}
-          >
-            <span className="terminal-quick-key-dot" data-on={marks?.mode ? true : undefined} />
-            {marks?.mode ? (MODE_LABEL[marks.mode] ?? marks.mode) : 'Mode'} · ⇧Tab
-          </button>
-          {QUICK_KEYS.map((k) => (
-            <button
-              key={k.label}
-              type="button"
-              className="terminal-quick-key"
-              title={k.tip}
-              onClick={() => void quickKey(k.keys)}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
+        <QuickKeysBar mode={marks?.mode ?? null} onKeys={(k) => void quickKey(k)} />
       )}
     </div>
   )
@@ -486,7 +465,44 @@ export default function TerminalFrame({
  * Above the terminal while marks are on: the message of yours you're reading
  * (the last one at or above the top row), where it is among them, and jumps.
  */
-function MarksStrip({
+/**
+ * Under the terminal while the quick keys bar is on: Claude's mode (from its
+ * status line, when marks are on) with ⇧Tab to change it, then the keys.
+ */
+export function QuickKeysBar({
+  mode,
+  onKeys
+}: {
+  mode: string | null
+  onKeys: (keys: string) => void
+}): React.JSX.Element {
+  return (
+    <div className="terminal-quick-keys" role="toolbar" aria-label="Quick keys" data-quick-keys>
+      <button
+        type="button"
+        className="terminal-quick-key"
+        title="Change Claude's mode (⇧Tab)"
+        onClick={() => onKeys('\x1b[Z')}
+      >
+        <span className="terminal-quick-key-dot" data-on={mode ? true : undefined} />
+        {mode ? (MODE_LABEL[mode] ?? mode) : 'Mode'} · ⇧Tab
+      </button>
+      {QUICK_KEYS.map((k) => (
+        <button
+          key={k.label}
+          type="button"
+          className="terminal-quick-key"
+          title={k.tip}
+          onClick={() => onKeys(k.keys)}
+        >
+          {k.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function MarksStrip({
   marks,
   onJump
 }: {

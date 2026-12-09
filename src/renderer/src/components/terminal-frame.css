@@ -9,6 +9,33 @@
   font-display: block;
 }
 
+/* The same, on jetbrains's grid (Settings › Terminal › Font), so its rows join
+   up too: built by build-terminal-blocks.py with CR_BLOCKS_FOR=jetbrains. */
+@font-face {
+  font-family: 'CR Terminal Blocks jetbrains';
+  src: url('../assets/cr-terminal-blocks-jetbrains.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+
+/* The same, on fira's grid (Settings › Terminal › Font), so its rows join
+   up too: built by build-terminal-blocks.py with CR_BLOCKS_FOR=fira. */
+@font-face {
+  font-family: 'CR Terminal Blocks fira';
+  src: url('../assets/cr-terminal-blocks-fira.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+
+/* The same, on plex's grid (Settings › Terminal › Font), so its rows join
+   up too: built by build-terminal-blocks.py with CR_BLOCKS_FOR=plex. */
+@font-face {
+  font-family: 'CR Terminal Blocks plex';
+  src: url('../assets/cr-terminal-blocks-plex.ttf') format('truetype');
+  unicode-range: U+2500-259F;
+  font-display: block;
+}
+
 /* ============================================================================
    Terminal frame (plan 7, stage B5) — full pane container for xterm.js.
    The terminal fills edge to edge on --term-bg with no border/radius.
