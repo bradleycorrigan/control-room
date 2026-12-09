@@ -4712,8 +4712,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
           await until(() => Boolean(left()), 6000)
           await check(
-            'shells and agents still running after the turn show under the conversation',
-            (left()?.textContent ?? '').includes('1 shell and 1 agent still running'),
+            'shells still running after the turn show under the conversation, not the session’s own agent',
+            (left()?.textContent ?? '').includes('1 shell still running') &&
+              !(left()?.textContent ?? '').includes('agent'),
             left()?.textContent ?? 'no line'
           )
           await api.invoke('dev:pane-command', 'clear')

@@ -367,12 +367,12 @@ async function main(): Promise<void> {
     `✻ Sautéed for 10m 7s · done 4:36 PM · 1 shell still running\n${footRule}\n❯ \n${footRule}\n  ⏵⏵ auto mode on · PR #1642 · 1 shell · ← 1 agent · ↓ to manage\n`
   )
   check(
-    'the status bar under the input box counts shells and agents still running',
-    left?.shells === 1 && left.agents === 1,
+    'the status bar under the input box counts shells still running, not the session’s own “← 1 agent”',
+    left?.shells === 1 && !('agents' in left),
     JSON.stringify(left)
   )
   const two = parseBackground(`${footRule}\n❯ \n${footRule}\n  ? for shortcuts · 2 shells\n`)
-  check('two shells, no agents', two?.shells === 2 && two.agents === 0, JSON.stringify(two))
+  check('two shells', two?.shells === 2, JSON.stringify(two))
   const none = parseBackground(
     `I left 3 shells running earlier.\n${footRule}\n❯ \n${footRule}\n  ⏵⏵ auto mode on\n`
   )

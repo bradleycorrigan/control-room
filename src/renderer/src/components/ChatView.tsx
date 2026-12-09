@@ -1487,11 +1487,10 @@ function useAnswer(id: string): {
 
 interface BackgroundWorkCount {
   shells: number
-  agents: number
 }
 
 /**
- * Shells and agents Claude Code left running when its turn ended, as its
+ * Shells Claude Code left running when its turn ended, as its
  * status bar counts them. Asked every 2s while Claude is not working; null
  * when nothing is running or no terminal is known.
  */
@@ -1523,14 +1522,12 @@ function BackgroundWork({
   work: BackgroundWorkCount
   onShowTerminal?: () => void
 }): React.JSX.Element {
-  const parts = [
-    work.shells ? `${work.shells} ${work.shells === 1 ? 'shell' : 'shells'}` : null,
-    work.agents ? `${work.agents} ${work.agents === 1 ? 'agent' : 'agents'}` : null
-  ].filter(Boolean)
   return (
     <div className="cr-chat-working" role="status" data-chat-background>
       <Icon name="SquareTerminal" size={14} />
-      <span className="cr-chat-background-words">{parts.join(' and ')} still running</span>
+      <span className="cr-chat-background-words">
+        {work.shells} {work.shells === 1 ? 'shell' : 'shells'} still running
+      </span>
       {onShowTerminal && (
         <button type="button" className="cr-chat-background-show" onClick={onShowTerminal}>
           Show in terminal
