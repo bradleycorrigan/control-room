@@ -149,6 +149,61 @@ async function main(): Promise<void> {
   check('the new session shows once', forNew.length === 1)
   check('the archived session does not take the pane', forOld.length === 0)
 
+  // /resume inside a session: Claude Code switches to another conversation
+  // and its status file says so. An older session, not archived, still holds
+  // the same pane id in the same window from an earlier tmux run, and comes
+  // first. The pane alone matched that old one, so the real session never
+  // learnt its new conversation and its chat showed nothing.
+  const otherPath = join(worktreeRoot, 'other-old-session')
+  mkdirSync(otherPath, { recursive: true })
+  mutate((draft) => {
+    draft.sessions.unshift(
+      record({
+        id: 'old-live',
+        title: 'Older session, same pane id',
+        worktreePath: otherPath,
+        tmuxWindowId: windowId,
+        tmuxPaneId: paneId,
+        claudeSessionId: 'older-claude-id',
+        createdAt: now - 3 * 24 * 3600 * 1000,
+        archivedAt: null
+      })
+    )
+    const target = draft.sessions.find((r) => r.id === 'new-session')
+    if (target) target.claudeSessionId = 'fresh-never-used-id'
+  })
+  writeFileSync(
+    join(sessionsDir, 'new.json'),
+    JSON.stringify({
+      pid: 1,
+      sessionId: 'resumed-claude-id',
+      tmux: `${tmuxSession}:${windowId}.${paneId}`,
+      cwd: newPath,
+      startedAt: now - 30_000,
+      status: 'idle',
+      statusUpdatedAt: now
+    })
+  )
+  const afterResume = await discoverLiveSessions()
+  const { getState } = await import('../src/main/store/store')
+  const stored = getState().sessions.find((r) => r.id === 'new-session')
+  console.log(
+    'after resume',
+    afterResume.map((x) => ({ record: x.record?.id, claude: x.claudeSessionId }))
+  )
+  check(
+    'after /resume, the session in that folder takes the status file, not an older one on the same pane',
+    afterResume.some(
+      (x) => x.record?.id === 'new-session' && x.claudeSessionId === 'resumed-claude-id'
+    ) &&
+      // The older one still lists, stopped, as every unarchived record does.
+      !afterResume.some((x) => x.record?.id === 'old-live' && x.alive)
+  )
+  check(
+    'and its record learns the resumed conversation, so its chat shows it',
+    stored?.claudeSessionId === 'resumed-claude-id'
+  )
+
   rmSync(root, { recursive: true, force: true })
   delete process.env.CR_SESSIONS_DIR
 

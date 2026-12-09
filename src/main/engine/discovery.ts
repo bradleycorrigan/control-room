@@ -250,13 +250,28 @@ function findRecordMatch(
     // September session holding `%226` took a new session's status file,
     // and the new session sat on "needs an answer" while Claude worked.
     // preStartPaneFor (pre-start.ts) guards the same way.
-    const byPane = unclaimed.find(
+    const byPane = unclaimed.filter(
       (r) =>
         r.tmuxPaneId === tmuxPaneId &&
         !r.archivedAt &&
         (!r.tmuxWindowId || !tmuxWindowId || r.tmuxWindowId === tmuxWindowId)
     )
-    if (byPane) return byPane
+    // Even unarchived, an older record can hold a pane id from an earlier
+    // tmux run in the same window number. After /resume inside a session the
+    // status file's conversation id is new, so only the pane and folder can
+    // match it, and the pane alone picked the older record (it came first):
+    // the real session never learnt its new conversation and its chat showed
+    // nothing. Of the records on this pane, the one in the session's folder
+    // wins; and a record in that folder beats pane matches from elsewhere.
+    // A dev container's folder is the container's, so it matches no record
+    // here and falls through to the pane, as before.
+    const inFolder = cwd ? byPane.find((r) => r.worktreePath === cwd) : undefined
+    if (inFolder) return inFolder
+    if (cwd && byPane.length) {
+      const atPath = unclaimed.filter((r) => r.worktreePath === cwd)
+      if (atPath.length === 1 && !atPath[0].investigation) return atPath[0]
+    }
+    if (byPane.length) return byPane[0]
   }
   if (cwd) {
     // An Investigate/Home record's worktreePath is the project's repoPath or
