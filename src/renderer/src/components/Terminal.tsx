@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { terminalLook, type TerminalLook } from '../state/terminalLook'
 import { Terminal as XTerm } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -142,6 +143,24 @@ function readXtermTheme(el: HTMLElement): ITheme {
   }
 }
 
+/**
+ * The theme for xterm. See-through keeps the theme's colour but with no
+ * opacity, so xterm's contrast floor still measures text against it.
+ */
+function themeFor(el: HTMLElement, transparent: boolean): ITheme {
+  const theme = readXtermTheme(el)
+  if (transparent && theme.background && /^#[0-9a-f]{6}$/i.test(theme.background))
+    theme.background = `${theme.background}00`
+  return theme
+}
+
+/** Our cell-filling block glyphs first (U+2500–259F only), then the font. */
+function fontFamilyFor(look: TerminalLook): string {
+  const mono =
+    getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace'
+  return `'CR Terminal Blocks', ${look.family ? `${look.family}, ${mono}` : mono}`
+}
+
 /** The theme's contrast floor for terminal text (see themes.ts). 1 = off. */
 function readMinContrast(el: HTMLElement): number {
   const n = Number(getComputedStyle(el).getPropertyValue('--term-min-contrast').trim())
@@ -155,6 +174,8 @@ export interface TerminalHandle {
   openFind: () => void
   /** Copies everything the terminal holds, scrollback included. */
   copyAll: () => Promise<void>
+  /** Types into the pane, as if from the keyboard. */
+  send: (data: string) => void
 }
 
 interface Props {
@@ -172,6 +193,10 @@ interface Props {
    * lines your fingers move. tmux's copy mode moves 5 lines a report.
    */
   linesPerScrollReport?: number
+  /** ⌥↑ (-1) and ⌥↓ (1), while the marks setting is on: given, the keys don't reach the pane. */
+  onJumpKey?: (direction: -1 | 1) => void
+  /** Draws no background of its own, so a scene behind it shows through. */
+  transparent?: boolean
 }
 
 const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
@@ -182,10 +207,19 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     onReady,
     onFocusChange,
     onAtBottomChange,
-    linesPerScrollReport
+    linesPerScrollReport,
+    onJumpKey,
+    transparent = false
   },
   ref
 ) {
+  // Read inside the terminal's own handlers, which are made once.
+  const onJumpKeyRef = useRef(onJumpKey)
+  useEffect(() => {
+    onJumpKeyRef.current = onJumpKey
+  }, [onJumpKey])
+  const transparentRef = useRef(transparent)
+  transparentRef.current = transparent
   // Read when the wheel turns, so switching tabs doesn't rebuild the terminal.
   const linesPerReportRef = useRef(linesPerScrollReport)
   useEffect(() => {
@@ -216,6 +250,8 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   // being a dep of the effect that builds it — rebuilding the terminal to
   // change its text size would drop the scrollback and the tmux attachment.
   const [fontSize, setFontSize] = useState(DEFAULT_TERMINAL_FONT_SIZE)
+  // Font, line spacing, padding and cursor: applied live like the size.
+  const [look, setLook] = useState<TerminalLook>(() => terminalLook({}))
   // WebGL only when Settings asks for it (see the renderer notes below).
   const gpuRef = useRef(false)
   const webglControl = useRef<{ attach: () => void; release: () => void } | null>(null)
@@ -229,12 +265,17 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     void getAppSettings().then((settings) => {
       if (cancelled) return
       setFontSize(settings.terminalFontSize)
+      setLook(terminalLook(settings))
       applyGpu(Boolean(settings.terminalGpu))
     })
     // And again whenever it changes, or the size you pick in Settings does
     // nothing until you close the session and open it again.
     const unsubscribe = onSettingsChanged((settings) => {
       setFontSize(settings.terminalFontSize)
+      setLook((was) => {
+        const next = terminalLook(settings)
+        return JSON.stringify(next) === JSON.stringify(was) ? was : next
+      })
       applyGpu(Boolean(settings.terminalGpu))
     })
     return () => {
@@ -288,6 +329,9 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   }
 
   useImperativeHandle(ref, () => ({
+    send: (data: string) => {
+      if (terminalLiveRef.current) void terminalInput(tmuxSessionName, paneId, data)
+    },
     scrollToBottom: () => termRef.current?.scrollToBottom(),
     focus: () => termRef.current?.focus(),
     openFind: () => {
@@ -315,10 +359,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     // Our cell-filling block/box glyphs first (they cover U+2500–259F only),
     // then the app's monospace font for everything else.
-    const fontFamily = `'CR Terminal Blocks', ${
-      getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() ||
-      'monospace'
-    }`
+    const fontFamily = fontFamilyFor(terminalLook({}))
 
     const term = new XTerm({
       fontFamily,
@@ -348,8 +389,11 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       // here instead, as in Terminal.app and Ghostty, and ⌘C copies it.
       macOptionClickForcesSelection: true,
       cursorBlink: true,
+      // So a background can show behind it (Settings › Terminal › Background).
+      // Off, the background stays the theme's own, opaque.
+      allowTransparency: true,
       minimumContrastRatio: readMinContrast(container),
-      theme: readXtermTheme(container)
+      theme: themeFor(container, transparentRef.current)
       // esc-esc (2.5) releases focus back to the app; a single Escape still
       // reaches the agent normally, so this only swallows the *second* one.
       // App-shortcut suppression while unfocused is App.tsx's call — that
@@ -475,7 +519,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     const reportColourScheme = async (): Promise<void> => {
       if (!terminalLiveRef.current) return
       const dark = document.documentElement.style.colorScheme !== 'light'
-      const rgb = cssColourToTmuxRgb(term.options.theme?.background ?? '')
+      const rgb = cssColourToTmuxRgb(readXtermTheme(container).background ?? '')
       if (rgb) await terminalBackground(tmuxSessionName, paneId, rgb)
       if (disposed) return
       void terminalInput(tmuxSessionName, paneId, `\x1b[?997;${dark ? 1 : 2}n`)
@@ -483,7 +527,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
 
     const themeObserver = new MutationObserver(() => {
       if (disposed) return
-      term.options.theme = readXtermTheme(container)
+      term.options.theme = themeFor(container, transparentRef.current)
       term.options.minimumContrastRatio = readMinContrast(container)
       if (attached) void reportColourScheme()
     })
@@ -583,6 +627,17 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     })
 
     term.attachCustomKeyEventHandler((e) => {
+      // ⌥↑ ⌥↓ jump between your messages, while marks are on.
+      if (
+        onJumpKeyRef.current &&
+        e.altKey &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+      ) {
+        if (e.type === 'keydown') onJumpKeyRef.current(e.key === 'ArrowUp' ? -1 : 1)
+        return false
+      }
       if (e.type === 'keydown' && e.key === 'Escape') {
         const now = Date.now()
         if (now - lastEscRef.current < ESC_ESC_WINDOW_MS) {
@@ -670,17 +725,45 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   useEffect(() => {
     const term = termRef.current
     const fit = fitRef.current
-    if (!term || !fit) return
-    const next = seamlessFontSize(fontSize, term.options.fontFamily ?? 'monospace')
-    if (term.options.fontSize === next) return
-    term.options.fontSize = next
-    fit.fit()
-    void terminalResize(tmuxSessionName, term.cols, term.rows)
-  }, [fontSize, tmuxSessionName])
+    const container = containerRef.current
+    if (!term || !fit || !container) return
+    let cancelled = false
+    const family = fontFamilyFor(look)
+    container.style.setProperty('--term-pad', `${look.padding}px`)
+    term.options.cursorStyle = look.cursor
+    // What xterm now has, read back: the only sign of the shape while the
+    // window is in the background (an unfocused cursor is drawn as an outline).
+    container.dataset.cursor = term.options.cursorStyle ?? ''
+    // A font that hasn't loaded yet measures as the fallback, and the cells
+    // come out the wrong width: wait for it, then size and fit.
+    void document.fonts
+      .load(`${fontSize}px ${family.split(',')[1]?.trim() || 'monospace'}`)
+      .catch(() => undefined)
+      .then(() => {
+        if (cancelled) return
+        term.options.fontFamily = family
+        term.options.lineHeight = look.lineHeight
+        term.options.fontSize = seamlessFontSize(fontSize, family)
+        fit.fit()
+        void terminalResize(tmuxSessionName, term.cols, term.rows)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [fontSize, look, tmuxSessionName])
+
+  // Background on or off: the theme's colour, or see-through over a scene.
+  useEffect(() => {
+    const term = termRef.current
+    const container = containerRef.current
+    if (!term || !container) return
+    term.options.theme = themeFor(container, transparent)
+  }, [transparent])
 
   return (
     <div
       className={dropping ? 'terminal-surface terminal-surface--dropping' : 'terminal-surface'}
+      data-transparent={transparent || undefined}
       // Every drag is accepted: macOS offers some (a screenshot dragged
       // from its preview thumbnail) with types we don't list, and refusing
       // them meant the drop silently did nothing.

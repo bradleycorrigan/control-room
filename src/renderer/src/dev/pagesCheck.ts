@@ -5247,6 +5247,92 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await wait(8500)
       }
     },
+    // ---- Terminal settings ----
+    {
+      name: 'Terminal settings',
+      run: async () => {
+        // Settings › Appearance › Terminal: the look applies to the running
+        // terminal, and the extras (marks, quick keys, background) appear.
+        await openSessionByTitle('Working session')
+        await until(() => Boolean($('.xterm-screen')), 6000)
+        await wait(800)
+        await api.invoke('settings:set', {
+          terminalFont: 'jetbrains',
+          terminalPadding: 'roomy',
+          terminalCursor: 'bar',
+          terminalMarks: true,
+          terminalQuickKeys: true,
+          terminalBackdrop: true
+        })
+        const xterm = (): HTMLElement | null => $<HTMLElement>('.terminal-surface .xterm')
+        await until(
+          () => xterm() !== null && getComputedStyle(xterm()!).paddingTop === '20px',
+          4000
+        )
+        const rowsEl = $<HTMLElement>('.xterm-rows')
+        await until(
+          () => (rowsEl ? getComputedStyle(rowsEl).fontFamily : '').includes('JetBrains'),
+          4000
+        )
+        await check(
+          'the terminal takes the font, padding and cursor from Settings without reconnecting',
+          getComputedStyle(xterm()!).paddingTop === '20px' &&
+            (rowsEl ? getComputedStyle(rowsEl).fontFamily : '').includes('JetBrains') &&
+            $('.terminal-xterm')?.getAttribute('data-cursor') === 'bar',
+          `padding ${xterm() ? getComputedStyle(xterm()!).paddingTop : 'none'}; font ${rowsEl ? getComputedStyle(rowsEl).fontFamily.slice(0, 60) : 'none'}; cursor ${$('.terminal-xterm')?.getAttribute('data-cursor')}`
+        )
+        await check(
+          'with Background on, the terminal draws no background of its own',
+          Boolean(
+            $('.terminal-frame-body[data-term-backdrop] .terminal-surface[data-transparent]')
+          ) &&
+            getComputedStyle($('.terminal-surface .xterm-viewport')!).backgroundColor ===
+              'rgba(0, 0, 0, 0)',
+          getComputedStyle($('.terminal-surface .xterm-viewport')!).backgroundColor
+        )
+        // Two messages of yours, as Claude Code echoes them, with output
+        // between, enough to push the first out of view.
+        await api.invoke(
+          'dev:pane-command',
+          "clear; printf '> first fixture ask\\n'; seq 1 80; printf '> second fixture ask\\n'; seq 1 3"
+        )
+        const strip = (): string => $('[data-terminal-marks-strip]')?.textContent ?? ''
+        await until(() => strip().includes('second fixture ask'), 6000)
+        await check(
+          'Mark your messages shows the latest of yours over the terminal, and marks both',
+          strip().includes('second fixture ask') &&
+            strip().includes('2 of 2') &&
+            $$('[data-terminal-marks] .terminal-marks-tick').length === 2,
+          `strip "${strip()}"; ticks ${$$('[data-terminal-marks] .terminal-marks-tick').length}`
+        )
+        await click($('[data-terminal-marks-strip] [aria-label="Your previous message"]'))
+        await until(() => strip().includes('first fixture ask'), 3000)
+        await check(
+          '⌥↑ scrolls back to your previous message',
+          strip().includes('first fixture ask') && strip().includes('1 of 2'),
+          strip()
+        )
+        await click($('[data-terminal-marks-strip] [aria-label="Your next message"]'))
+        await click(byText('[data-quick-keys] button', '/compact'))
+        const rows = (): string => $('.xterm-rows')?.textContent ?? ''
+        await until(() => rows().includes('/compact'), 3000)
+        await check(
+          'a quick key types its command into the terminal, without running it',
+          rows().includes('/compact') && !rows().includes('command not found'),
+          rows().slice(-200)
+        )
+        await api.invoke('dev:pane-command', 'clear')
+        await api.invoke('settings:set', {
+          terminalFont: 'system',
+          terminalPadding: 'none',
+          terminalCursor: 'block',
+          terminalMarks: false,
+          terminalQuickKeys: false,
+          terminalBackdrop: false
+        })
+        await until(() => !$('[data-quick-keys]'), 3000)
+      }
+    },
     // ---- Session: header, terminal find ----
     {
       name: 'Session: header, terminal find',

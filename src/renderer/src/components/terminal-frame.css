@@ -273,3 +273,123 @@
 .terminal-frame-body:has(.terminal-search) .terminal-frame-toolbar {
   display: none;
 }
+
+/* Padding inside the terminal (Settings › Terminal › Padding). On xterm's
+   own element, so the fit counts it and the rows come out right. */
+.terminal-surface .xterm {
+  box-sizing: border-box;
+  padding: var(--term-pad, 2px);
+}
+
+/* A background behind the terminal: nothing of its own painted over it. */
+.terminal-surface[data-transparent] .xterm,
+.terminal-surface[data-transparent] .xterm .xterm-viewport {
+  background-color: transparent;
+}
+
+/* A background behind the terminal (Settings › Terminal › Background): the
+   body holds the scene's layer, so it sits under xterm, not under the page. */
+.terminal-frame-body[data-term-backdrop] {
+  isolation: isolate;
+}
+
+/* ---- Your messages marked (Settings › Terminal › Mark your messages) ---- */
+
+/* Over the top of the terminal: the message of yours you're reading. */
+.terminal-marks-strip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sunken);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text);
+}
+.terminal-marks-strip-label,
+.terminal-marks-strip-count {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.terminal-marks-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A thin column down the right edge: where your messages are in the
+   scrollback, and what's on screen. Decoration only; it takes no clicks. */
+.terminal-marks-gutter {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 6px;
+  pointer-events: none;
+  z-index: var(--layer-raised);
+}
+.terminal-marks-view {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--accent-soft);
+}
+.terminal-marks-tick {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ---- Quick keys (Settings › Terminal › Quick keys bar) ---- */
+
+.terminal-quick-keys {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-top: 1px solid var(--border);
+  background: var(--bg-sunken);
+}
+.terminal-quick-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.terminal-quick-key:hover {
+  background: var(--surface-raised);
+}
+.terminal-quick-key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.terminal-quick-key-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.terminal-quick-key-dot[data-on] {
+  background: var(--status-attention);
+}

@@ -178,6 +178,9 @@ export type ChatFont = 'system' | 'inter' | 'serif' | 'mono'
 export type ChatSpacing = 'compact' | 'comfortable' | 'roomy'
 export type ChatWidth = 'narrow' | 'medium' | 'wide' | 'full'
 export type ChatYouStyle = 'bubble' | 'line'
+export type TerminalFont = 'system' | 'jetbrains' | 'plex' | 'fira'
+export type TerminalPadding = 'none' | 'some' | 'roomy'
+export type TerminalCursor = 'block' | 'bar' | 'underline'
 
 export interface CustomThemeSpec {
   id: string // "custom-…", never a built-in theme's id
@@ -235,6 +238,21 @@ export interface AppSettings {
   chatSpacing?: ChatSpacing
   chatWidth?: ChatWidth
   chatYouStyle?: ChatYouStyle
+  // The terminal's look and extras (Settings › Appearance › Terminal). Absent
+  // means today's: the app's mono font, tight lines, almost no padding, a
+  // block cursor, and none of the extras.
+  terminalFont?: TerminalFont
+  terminalLineHeight?: number
+  terminalPadding?: TerminalPadding
+  terminalCursor?: TerminalCursor
+  /** Marks your messages in the scrollback, with ⌥↑ ⌥↓ to jump between them. */
+  terminalMarks?: boolean
+  /** A row of buttons under the terminal for Esc, mode, last message and commands. */
+  terminalQuickKeys?: boolean
+  /** A second terminal opens beside the agent rather than as a tab. */
+  terminalSideBySide?: boolean
+  /** The session's (or theme's) background shows behind the terminal too. */
+  terminalBackdrop?: boolean
   themeFollowsSystem: boolean // default false; when on, swap dark/light theme with the OS
   // How Sessions and Tickets open. The switch on each screen still changes
   // it for the moment; this is where each one starts.

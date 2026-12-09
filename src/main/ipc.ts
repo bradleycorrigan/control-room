@@ -1,4 +1,5 @@
 import { ipcMain, dialog, BrowserWindow, shell, app, clipboard } from 'electron'
+import { readPanePromptMarks, scrollPaneToLine } from './exec/promptMarks'
 import { existsSync, promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -1575,6 +1576,18 @@ export function registerIpcHandlers(): void {
   // Both panes side by side, or one at a time (tmux's zoom toggle).
   ipcMain.handle('terminal:showBoth', async (_evt, paneId: string, both: boolean) => {
     return showBothPanes(paneId, both === true)
+  })
+
+  // Settings › Terminal › Mark your messages: your messages in the pane's
+  // history, and scrolling tmux's view to one of them.
+  ipcMain.handle('terminal:promptMarks', async (_evt, paneId: string) => {
+    if (typeof paneId !== 'string' || !/^%\d+$/.test(paneId)) return null
+    return readPanePromptMarks(paneId)
+  })
+  ipcMain.handle('terminal:scrollToLine', async (_evt, paneId: string, line: number) => {
+    if (typeof paneId !== 'string' || !/^%\d+$/.test(paneId)) return false
+    if (typeof line !== 'number' || !Number.isInteger(line) || line < 0) return false
+    return scrollPaneToLine(paneId, line)
   })
 
   // Side by side, the tabs only move where typing goes.

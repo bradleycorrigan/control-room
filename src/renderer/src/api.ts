@@ -1,4 +1,5 @@
 import type { AppSettings, LiveSession, Project, SessionRecord } from '../../main/store/types'
+import type { PromptMarks } from '../../main/exec/promptMarks'
 import type { DescribeSceneResult, DescribeThemeResult, ScenePalette } from '../../main/store/scene'
 import type { HooksConfig } from '../../main/engine/hooks-settings'
 import type { EditorId } from '../../main/store/editors'
@@ -790,6 +791,16 @@ export type RuleSuggestResult =
   { ok: true; suggestions: RuleSuggestion[]; sessionsRead: number } | { ok: false; error: string }
 
 /** Haiku reads this project's recent user prompts and proposes durable rules. */
+/** Your messages in a pane's history, for the terminal's marks. Null if tmux can't say. */
+export function getPromptMarks(paneId: string): Promise<PromptMarks | null> {
+  return window.api.invoke<PromptMarks | null>('terminal:promptMarks', paneId)
+}
+
+/** Scrolls a pane (tmux's copy mode) so `line` of its history is the top row. */
+export function scrollPaneToLine(paneId: string, line: number): Promise<boolean> {
+  return window.api.invoke<boolean>('terminal:scrollToLine', paneId, line)
+}
+
 /** A moving background alone, from a few words, in the given theme colours. */
 export function describeScene(
   description: string,

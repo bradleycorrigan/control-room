@@ -30,6 +30,12 @@ import { usePromptLibrary } from '../state/usePromptLibrary'
 import { EditorPicker } from '../components/EditorPicker'
 import { TERMINAL_FONT_SIZES } from '../components/Terminal'
 import {
+  TERMINAL_CURSORS,
+  TERMINAL_FONTS,
+  TERMINAL_LINE_HEIGHTS,
+  TERMINAL_PADDINGS
+} from '../state/terminalLook'
+import {
   CHAT_DEFAULTS,
   CHAT_FONTS,
   CHAT_SPACINGS,
@@ -543,7 +549,13 @@ export default function SettingsScreen({
                       }))}
                     />
                   </Item>
-                  <Item label="Terminal text size">
+                </Card>
+              )}
+
+              {settings && (
+                <Card className="settings-group" data-terminal-appearance>
+                  <h3 className="settings-card-title">Terminal</h3>
+                  <Item label="Text size">
                     <SegmentedControl
                       value={settings.terminalFontSize}
                       onChange={(v) => void patchSettings({ terminalFontSize: v })}
@@ -552,6 +564,88 @@ export default function SettingsScreen({
                         value: size as number,
                         label: `${size}px`
                       }))}
+                    />
+                  </Item>
+                  <Item label="Font">
+                    <SegmentedControl
+                      value={settings.terminalFont ?? 'system'}
+                      onChange={(v) => void patchSettings({ terminalFont: v })}
+                      aria-label="Terminal font"
+                      options={TERMINAL_FONTS.map((f) => ({ value: f.value, label: f.label }))}
+                    />
+                  </Item>
+                  <Item
+                    label="Line spacing"
+                    note="More space between lines can leave thin gaps in the boxes Claude Code draws."
+                  >
+                    <SegmentedControl
+                      value={settings.terminalLineHeight ?? 1}
+                      onChange={(v) => void patchSettings({ terminalLineHeight: v })}
+                      aria-label="Terminal line spacing"
+                      options={TERMINAL_LINE_HEIGHTS.map((l) => ({
+                        value: l.value as number,
+                        label: l.label
+                      }))}
+                    />
+                  </Item>
+                  <Item label="Padding">
+                    <SegmentedControl
+                      value={settings.terminalPadding ?? 'none'}
+                      onChange={(v) => void patchSettings({ terminalPadding: v })}
+                      aria-label="Terminal padding"
+                      options={TERMINAL_PADDINGS.map((x) => ({ value: x.value, label: x.label }))}
+                    />
+                  </Item>
+                  <Item label="Cursor">
+                    <SegmentedControl
+                      value={settings.terminalCursor ?? 'block'}
+                      onChange={(v) => void patchSettings({ terminalCursor: v })}
+                      aria-label="Terminal cursor"
+                      options={TERMINAL_CURSORS.map((c) => ({ value: c.value, label: c.label }))}
+                    />
+                  </Item>
+                  <Item
+                    as="label"
+                    label="Mark your messages"
+                    note="A strip over the terminal shows the message of yours you're reading, the scrollbar marks each one, and ⌥↑ ⌥↓ jump between them."
+                  >
+                    <Switch
+                      aria-label="Mark your messages"
+                      checked={settings.terminalMarks ?? false}
+                      onChange={(e) => void patchSettings({ terminalMarks: e.target.checked })}
+                    />
+                  </Item>
+                  <Item
+                    as="label"
+                    label="Quick keys bar"
+                    note="Buttons under the terminal for Esc, Claude's mode, your last message and common commands. Commands are typed, not run: press Enter to run them."
+                  >
+                    <Switch
+                      aria-label="Quick keys bar"
+                      checked={settings.terminalQuickKeys ?? false}
+                      onChange={(e) => void patchSettings({ terminalQuickKeys: e.target.checked })}
+                    />
+                  </Item>
+                  <Item
+                    as="label"
+                    label="Open a second terminal beside the agent"
+                    note="Add terminal shows both side by side, instead of as tabs."
+                  >
+                    <Switch
+                      aria-label="Open a second terminal beside the agent"
+                      checked={settings.terminalSideBySide ?? false}
+                      onChange={(e) => void patchSettings({ terminalSideBySide: e.target.checked })}
+                    />
+                  </Item>
+                  <Item
+                    as="label"
+                    label="Background behind the terminal"
+                    note="The session's background, or the theme's, shows behind the terminal as it does behind the chat."
+                  >
+                    <Switch
+                      aria-label="Background behind the terminal"
+                      checked={settings.terminalBackdrop ?? false}
+                      onChange={(e) => void patchSettings({ terminalBackdrop: e.target.checked })}
                     />
                   </Item>
                   <Item

@@ -321,6 +321,7 @@ const PAGE_SHARDS = [
   ['Backlog', 'Ticket bar filter', 'Status dots'],
   [
     'Session: header',
+    'Terminal settings',
     'Scrolling a full-screen agent',
     'Chat view',
     'Command palette and title bar',

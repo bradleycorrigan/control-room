@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Terminal, { type TerminalHandle } from './Terminal'
+import type { PromptMarks } from '../../../main/exec/promptMarks'
+import { ActiveBackdrop } from './Backdrop'
+import { useTerminalExtras } from '../state/useTerminalExtras'
+import type { SessionBackdrop } from '../../../main/store/scene'
 import PaneOutput from './PaneOutput'
 import { IconButton, SegmentedControl, type SegmentedOption } from './primitives'
 import {
@@ -8,7 +12,9 @@ import {
   closeTerminalPane,
   listTerminalWindowPanes,
   showBothTerminalPanes,
-  selectTerminalPane
+  selectTerminalPane,
+  getPromptMarks,
+  scrollPaneToLine
 } from '../api'
 import './terminal-frame.css'
 
@@ -38,7 +44,28 @@ interface Props {
   maximized: boolean
   onToggleMaximize: () => void
   onFocusChange?: (focused: boolean) => void
+  /** The session's own background, shown behind the terminal when that setting is on. */
+  backdrop?: SessionBackdrop | null
 }
+
+// Claude Code's modes, as its status line names them, in the words of the
+// quick keys bar.
+const MODE_LABEL: Record<string, string> = {
+  'accept edits': 'Accept edits',
+  'plan mode': 'Plan mode',
+  'bypass permissions': 'Bypass permissions',
+  'auto mode': 'Auto mode'
+}
+
+// The quick keys bar. Commands are typed, not sent: you press Enter to run
+// them, so a stray click can't clear a conversation.
+const QUICK_KEYS: Array<{ label: string; keys: string; tip: string }> = [
+  { label: 'Esc', keys: '\x1b', tip: 'Stop what Claude is doing (Esc)' },
+  { label: '↑ Last message', keys: '\x1b[A', tip: 'Bring back your last message (↑)' },
+  { label: '/model', keys: '/model', tip: 'Types /model: press Enter to pick a model' },
+  { label: '/compact', keys: '/compact', tip: 'Types /compact: press Enter to run it' },
+  { label: '/clear', keys: '/clear', tip: 'Types /clear: press Enter to run it' }
+]
 
 type PaneTab = 'agent' | 'shell'
 
@@ -48,6 +75,8 @@ const PANE_ACTION_ERROR_MS = 4000
 // typed into the shell) and a split that already existed from a previous
 // visit to this session — see the effect below.
 const PANE_POLL_MS = 5000
+// How often the marks ask tmux where your messages are, while they're on.
+const MARKS_POLL_MS = 1000
 
 const PANE_TAB_OPTIONS: SegmentedOption<PaneTab>[] = [
   { value: 'agent', label: 'Agent' },
@@ -59,8 +88,55 @@ export default function TerminalFrame({
   paneId,
   maximized,
   onToggleMaximize,
-  onFocusChange
+  onFocusChange,
+  backdrop
 }: Props): React.JSX.Element {
+  const extras = useTerminalExtras()
+  // Your messages in the scrollback, while marks are on.
+  const [marks, setMarks] = useState<PromptMarks | null>(null)
+  // Asked of tmux about once a second while marks are on: the history is
+  // tmux's, and so is the scrolling (the wheel drives its copy mode).
+  const refreshMarks = useCallback(async (): Promise<void> => {
+    setMarks(await getPromptMarks(paneId))
+  }, [paneId])
+  useEffect(() => {
+    if (!extras.marks) return undefined
+    let stopped = false
+    const tick = async (): Promise<void> => {
+      if (stopped) return
+      if (!document.hidden) await refreshMarks()
+      if (!stopped) timer = setTimeout(() => void tick(), MARKS_POLL_MS)
+    }
+    let timer = setTimeout(() => void tick(), 0)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [extras.marks, refreshMarks])
+  // Scrolled up, tmux is in copy mode and swallows typed keys: back to the
+  // live view first, then the keys.
+  const quickKey = useCallback(
+    async (keys: string): Promise<void> => {
+      await scrollPaneToLine(paneId, Number.MAX_SAFE_INTEGER)
+      termRef.current?.send(keys)
+      termRef.current?.focus()
+    },
+    [paneId]
+  )
+  const jumpPrompt = useCallback(
+    async (direction: -1 | 1): Promise<void> => {
+      const now = marks ?? (await getPromptMarks(paneId))
+      if (!now) return
+      const target =
+        direction === -1
+          ? [...now.marks].reverse().find((m) => m.line < now.top)
+          : now.marks.find((m) => m.line > now.top)
+      // Past the last one: back to the live view.
+      await scrollPaneToLine(paneId, target ? target.line : now.length)
+      await refreshMarks()
+    },
+    [marks, paneId, refreshMarks]
+  )
   const [fallback, setFallback] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
@@ -164,6 +240,8 @@ export default function TerminalFrame({
       if (result.ok && result.paneId) {
         setSecondPaneId(result.paneId)
         setActiveTab('agent') // splitTerminalPane already restores the agent's full view
+        // Settings › Terminal: a second terminal opens beside the agent.
+        if (extras.sideBySide && (await showBothTerminalPanes(paneId, true))) setSideBySide(true)
       } else {
         flashPaneError(result.error ?? "Couldn't add a terminal.")
       }
@@ -171,7 +249,7 @@ export default function TerminalFrame({
       paneBusyRef.current = false
       setPaneBusy(false)
     }
-  }, [paneId, flashPaneError])
+  }, [paneId, flashPaneError, extras.sideBySide])
 
   const handleTabChange = useCallback(
     async (tab: PaneTab): Promise<void> => {
@@ -249,6 +327,9 @@ export default function TerminalFrame({
           {note.text}
         </div>
       )}
+      {extras.marks && !fallback && marks && marks.marks.length > 0 && (
+        <MarksStrip marks={marks} onJump={(d) => void jumpPrompt(d)} />
+      )}
       <div
         ref={bodyRef}
         className={
@@ -256,7 +337,9 @@ export default function TerminalFrame({
             ? 'terminal-frame-body terminal-frame-body-focused'
             : 'terminal-frame-body'
         }
+        data-term-backdrop={extras.backdrop || undefined}
       >
+        {extras.backdrop && !fallback && <ActiveBackdrop session={backdrop} />}
         {fallback ? (
           <PaneOutput paneId={paneId} />
         ) : (
@@ -270,7 +353,27 @@ export default function TerminalFrame({
             // The shell scrolls back through tmux's copy mode, 5 lines a
             // report. The agent draws its own history; left as it was.
             linesPerScrollReport={activeTab === 'shell' && !sideBySide ? 5 : undefined}
+            onJumpKey={extras.marks ? (d) => void jumpPrompt(d) : undefined}
+            transparent={extras.backdrop}
           />
+        )}
+        {extras.marks && !fallback && marks && marks.marks.length > 0 && (
+          <div className="terminal-marks-gutter" aria-hidden="true" data-terminal-marks>
+            <span
+              className="terminal-marks-view"
+              style={{
+                top: `${(marks.top / marks.length) * 100}%`,
+                height: `${Math.max(2, (marks.rows / marks.length) * 100)}%`
+              }}
+            />
+            {marks.marks.map((m) => (
+              <span
+                key={m.line}
+                className="terminal-marks-tick"
+                style={{ top: `${(m.line / marks.length) * 100}%` }}
+              />
+            ))}
+          </div>
         )}
         {!fallback && !atBottom && (
           <button type="button" className="terminal-frame-jump" onClick={jumpToLatest}>
@@ -351,6 +454,78 @@ export default function TerminalFrame({
           />
         </div>
       </div>
+      {extras.quickKeys && !fallback && (
+        <div className="terminal-quick-keys" role="toolbar" aria-label="Quick keys" data-quick-keys>
+          <button
+            type="button"
+            className="terminal-quick-key"
+            title="Change Claude's mode (⇧Tab)"
+            onClick={() => void quickKey('\x1b[Z')}
+          >
+            <span className="terminal-quick-key-dot" data-on={marks?.mode ? true : undefined} />
+            {marks?.mode ? (MODE_LABEL[marks.mode] ?? marks.mode) : 'Mode'} · ⇧Tab
+          </button>
+          {QUICK_KEYS.map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              className="terminal-quick-key"
+              title={k.tip}
+              onClick={() => void quickKey(k.keys)}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Above the terminal while marks are on: the message of yours you're reading
+ * (the last one at or above the top row), where it is among them, and jumps.
+ */
+function MarksStrip({
+  marks,
+  onJump
+}: {
+  marks: PromptMarks
+  onJump: (direction: -1 | 1) => void
+}): React.JSX.Element {
+  const list = marks.marks
+  // At the bottom, the latest; scrolled up, the last one at or above the top row.
+  const atBottom = marks.top + marks.rows >= marks.length - 1
+  let at = -1
+  if (atBottom) at = list.length - 1
+  else for (let i = 0; i < list.length; i++) if (list[i].line <= marks.top + 1) at = i
+  // Nothing of yours above the top row yet: the first one is the nearest.
+  const shown = list[Math.max(0, at)]
+  return (
+    <div className="terminal-marks-strip" data-terminal-marks-strip>
+      <span className="terminal-marks-strip-label">You asked</span>
+      <span className="terminal-marks-strip-text">{shown.text}</span>
+      <span className="terminal-marks-strip-count">
+        {Math.max(0, at) + 1} of {list.length}
+      </span>
+      <button
+        type="button"
+        className="terminal-quick-key"
+        aria-label="Your previous message"
+        title="Your previous message (⌥↑)"
+        onClick={() => onJump(-1)}
+      >
+        ⌥↑
+      </button>
+      <button
+        type="button"
+        className="terminal-quick-key"
+        aria-label="Your next message"
+        title="Your next message (⌥↓)"
+        onClick={() => onJump(1)}
+      >
+        ⌥↓
+      </button>
     </div>
   )
 }
