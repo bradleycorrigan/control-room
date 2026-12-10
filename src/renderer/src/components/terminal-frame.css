@@ -484,6 +484,7 @@
 .skills-menu {
   width: 340px;
   max-height: 360px;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 .skills-menu-heading {
@@ -493,13 +494,20 @@
   font-weight: var(--text-micro-weight);
   color: var(--text-muted);
 }
+/* A button sizes to its text, not the menu: left alone, a long description
+   made every row wider than the menu and it scrolled sideways. */
 .skills-menu-item {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 2px;
+  width: 100%;
+  min-width: 0;
 }
 .skills-menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--text-caption-size);
   color: var(--text);

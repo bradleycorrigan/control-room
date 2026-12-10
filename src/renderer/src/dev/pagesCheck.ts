@@ -5382,6 +5382,14 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => $$('.skills-menu [data-skill]').length > 0, 4000)
         // The menu settles into place before it takes a click.
         await wait(300)
+        // The fixture's release-notes skill has a long description: it is cut
+        // short, and the menu never scrolls sideways.
+        const skillsMenu = $<HTMLElement>('.skills-menu')
+        await check(
+          'Skills fits the menu: long descriptions are cut short, no sideways scroll',
+          Boolean(skillsMenu) && skillsMenu!.scrollWidth <= skillsMenu!.clientWidth,
+          `scrollWidth ${skillsMenu?.scrollWidth}; clientWidth ${skillsMenu?.clientWidth}`
+        )
         const skill = $('.skills-menu [data-skill]')?.getAttribute('data-skill') ?? ''
         await click($('.skills-menu [data-skill]'))
         await until(() => rows().includes(`/${skill}`), 3000)
