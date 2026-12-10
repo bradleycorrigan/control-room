@@ -402,6 +402,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.terminal-marks-strip-none {
+  color: var(--text-muted);
+}
+.terminal-marks-strip .terminal-quick-key:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 
 /* A thin column down the right edge: where your messages are in the
    scrollback, and what's on screen. Decoration only; it takes no clicks. */

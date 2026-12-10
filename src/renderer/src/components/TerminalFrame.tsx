@@ -329,9 +329,10 @@ export default function TerminalFrame({
           {note.text}
         </div>
       )}
-      {extras.marks && !fallback && marks && marks.marks.length > 0 && (
-        <MarksStrip marks={marks} onJump={(d) => void jumpPrompt(d)} />
-      )}
+      {/* Always there while marks are on, even with none found yet: if it came
+          and went, the terminal would change height, Claude Code would redraw,
+          the message could leave the screen, and the strip would go again. */}
+      {extras.marks && !fallback && <MarksStrip marks={marks} onJump={(d) => void jumpPrompt(d)} />}
       <div
         ref={bodyRef}
         className={
@@ -531,29 +532,40 @@ export function MarksStrip({
   marks,
   onJump
 }: {
-  marks: PromptMarks
+  /** Null until the first read. */
+  marks: PromptMarks | null
   onJump: (direction: -1 | 1) => void
 }): React.JSX.Element {
-  const list = marks.marks
+  const list = marks?.marks ?? []
+  const none = !marks || list.length === 0
   // At the bottom, the latest; scrolled up, the last one at or above the top row.
-  const atBottom = marks.top + marks.rows >= marks.length - 1
   let at = -1
-  if (atBottom) at = list.length - 1
-  else for (let i = 0; i < list.length; i++) if (list[i].line <= marks.top + 1) at = i
+  if (marks && !none) {
+    const atBottom = marks.top + marks.rows >= marks.length - 1
+    if (atBottom) at = list.length - 1
+    else for (let i = 0; i < list.length; i++) if (list[i].line <= marks.top + 1) at = i
+  }
   // Nothing of yours above the top row yet: the first one is the nearest.
   const shown = list[Math.max(0, at)]
   return (
-    <div className="terminal-marks-strip" data-terminal-marks-strip>
+    <div className="terminal-marks-strip" data-terminal-marks-strip data-empty={none || undefined}>
       <span className="terminal-marks-strip-label">You asked</span>
-      <span className="terminal-marks-strip-text">{shown.text}</span>
-      <span className="terminal-marks-strip-count">
-        {Math.max(0, at) + 1} of {list.length}
-      </span>
+      {none ? (
+        <span className="terminal-marks-strip-text terminal-marks-strip-none">Nothing yet</span>
+      ) : (
+        <>
+          <span className="terminal-marks-strip-text">{shown.text}</span>
+          <span className="terminal-marks-strip-count">
+            {Math.max(0, at) + 1} of {list.length}
+          </span>
+        </>
+      )}
       <button
         type="button"
         className="terminal-quick-key"
         aria-label="Your previous message"
         title="Your previous message (⌥↑)"
+        disabled={none}
         onClick={() => onJump(-1)}
       >
         ⌥↑
@@ -563,6 +575,7 @@ export function MarksStrip({
         className="terminal-quick-key"
         aria-label="Your next message"
         title="Your next message (⌥↓)"
+        disabled={none}
         onClick={() => onJump(1)}
       >
         ⌥↓

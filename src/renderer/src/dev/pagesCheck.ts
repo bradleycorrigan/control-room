@@ -5319,14 +5319,32 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               'rgba(0, 0, 0, 0)',
           getComputedStyle($('.terminal-surface .xterm-viewport')!).backgroundColor
         )
+        const strip = (): string => $('[data-terminal-marks-strip]')?.textContent ?? ''
+        const bodyHeight = (): number =>
+          $('.terminal-frame-body')?.getBoundingClientRect().height ?? -1
+        // None of yours yet: the strip still holds its place, so a message
+        // turning up (or scrolling away) never changes the terminal's height.
+        await api.invoke('dev:pane-command', 'clear && tmux clear-history')
+        await until(() => strip().includes('Nothing yet'), 6000)
+        const emptyHeight = bodyHeight()
+        await check(
+          'Mark your messages keeps its strip with none of yours yet',
+          strip().includes('Nothing yet') &&
+            Boolean($('[data-terminal-marks-strip] [aria-label="Your previous message"]:disabled')),
+          `strip "${strip()}"`
+        )
         // Two messages of yours, as Claude Code echoes them, with output
         // between, enough to push the first out of view.
         await api.invoke(
           'dev:pane-command',
           "clear; printf '> first fixture ask\\n'; seq 1 80; printf '> second fixture ask\\n'; seq 1 3"
         )
-        const strip = (): string => $('[data-terminal-marks-strip]')?.textContent ?? ''
         await until(() => strip().includes('second fixture ask'), 6000)
+        await check(
+          'the terminal keeps its height when your first message is found',
+          Math.abs(bodyHeight() - emptyHeight) < 1,
+          `empty ${emptyHeight}; with marks ${bodyHeight()}`
+        )
         await check(
           'Mark your messages shows the latest of yours over the terminal, and marks both',
           strip().includes('second fixture ask') &&
