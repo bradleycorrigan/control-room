@@ -233,3 +233,23 @@ export function toRunTemplate(command: string, model: string, select: string): s
   if (model && command.includes(model)) return command.split(model).join('{model}')
   return command
 }
+
+/** How many levels of parents and children `id` has in the whole project. */
+export function levelsAway(adj: Adjacency, id: string): { up: number; down: number } {
+  const far = (m: Map<string, number>): number => Math.max(0, ...m.values())
+  return { up: far(reach(id, adj.parents, 'all')), down: far(reach(id, adj.children, 'all')) }
+}
+
+/** One step further than `d`: 1, 2, 3, then everything. */
+export function deeper(d: Depth): Depth {
+  return d === 'all' || d >= 3 ? 'all' : d + 1
+}
+
+/** The level choices both lineage views offer, as segmented-control options. */
+export const DEPTHS: Array<{ value: string; label: string }> = [
+  { value: '1', label: '1' },
+  { value: '2', label: '2' },
+  { value: '3', label: '3' },
+  { value: 'all', label: 'All' }
+]
+export const toDepth = (v: string): Depth => (v === 'all' ? 'all' : Number(v))

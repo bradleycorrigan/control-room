@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DbtModelState, DbtNode } from '../api-dbt'
-import { adjacency, lineOf, neighbourhood, placeColumns, type Depth } from '../lib/dbtGraph'
+import { adjacency, DEPTHS, lineOf, neighbourhood, placeColumns, toDepth } from '../lib/dbtGraph'
 import { Button, IconButton, SegmentedControl } from './primitives'
 import { ChangeTag, KindTile, ModelPicker, RunBar, RunState } from './DbtLineage'
 import { shownRun, type DbtUi } from './dbtUi'
@@ -16,14 +16,6 @@ const ROW_H = 84
 const PAD = 48
 const MIN_SCALE = 0.2
 const MAX_SCALE = 1.5
-
-const DEPTHS: Array<{ value: string; label: string }> = [
-  { value: '1', label: '1' },
-  { value: '2', label: '2' },
-  { value: '3', label: '3' },
-  { value: 'all', label: 'All' }
-]
-const toDepth = (v: string): Depth => (v === 'all' ? 'all' : Number(v))
 
 export default function DbtFullScreen({
   ui,

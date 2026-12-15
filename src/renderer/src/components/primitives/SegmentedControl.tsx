@@ -16,6 +16,8 @@ export interface SegmentedControlProps<T extends string | number> {
   value: T
   onChange: (value: T) => void
   'aria-label'?: string
+  /** Stretch to the width it's given and split it evenly, for tight spaces. */
+  fill?: boolean
 }
 
 /** A single outlined container with a filled selected segment, per plan 3
@@ -24,10 +26,15 @@ export default function SegmentedControl<T extends string | number>({
   options,
   value,
   onChange,
+  fill,
   ...rest
 }: SegmentedControlProps<T>): React.JSX.Element {
   return (
-    <div className="cr-segmented" role="tablist" aria-label={rest['aria-label']}>
+    <div
+      className={'cr-segmented' + (fill ? ' cr-segmented--fill' : '')}
+      role="tablist"
+      aria-label={rest['aria-label']}
+    >
       {options.map((opt) => {
         const selected = opt.value === value
         return (

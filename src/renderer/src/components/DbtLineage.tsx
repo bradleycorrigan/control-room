@@ -6,13 +6,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DbtJob, DbtModelState, DbtNode } from '../api-dbt'
 import type { DbtSession } from '../state/useDbt'
 import {
+  DEPTHS,
   SELECTORS,
   adjacency,
   changedModels,
+  deeper,
   fillRunCommand,
+  levelsAway,
   neighbourhood,
   selectorFor,
   toRunTemplate,
+  toDepth,
   type Selector
 } from '../lib/dbtGraph'
 import { Button, IconButton, Input, Popover, SegmentedControl } from './primitives'
@@ -443,26 +447,37 @@ export function LineagePanel({
 }): React.JSX.Element {
   const { dbt } = ui
   const graph = dbt.lineage.graph
-  const [depth, setDepth] = useState<1 | 'all'>(1)
+  const [up, setUp] = useState('1')
+  const [down, setDown] = useState('1')
   const adj = useMemo(() => adjacency(graph), [graph])
   const changedCount = useMemo(() => changedModels(graph).length, [graph])
   const focusNode = focus ? (graph.nodes.find((n) => n.name === focus) ?? null) : null
   const nb = useMemo(
-    () => (focusNode ? neighbourhood(graph, adj, focusNode.id, depth, depth) : null),
-    [graph, adj, focusNode, depth]
+    () => (focusNode ? neighbourhood(graph, adj, focusNode.id, toDepth(up), toDepth(down)) : null),
+    [graph, adj, focusNode, up, down]
+  )
+  const total = useMemo(
+    () => (focusNode ? levelsAway(adj, focusNode.id) : { up: 0, down: 0 }),
+    [adj, focusNode]
   )
   const run = shownRun(dbt)
-  const list = (sign: -1 | 1): DbtNode[] =>
-    nb
-      ? [...nb.nodes.values()]
-          .filter((n) => Math.sign(nb.dist.get(n.id) ?? 0) === sign)
-          .sort(
-            (a, b) =>
-              (nb.dist.get(a.id) ?? 0) - (nb.dist.get(b.id) ?? 0) || a.name.localeCompare(b.name)
-          )
-      : []
-  const upstream = list(-1)
-  const downstream = list(1)
+  // Models grouped by how many steps they are from the focus: -2, -1 above
+  // it, 1, 2 below, each group sorted by name.
+  const levels = (sign: -1 | 1): Array<[number, DbtNode[]]> => {
+    const by = new Map<number, DbtNode[]>()
+    for (const n of nb?.nodes.values() ?? []) {
+      const d = nb!.dist.get(n.id) ?? 0
+      if (Math.sign(d) !== sign) continue
+      if (!by.has(d)) by.set(d, [])
+      by.get(d)!.push(n)
+    }
+    for (const list of by.values()) list.sort((a, b) => a.name.localeCompare(b.name))
+    return [...by.entries()].sort((a, b) => a[0] - b[0])
+  }
+  const upstream = levels(-1)
+  const downstream = levels(1)
+  const shownUp = upstream.length
+  const shownDown = downstream.length
   const row = (n: DbtNode, current = false): React.JSX.Element => (
     <ModelRow
       key={n.id}
@@ -473,6 +488,40 @@ export function LineagePanel({
       onOpen={n.path ? () => ui.openFile(n.path!) : undefined}
     />
   )
+  const group = ([d, list]: [number, DbtNode[]]): React.JSX.Element => {
+    const steps = Math.abs(d)
+    return (
+      <section key={d} className="dbt-level" data-dbt-level={d}>
+        <div className="dbt-level-head">
+          <span className="dbt-level-name">
+            {steps} level{steps === 1 ? '' : 's'} {d < 0 ? 'up' : 'down'}
+          </span>
+          {steps === 1 && (
+            <span className="dbt-level-hint">{d < 0 ? 'direct parents' : 'direct children'}</span>
+          )}
+          <span className="dbt-level-count">{list.length}</span>
+        </div>
+        {list.map((n) => row(n))}
+      </section>
+    )
+  }
+  // A working "show more" line when there are levels past what's drawn.
+  const more = (dir: 'up' | 'down'): React.JSX.Element | null => {
+    const left = dir === 'up' ? total.up - shownUp : total.down - shownDown
+    if (left <= 0) return null
+    const set = dir === 'up' ? setUp : setDown
+    const now = toDepth(dir === 'up' ? up : down)
+    return (
+      <button
+        type="button"
+        className="dbt-level-more"
+        data-dbt-more={dir}
+        onClick={() => set(String(deeper(now)))}
+      >
+        Show {left} more level{left === 1 ? '' : 's'} {dir}
+      </button>
+    )
+  }
   return (
     <aside className="dbt-panel" aria-label="Lineage" data-dbt-panel>
       <div className="dbt-panel-head">
@@ -496,15 +545,28 @@ export function LineagePanel({
       </div>
       <div className="dbt-panel-controls">
         <ModelPicker dbt={dbt} value={focus} onChange={onFocus} />
-        <SegmentedControl
-          aria-label="How far to look"
-          options={[
-            { value: 1, label: '1 level' },
-            { value: 'all', label: 'All' }
-          ]}
-          value={depth}
-          onChange={setDepth}
-        />
+        <div className="dbt-panel-levels">
+          <span className="dbt-panel-field">
+            Up
+            <SegmentedControl
+              aria-label="Levels upstream"
+              fill
+              options={DEPTHS}
+              value={up}
+              onChange={setUp}
+            />
+          </span>
+          <span className="dbt-panel-field">
+            Down
+            <SegmentedControl
+              aria-label="Levels downstream"
+              fill
+              options={DEPTHS}
+              value={down}
+              onChange={setDown}
+            />
+          </span>
+        </div>
       </div>
       <div className="dbt-panel-body">
         {!focusNode ? (
@@ -513,13 +575,15 @@ export function LineagePanel({
           </p>
         ) : (
           <>
-            {upstream.length > 0 && <div className="dbt-panel-label">Upstream</div>}
-            {upstream.map((n) => row(n))}
-            {upstream.length > 0 && <div className="dbt-panel-link" aria-hidden="true" />}
-            {row(focusNode, true)}
-            {downstream.length > 0 && <div className="dbt-panel-link" aria-hidden="true" />}
-            {downstream.length > 0 && <div className="dbt-panel-label">Downstream</div>}
-            {downstream.map((n) => row(n))}
+            <div className="dbt-levels">
+              {more('up')}
+              {upstream.map(group)}
+              <section className="dbt-level dbt-level--focus" data-dbt-level={0}>
+                {row(focusNode, true)}
+              </section>
+              {downstream.map(group)}
+              {more('down')}
+            </div>
             {upstream.length === 0 && downstream.length === 0 && (
               <p className="dbt-panel-empty">
                 Nothing reads from this model, and it reads from nothing.

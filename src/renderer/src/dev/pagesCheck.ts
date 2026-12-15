@@ -11508,6 +11508,44 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           rowNames().join(',')
         )
 
+        const levelIds = (): string =>
+          $$('[data-dbt-panel] .dbt-level')
+            .map((l) => l.dataset.dbtLevel ?? '')
+            .join(',')
+        await check(
+          'models sit in level groups around the model, each with a heading',
+          levelIds() === '-1,0,1' &&
+            /1 level up/.test($('[data-dbt-panel] [data-dbt-level="-1"]')?.textContent ?? '') &&
+            /1 level down/.test($('[data-dbt-panel] [data-dbt-level="1"]')?.textContent ?? ''),
+          levelIds()
+        )
+        const moreUp = (): HTMLElement | null => $('[data-dbt-panel] [data-dbt-more="up"]')
+        await check(
+          'it says how many levels up are hidden',
+          /1 more level up/.test(moreUp()?.textContent ?? ''),
+          moreUp()?.textContent ?? 'no more-levels line'
+        )
+        await click(moreUp())
+        await check(
+          'showing more draws the sources two levels up, and the line goes',
+          await until(
+            () =>
+              levelIds() === '-2,-1,0,1' &&
+              Boolean(
+                $('[data-dbt-panel] [data-dbt-level="-2"] .dbt-row[data-dbt-model="shop.orders"]')
+              ) &&
+              !moreUp(),
+            2000
+          ),
+          levelIds()
+        )
+        await click(byText('[data-dbt-panel] [aria-label="Levels upstream"] button', '1'))
+        await check(
+          'Up 1 goes back to one level',
+          await until(() => levelIds() === '-1,0,1', 2000),
+          levelIds()
+        )
+
         // Run: the fixture's command prints dbt's own lines in the session's
         // dbt window, and the panel reads the result back.
         const input = $<HTMLInputElement>('[data-dbt-panel] .dbt-run-input')

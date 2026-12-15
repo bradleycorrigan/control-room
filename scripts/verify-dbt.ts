@@ -16,7 +16,9 @@ import {
 import {
   adjacency,
   changedModels,
+  deeper,
   fillRunCommand,
+  levelsAway,
   lineOf,
   modelForPath,
   neighbourhood,
@@ -206,6 +208,16 @@ async function onDisk(): Promise<void> {
     check(
       'neighbourhood: upstream distance is negative',
       one.dist.get('stg_orders') === -1 && one.dist.get('orders_monthly') === 1
+    )
+    const away = levelsAway(adj, 'orders')
+    check(
+      'levelsAway: two levels up to the sources, one down',
+      away.up === 2 && away.down === 1,
+      JSON.stringify(away)
+    )
+    check(
+      'deeper: 1 → 2, 3 → All',
+      deeper(1) === 2 && deeper(3) === 'all' && deeper('all') === 'all'
     )
     check('neighbourhood: hidden sources counted', one.hiddenUp.get('stg_orders') === 1)
     const opened = neighbourhood(g, adj, 'orders', 1, 1, new Set(['stg_orders']))
