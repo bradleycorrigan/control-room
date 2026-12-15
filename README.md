@@ -106,6 +106,21 @@ listed down the left. These are the ones worth a look first:
   for each worktree asks the editor to run it, with the worktree path as its argument, when you open the worktree. If you don't have one,
   nothing happens.
 
+## dbt projects
+
+When a session's worktree has a `dbt_project.yml`, its header gets a Lineage button. The panel shows
+a model's parents and children, read from the `ref()` and `source()` calls in the SQL, so it follows
+the branch as the agent edits it. Models the branch changed are marked M, new ones A. Full screen
+(⇧⌘L) draws the whole graph, with any model's hidden parents or children a click away. Resting on a
+model's file in the chat shows the same lineage in a card.
+
+Run builds a model in dev. The command is typed into a tmux window of its own beside the session, so
+your shell's functions, aliases and environment all work. It starts as `dbt build -s {select}`, where
+`{select}` is the selector you pick (`+model`, `model`, `model+`, `+model+`) and `{model}` the bare
+name. Edit the command and choose "Make this the default for every model" to keep it for the
+project. If the project has a `packages.yml` and the worktree has no `dbt_packages` yet, opening the
+session runs `dbt deps` in that window first.
+
 ## Dev containers
 
 Control Room can start an agent inside a [dev container](https://containers.dev), so it works in

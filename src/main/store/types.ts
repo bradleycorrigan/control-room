@@ -38,6 +38,10 @@ export interface Project {
   // the hardcoded `git clean -xdff`) — e.g. a build tool's own clean step
   // that `git worktree remove` can't get past on its own.
   worktreePreDeleteCommand?: string
+  // The command the lineage panel runs for a model in a dbt project, with
+  // {select} (the selector, such as +orders) and {model} filled in. Unset:
+  // DEFAULT_DBT_RUN_COMMAND in exec/dbtLineage.ts.
+  dbtRunCommand?: string
   // Sparse-checkout directories applied right after worktree creation.
   // Unset/empty = full checkout, today's behaviour.
   worktreeSparseDirectories?: string[]

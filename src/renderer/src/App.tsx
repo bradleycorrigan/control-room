@@ -1583,6 +1583,38 @@ function App(): React.JSX.Element {
       setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
       await new Promise((r) => setTimeout(r, 800))
     })
+    // dbt lineage on the Errored session (its worktree is a dbt project in the
+    // fixture): the side panel, then the full-screen graph with every level.
+    const openDbtSession = async (): Promise<(ms: number) => Promise<void>> => {
+      try {
+        sessionStorage.setItem('cr-session-view', 'chat')
+      } catch {
+        // shot runs have storage; nothing to do without it
+      }
+      setView('sessions')
+      setPaletteOpen(false)
+      const list = sessions.length > 0 ? sessions : await listSessions()
+      setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-errored')?.key ?? null)
+      const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+      for (let i = 0; i < 80 && !document.querySelector('[data-lineage-toggle]'); i++)
+        await wait(100)
+      document.querySelector<HTMLButtonElement>('[data-lineage-toggle]')?.click()
+      for (let i = 0; i < 40 && !document.querySelector('[data-dbt-panel]'); i++) await wait(100)
+      return wait
+    }
+    registerShotScreen('session-dbt-panel', async () => {
+      const wait = await openDbtSession()
+      await wait(800)
+    })
+    registerShotScreen('session-dbt-full', async () => {
+      const wait = await openDbtSession()
+      document
+        .querySelector<HTMLButtonElement>('[data-dbt-panel] [aria-label="Full screen"]')
+        ?.click()
+      for (let i = 0; i < 40 && !document.querySelector('[data-dbt-full] .dbt-node'); i++)
+        await wait(100)
+      await wait(800)
+    })
     // The diff's code editor, opened on the Working session's first file.
     registerShotScreen('session-diff-edit', async () => {
       setView('sessions')

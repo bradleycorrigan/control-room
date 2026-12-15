@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { ContextWindowUsage } from '../../../main/exec/transcripts'
 import TerminalFrame from '../components/TerminalFrame'
-import ChatView, { type FileFocus } from '../components/ChatView'
+import ChatView, { FileViewer, type FileFocus } from '../components/ChatView'
+import { useDbt } from '../state/useDbt'
+import { LineagePanel } from '../components/DbtLineage'
+import { DbtUiContext, defaultFocus, type DbtUi } from '../components/dbtUi'
+import DbtFullScreen from '../components/DbtFullScreen'
 import DiffOverlay from '../components/DiffOverlay'
 import ShipPanel from '../components/ShipPanel'
 import ContextWindowPanel from '../components/ContextWindowPanel'
@@ -553,6 +557,51 @@ export default function SessionDetail({
     return () => window.removeEventListener('keydown', onKey)
   }, [hasRecord])
 
+  // dbt sessions: the lineage panel, its full-screen graph, and the SQL a
+  // model opens to. Nothing here shows unless the worktree is a dbt project.
+  const dbt = useDbt(hasRecord ? (session.record?.id ?? null) : null)
+  const [lineageOpen, setLineageOpen] = useState(false)
+  const [lineageFull, setLineageFull] = useState(false)
+  const [lineagePick, setLineagePick] = useState<string | null>(null)
+  const [viewingFile, setViewingFile] = useState<FileFocus | null>(null)
+  const lineageFocus = lineagePick ?? (dbt ? defaultFocus(dbt) : null)
+  const dbtUi: DbtUi | null = !dbt
+    ? null
+    : {
+        dbt,
+        openLineage: (model) => {
+          if (model) setLineagePick(model)
+          setLineageFull(true)
+        },
+        openFile: (path) => {
+          const id = session.record?.id
+          if (!id) return
+          const focus: FileFocus = { path, line: null, find: null }
+          void getSessionDiff(id).then((d) => {
+            const inDiff =
+              d.files.some((x) => x.path === path && x.status !== 'deleted') ||
+              d.untracked.includes(path)
+            if (inDiff) {
+              setDiffFocus(focus)
+              setDiffOpen(true)
+            } else setViewingFile(focus)
+          })
+        }
+      }
+  const isDbt = dbt !== null
+  // ⇧⌘L: the full-screen lineage, on or off.
+  useEffect(() => {
+    if (!isDbt) return undefined
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        setLineageFull((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isDbt])
+
   const startRename = (): void => {
     setMenuOpen(false)
     setRenameError(null)
@@ -942,6 +991,17 @@ export default function SessionDetail({
                 onClick={() => setDiffOpen(true)}
               />
             )}
+            {dbt && (
+              <IconButton
+                icon="Workflow"
+                label={lineageOpen ? 'Hide lineage' : 'Lineage'}
+                size={28}
+                variant="ghost"
+                aria-pressed={lineageOpen}
+                data-lineage-toggle
+                onClick={() => setLineageOpen((o) => !o)}
+              />
+            )}
             {hasRecord && (
               <IconButton
                 icon="StickyNote"
@@ -1071,79 +1131,93 @@ export default function SessionDetail({
         </div>
       )}
 
-      {canChat && paneView === 'chat' ? (
-        <ChatView
-          claudeSessionId={session.claudeSessionId}
-          backdrop={session.record?.backdrop ?? null}
-          paneId={paneId}
-          working={session.status === 'working'}
-          onShowTerminal={() => choosePaneView('terminal')}
-          startPrompt={session.record?.lastPrompt ?? null}
-          files={
-            session.record && !session.record.deletedAt
-              ? {
-                  sessionId: session.record.id,
-                  projectId: session.record.projectId,
-                  worktreePath: session.record.worktreePath,
-                  openInDiff: (focus) => {
-                    setDiffFocus(focus)
-                    setDiffOpen(true)
-                  }
+      <DbtUiContext.Provider value={dbtUi}>
+        <div className="session-detail-body">
+          <div className="session-detail-pane">
+            {canChat && paneView === 'chat' ? (
+              <ChatView
+                claudeSessionId={session.claudeSessionId}
+                backdrop={session.record?.backdrop ?? null}
+                paneId={paneId}
+                working={session.status === 'working'}
+                onShowTerminal={() => choosePaneView('terminal')}
+                startPrompt={session.record?.lastPrompt ?? null}
+                files={
+                  session.record && !session.record.deletedAt
+                    ? {
+                        sessionId: session.record.id,
+                        projectId: session.record.projectId,
+                        worktreePath: session.record.worktreePath,
+                        openInDiff: (focus) => {
+                          setDiffFocus(focus)
+                          setDiffOpen(true)
+                        }
+                      }
+                    : undefined
                 }
-              : undefined
-          }
-          onFork={
-            session.record && !session.record.deletedAt
-              ? (at) => startFork(session.record!, pushToast, () => onSessionUpdated?.(), at)
-              : undefined
-          }
-        />
-      ) : paneId && session.tmux ? (
-        <TerminalFrame
-          tmuxSessionName={session.tmux.sessionName}
-          backdrop={session.record?.backdrop ?? null}
-          projectId={session.record?.projectId}
-          paneId={paneId}
-          maximized={maximized}
-          onToggleMaximize={() => setMaximized((m) => !m)}
-          onFocusChange={(f) => {
-            terminalFocusedRef.current = f
-          }}
-        />
-      ) : startingUp ? (
-        // The window exists but discovery has not seen its pane yet, and the
-        // agent is still booting. Showing "Not running" here was the opposite
-        // of the truth at the one moment you most want reassurance.
-        <EmptyState
-          icon="Loader2"
-          iconSpins
-          title="Starting up"
-          body="The worktree and tmux window are ready and the agent is booting. Its terminal appears here as soon as it answers."
-        />
-      ) : (
-        // "No live pane" read as breakage. Three separate things land here and
-        // only one of them is wrong, so say which: a session running outside
-        // tmux can never be mirrored (its terminal belongs to the terminal you
-        // started it in), a stopped session has nothing left to show, and a
-        // session whose window went away is the only real fault.
-        <EmptyState
-          icon={session.alive ? 'Terminal' : 'Moon'}
-          title={
-            session.alive
-              ? 'Running outside tmux'
-              : terminalStatus === 'no'
-                ? 'Its terminal is gone'
-                : 'Not running'
-          }
-          body={
-            session.alive
-              ? 'This agent was started straight from a terminal rather than inside tmux, so there is no pane to mirror here. Everything else on this screen is live. Start a session from Control Room, or with your wt helpers, and its terminal appears here.'
-              : terminalStatus === 'no'
-                ? 'The tmux window hosting this session was closed. Start Claude again above, fresh or where it left off.'
-                : 'This session is not running. Its worktree and history are still here - start Claude again above.'
-          }
-        />
-      )}
+                onFork={
+                  session.record && !session.record.deletedAt
+                    ? (at) => startFork(session.record!, pushToast, () => onSessionUpdated?.(), at)
+                    : undefined
+                }
+              />
+            ) : paneId && session.tmux ? (
+              <TerminalFrame
+                tmuxSessionName={session.tmux.sessionName}
+                backdrop={session.record?.backdrop ?? null}
+                projectId={session.record?.projectId}
+                paneId={paneId}
+                maximized={maximized}
+                onToggleMaximize={() => setMaximized((m) => !m)}
+                onFocusChange={(f) => {
+                  terminalFocusedRef.current = f
+                }}
+              />
+            ) : startingUp ? (
+              // The window exists but discovery has not seen its pane yet, and the
+              // agent is still booting. Showing "Not running" here was the opposite
+              // of the truth at the one moment you most want reassurance.
+              <EmptyState
+                icon="Loader2"
+                iconSpins
+                title="Starting up"
+                body="The worktree and tmux window are ready and the agent is booting. Its terminal appears here as soon as it answers."
+              />
+            ) : (
+              // "No live pane" read as breakage. Three separate things land here and
+              // only one of them is wrong, so say which: a session running outside
+              // tmux can never be mirrored (its terminal belongs to the terminal you
+              // started it in), a stopped session has nothing left to show, and a
+              // session whose window went away is the only real fault.
+              <EmptyState
+                icon={session.alive ? 'Terminal' : 'Moon'}
+                title={
+                  session.alive
+                    ? 'Running outside tmux'
+                    : terminalStatus === 'no'
+                      ? 'Its terminal is gone'
+                      : 'Not running'
+                }
+                body={
+                  session.alive
+                    ? 'This agent was started straight from a terminal rather than inside tmux, so there is no pane to mirror here. Everything else on this screen is live. Start a session from Control Room, or with your wt helpers, and its terminal appears here.'
+                    : terminalStatus === 'no'
+                      ? 'The tmux window hosting this session was closed. Start Claude again above, fresh or where it left off.'
+                      : 'This session is not running. Its worktree and history are still here - start Claude again above.'
+                }
+              />
+            )}
+          </div>
+          {dbtUi && lineageOpen && (
+            <LineagePanel
+              ui={dbtUi}
+              focus={lineageFocus}
+              onFocus={setLineagePick}
+              onClose={() => setLineageOpen(false)}
+            />
+          )}
+        </div>
+      </DbtUiContext.Provider>
 
       {sessionActionNode}
 
@@ -1201,6 +1275,25 @@ export default function SessionDetail({
             setDiffOpen(true)
           }}
           pushToast={pushToast}
+        />
+      )}
+
+      {dbtUi && lineageFull && (
+        <DbtFullScreen
+          ui={dbtUi}
+          focus={lineageFocus}
+          onFocus={setLineagePick}
+          title={title}
+          onClose={() => setLineageFull(false)}
+        />
+      )}
+
+      {viewingFile && session.record && (
+        <FileViewer
+          focus={viewingFile}
+          projectId={session.record.projectId}
+          sessionId={session.record.id}
+          onClose={() => setViewingFile(null)}
         />
       )}
 

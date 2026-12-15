@@ -286,6 +286,30 @@ for (const [dirName, branch] of Object.entries(worktreeBranches)) {
   writeFileSync(join(wtPath, 'scratch.txt'), 'untracked scratch file\n')
 }
 
+// A small dbt project on the errored session's branch, for the lineage panel,
+// its full-screen graph and the chat's model hover card (this session has a
+// live pane, so its chat view shows). Committed, so the worktree reads clean;
+// no packages.yml, so opening it never starts `dbt deps`. Two sources, two
+// staging models, a mart, and a mart on the mart: enough for upstream,
+// downstream and a hidden +N.
+{
+  const wtPath = join(worktreeRoot, 'feature-errored')
+  const put = (rel: string, body: string): void => {
+    mkdirSync(join(wtPath, rel, '..'), { recursive: true })
+    writeFileSync(join(wtPath, rel), body)
+  }
+  put('dbt_project.yml', "name: shop\nmodel-paths: ['models']\n")
+  put('models/staging/stg_orders.sql', "select * from {{ source('shop', 'orders') }}\n")
+  put('models/staging/stg_customers.sql', "select * from {{ source('shop', 'customers') }}\n")
+  put(
+    'models/marts/orders.sql',
+    "{{ config(materialized='table') }}\nselect * from {{ ref('stg_orders') }} join {{ ref('stg_customers') }} using (customer_id)\n"
+  )
+  put('models/marts/orders_monthly.sql', "select * from {{ ref('orders') }}\n")
+  git(['add', '-A'], wtPath)
+  git(['commit', '-q', '-m', 'A dbt project'], wtPath)
+}
+
 // The `.cursor` link worktree setup adds to real worktrees, pointing back at
 // shared Cursor config. It's untracked but never counts as uncommitted work,
 // so this worktree must still read as clean in "Clean up worktrees".
@@ -322,7 +346,12 @@ const project = {
   // Pinned, so the pinned state has something to render. It was false here and
   // nowhere else, so nothing ever showed a pinned project — which is part of
   // how the pin button shipped using the same icon for both states.
-  pinned: true
+  pinned: true,
+  // What the lineage panel's Run types into the errored session's dbt window:
+  // dbt's own lines for one model, printed, so the run path (a tmux window,
+  // the command typed in, its output read back) is real without dbt installed.
+  dbtRunCommand:
+    "printf '1 of 1 START sql table model dev.{model} [RUN]\\n1 of 1 OK created sql table model dev.{model} [SUCCESS 1 in 0.1s]\\nDone. PASS=1 WARN=0 ERROR=0 SKIP=0 TOTAL=1\\n'"
 }
 
 interface RecordInput {
@@ -926,13 +955,52 @@ function claudeSaid(sessionId: string, lines: string[]): void {
     }))
   )
 }
+/** As claudeSaid, onto the end of a transcript that already has lines. */
+function claudeSaidMore(sessionId: string, lines: string[]): void {
+  appendFileSync(
+    join(cliProjectDir, `${sessionId}.jsonl`),
+    lines
+      .map((text, i) =>
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: new Date(now - (60 - i) * 60_000).toISOString(),
+          message: { role: 'assistant', content: [{ type: 'text', text }] }
+        })
+      )
+      .join('\n') + '\n'
+  )
+}
 claudeSaid('fixture-ready', [
   'Looking at the worktree tests first.',
   '## Done\n\nThe worktree tests pass now. I moved the fixture setup into `beforeEach` so each test gets a clean repo. Want me to open a PR?'
 ])
-claudeSaid('fixture-errored', [
+// It edited a dbt model before it stopped, so the chat has a model link to
+// rest on. The edit comes first: the session's last line is what makes it
+// errored, and an edit after it read as idle.
+{
+  const file = join(worktreeRoot, 'feature-errored', 'models', 'marts', 'orders.sql')
+  cliTranscript('fixture-errored', [
+    {
+      type: 'assistant',
+      timestamp: new Date(now - 90 * 60_000).toISOString(),
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_fixture_dbt_edit',
+            name: 'Edit',
+            input: { file_path: file, old_string: 'using (id)', new_string: 'using (customer_id)' }
+          }
+        ]
+      }
+    }
+  ])
+}
+claudeSaidMore('fixture-errored', [
   'The build failed: `tsc` can’t find the `SessionRecord` type after the rename. I stopped there.'
 ])
+
 // The waiting session has a whole conversation, for the chat view: what you
 // asked, Claude's words, its tool calls (one failed) and the question it's
 // waiting on. Still no `cwd`, and its last words are the question.

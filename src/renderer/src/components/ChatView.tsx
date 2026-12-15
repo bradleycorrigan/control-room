@@ -31,6 +31,7 @@ import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
 import CodeEditor from './CodeEditor'
 import ToolGlyph from './ToolGlyph'
+import { ModelHover } from './DbtModelHover'
 import { getSessionDiff, readFile } from '../api'
 import { editRows, lineOfSnippet, relativeTo, tallyCounts, toolKind } from '../lib/chatTools'
 import './chat-view.css'
@@ -239,6 +240,8 @@ const IDLE_BEFORE_SEND_MS = 1500
 const ToolContext = createContext<{
   canOpen: (file: string) => boolean
   open: (t: ToolEntry) => void
+  /** The file's path inside the worktree, or null when it's outside it. */
+  relPath: (file: string) => string | null
 } | null>(null)
 
 export default function ChatView({
@@ -414,6 +417,10 @@ export default function ChatView({
     canOpen: (file: string): boolean => {
       const f = filesRef.current
       return !!f && relativeTo(f.worktreePath, file) !== null
+    },
+    relPath: (file: string): string | null => {
+      const f = filesRef.current
+      return f ? relativeTo(f.worktreePath, file) : null
     },
     open: (t: ToolEntry): void => {
       const f = filesRef.current
@@ -718,7 +725,7 @@ function QueueEditor({
 }
 
 /** A file from a tool row, read-only, at the line Claude was on. */
-function FileViewer({
+export function FileViewer({
   focus,
   projectId,
   sessionId,
@@ -1412,16 +1419,18 @@ function ToolRow({ tool: t }: { tool: ToolEntry }): React.JSX.Element {
         <div className="cr-chat-tool" data-failed={t.failed || undefined} data-tool-kind={kind}>
           <ToolGlyph kind={kind} />
           {t.label && <span className="cr-chat-tool-label">{t.label}</span>}
-          <button
-            type="button"
-            className="cr-chat-tool-link"
-            data-chat-file-link
-            title={t.file ?? undefined}
-            onClick={() => ctx.open(t)}
-          >
-            {t.detail}
-            {t.line ? `:${t.line}` : ''}
-          </button>
+          <ModelHover path={t.file ? ctx.relPath(t.file) : null}>
+            <button
+              type="button"
+              className="cr-chat-tool-link"
+              data-chat-file-link
+              title={t.file ?? undefined}
+              onClick={() => ctx.open(t)}
+            >
+              {t.detail}
+              {t.line ? `:${t.line}` : ''}
+            </button>
+          </ModelHover>
           {counts}
         </div>
         {diff}

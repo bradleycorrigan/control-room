@@ -98,6 +98,7 @@ export {
   Map,
   Maximize2,
   Merge,
+  Minus,
   MessageSquare,
   MessageSquarePlus,
   Minimize2,

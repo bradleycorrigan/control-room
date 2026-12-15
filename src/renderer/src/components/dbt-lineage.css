@@ -1,0 +1,762 @@
+/* dbt lineage: the side panel, the chat's hover card and the full-screen
+   graph. Every colour is a token; tints mix a token with transparent. */
+
+.dbt-spacer {
+  flex: 1;
+}
+
+.dbt-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dbt-link:hover {
+  text-decoration: underline;
+}
+
+/* M / A on a model: changed or new on the branch. */
+.dbt-tag {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.dbt-tag--modified {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.dbt-tag--added {
+  background: color-mix(in srgb, var(--status-done) 18%, transparent);
+  color: var(--status-done);
+}
+
+.dbt-tag--none {
+  visibility: hidden;
+}
+
+/* A run state: a dot and a word. */
+.dbt-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dbt-state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--status-idle);
+}
+
+.dbt-state--running .dbt-state-dot {
+  background: var(--status-working);
+}
+
+.dbt-state--passed .dbt-state-dot {
+  background: var(--status-done);
+}
+
+.dbt-state--failed .dbt-state-dot {
+  background: var(--status-error);
+}
+
+.dbt-state--skipped .dbt-state-dot,
+.dbt-state--stopped .dbt-state-dot {
+  background: var(--status-attention);
+}
+
+.dbt-kind {
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ---- A model as a list row ---- */
+
+.dbt-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.dbt-row[data-current] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dbt-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  padding: 0 var(--space-8);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dbt-row-main:disabled,
+.dbt-row[data-current] .dbt-row-main {
+  cursor: default;
+}
+
+.dbt-row[data-current] .dbt-row-name {
+  font-weight: 600;
+}
+
+.dbt-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.dbt-row-kind {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-row-open {
+  opacity: 0;
+}
+
+.dbt-row:hover .dbt-row-open,
+.dbt-row-open:focus-visible {
+  opacity: 1;
+}
+
+/* ---- Model picker ---- */
+
+.dbt-picker {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 28px;
+  padding: 0 var(--space-8) 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dbt-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.dbt-picker-menu {
+  width: 360px;
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.dbt-picker-heading {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  padding: 0 var(--space-4);
+}
+
+.dbt-picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.dbt-picker-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 28px;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dbt-picker-item:hover,
+.dbt-picker-item[aria-selected='true'] {
+  background: var(--surface-raised);
+}
+
+.dbt-picker-empty {
+  padding: var(--space-8);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+/* ---- Run bar ---- */
+
+.dbt-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.dbt-run-packages,
+.dbt-run-select,
+.dbt-run-last {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--text-caption-size);
+}
+
+.dbt-run-label {
+  color: var(--text-muted);
+}
+
+/* The panel is narrow: the selector takes the row on its own. */
+.dbt-panel .dbt-run-select .dbt-run-label {
+  display: none;
+}
+
+.dbt-run-row {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.dbt-run-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dbt-run-default,
+.dbt-run-note {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-run-error {
+  font-size: var(--text-caption-size);
+  color: var(--status-error);
+}
+
+.dbt-run-last-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dbt-run-last-time {
+  color: var(--text-muted);
+}
+
+.dbt-run-output {
+  height: 220px;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--term-bg);
+}
+
+.dbt-run-output .pane-output-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---- Side panel ---- */
+
+.dbt-panel {
+  flex: none;
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg-frame);
+  min-height: 0;
+}
+
+.dbt-panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.dbt-panel-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-weight: 600;
+}
+
+.dbt-panel-sub {
+  font-weight: 400;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-panel-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.dbt-panel-body {
+  flex: 1;
+  /* The run bar's output can't squeeze the list away: the list keeps room
+     for a few rows and the bar scrolls instead. */
+  min-height: 160px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+}
+
+.dbt-panel-label {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  font-weight: 500;
+  margin-top: var(--space-4);
+}
+
+.dbt-panel-link {
+  flex: none;
+  height: 12px;
+  margin-left: 15px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.dbt-panel-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.dbt-panel-foot {
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-12) var(--space-16) var(--space-16);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* ---- Hover card ---- */
+
+.dbt-hover-anchor {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.dbt-hover-popover {
+  width: 420px;
+}
+
+.dbt-hover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+}
+
+.dbt-hover-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.dbt-hover-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dbt-hover-meta {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbt-hover-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.dbt-hover-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.dbt-hover-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.dbt-hover-item .dbt-row-name {
+  font-size: 11px;
+}
+
+.dbt-hover-none {
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-hover-foot {
+  display: flex;
+}
+
+/* ---- Full screen ---- */
+
+.dbt-full-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  padding: var(--space-16);
+  z-index: var(--layer-modal-backdrop);
+}
+
+.dbt-full {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}
+
+.dbt-full-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 44px;
+  padding: 0 var(--space-8) 0 var(--space-8);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-full-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 28px;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbt-full-back:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dbt-full-sep {
+  color: var(--text-faint);
+}
+
+.dbt-full-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dbt-full-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.dbt-full-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-full-field .dbt-picker {
+  width: 300px;
+  flex: none;
+}
+
+.dbt-full-count {
+  margin-left: auto;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-full-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+  touch-action: none;
+}
+
+.dbt-full-canvas:active {
+  cursor: grabbing;
+}
+
+.dbt-full-empty {
+  margin: var(--space-48) auto;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.dbt-full-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.dbt-full-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.dbt-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+}
+
+.dbt-edge--on {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+
+.dbt-node {
+  position: absolute;
+  box-sizing: border-box;
+  transition: opacity var(--motion-fast) var(--motion-easing);
+}
+
+.dbt-node[data-dim] {
+  opacity: 0.45;
+}
+
+.dbt-node-main {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.dbt-node[data-focus] .dbt-node-main {
+  border-color: var(--accent);
+}
+
+.dbt-node[data-selected] .dbt-node-main {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.dbt-node-top {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+}
+
+.dbt-node-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dbt-node[data-focus] .dbt-node-name {
+  font-weight: 600;
+}
+
+.dbt-node-bottom {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+
+.dbt-node-more {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 22px;
+  height: 18px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dbt-node-more--up {
+  left: -12px;
+}
+
+.dbt-node-more--down {
+  right: -12px;
+}
+
+.dbt-full-detail {
+  position: absolute;
+  left: var(--space-16);
+  bottom: var(--space-16);
+  width: min(520px, calc(100% - 140px));
+  max-height: calc(100% - var(--space-32));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  cursor: default;
+}
+
+.dbt-full-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.dbt-full-detail-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.dbt-full-zoom {
+  position: absolute;
+  right: var(--space-16);
+  bottom: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: default;
+}

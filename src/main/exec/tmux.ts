@@ -3,6 +3,9 @@ import { runTmux } from './run'
 // Field delimiter for `-F` format strings. Never `|` — window/branch names can contain it.
 const FS = '\x1f'
 
+/** Windows the app opens to run dbt for a session (exec/dbtRun.ts). Never an agent's pane. */
+export const DBT_WINDOW_PREFIX = 'cr-dbt-'
+
 export interface TmuxPane {
   sessionName: string
   windowId: string
@@ -59,6 +62,10 @@ export async function listPanes(): Promise<TmuxPane[]> {
       // session every poll — this happened for real and created 20+ nested sessions.
       // Our own transport sessions are never a real join target, so exclude them here.
       .filter((p) => !p.sessionName.startsWith('cr-view-'))
+      // The app's own dbt windows sit in a session's worktree. Listed, they'd
+      // make the folder fallback in discovery see two panes at that path and
+      // join neither, so the session turned "external".
+      .filter((p) => !p.windowName.startsWith(DBT_WINDOW_PREFIX))
   )
 }
 

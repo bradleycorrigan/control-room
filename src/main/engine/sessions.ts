@@ -8,6 +8,7 @@ import {
   cpSync,
   type Dirent
 } from 'node:fs'
+import { closeDbtWindow } from '../exec/dbtRun'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID, randomInt, randomBytes } from 'node:crypto'
@@ -1130,7 +1131,10 @@ export async function shelveSessionsInWorktree(worktreePath: string): Promise<vo
     (s) => s.worktreePath.replace(/\/+$/, '') === target && !s.deletedAt && !s.investigation
   )
   if (records.length === 0) return
-  for (const r of records) if (r.tmuxWindowId) await killWindow(r.tmuxWindowId)
+  for (const r of records) {
+    if (r.tmuxWindowId) await killWindow(r.tmuxWindowId)
+    await closeDbtWindow(r.id, r.tmuxSessionName)
+  }
   const ids = new Set(records.map((r) => r.id))
   const now = Date.now()
   mutate((draft) => {
@@ -1188,7 +1192,10 @@ export async function retireSessionsInWorktree(worktreePath: string): Promise<vo
     (s) => s.worktreePath.replace(/\/+$/, '') === target && !s.deletedAt && !s.investigation
   )
   if (records.length === 0) return
-  for (const r of records) if (r.tmuxWindowId) await killWindow(r.tmuxWindowId)
+  for (const r of records) {
+    if (r.tmuxWindowId) await killWindow(r.tmuxWindowId)
+    await closeDbtWindow(r.id, r.tmuxSessionName)
+  }
   const ids = new Set(records.map((r) => r.id))
   const now = Date.now()
   mutate((draft) => {
@@ -1284,6 +1291,7 @@ export async function deleteSession(input: DeleteSessionInput): Promise<DeleteSe
   if (record.tmuxWindowId) {
     await killWindow(record.tmuxWindowId)
   }
+  await closeDbtWindow(record.id, record.tmuxSessionName)
 
   let warning: string | undefined
 
