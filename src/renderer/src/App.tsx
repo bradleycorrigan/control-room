@@ -60,6 +60,7 @@ import { useChatAppearance } from './state/useChatAppearance'
 import { getTheme } from './theme/themes'
 import { useKeyboardMap, isShortcutMod } from './keyboard'
 import { SetupDialog } from './components/SetupDialog'
+import { requestOpenFile } from './screens/tabs/openFileBus'
 
 // Sidebar geometry. The floor is the narrowest the longest project name stays
 // readable at; the ceiling stops the rail eating a window it is only a filter
@@ -848,6 +849,16 @@ function App(): React.JSX.Element {
       await new Promise((resolve) => setTimeout(resolve, 150))
     })
     registerShotScreen('project-detail-files', () => landOnProjectDetail('files'))
+    // The Files tab with a SQL file open, to see syntax colours and the editor's height.
+    registerShotScreen('project-detail-files-open', async () => {
+      await landOnProjectDetail('files')
+      const fixture = (await listProjects()).find((p) => p.name === 'fixture-project')
+      if (!fixture) return
+      setOpenProjectId(fixture.id)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      requestOpenFile(fixture.id, 'config/orders.sql')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    })
     // The Git tab could only ever show the project's main checkout. This is
     // the shot that says the picker offers the session worktrees too.
     registerShotScreen('project-detail-git-picker', async () => {
@@ -2730,7 +2741,7 @@ function App(): React.JSX.Element {
     registerShotScreen('add-rule-dialog', async () => {
       await landOnProjectDetail('rules')
       await new Promise((resolve) => setTimeout(resolve, 300))
-      document.querySelector<HTMLButtonElement>('.rules-tab-add-button')?.click()
+      document.querySelector<HTMLButtonElement>('[data-rules-add]')?.click()
     })
     registerShotScreen('new-skill-dialog', async () => {
       await landOnProjectDetail('skills')

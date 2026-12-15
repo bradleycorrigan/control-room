@@ -514,10 +514,6 @@
    Projects list (plan 3, section 2.2 — cards, not bare rows)
    ========================================================================= */
 
-.projects-list-sort {
-  margin-top: var(--space-32);
-}
-
 .project-card {
   cursor: pointer;
   outline-offset: 2px;

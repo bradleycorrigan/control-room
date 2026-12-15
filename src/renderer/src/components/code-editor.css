@@ -106,3 +106,20 @@
   background: transparent;
   color: var(--text-muted);
 }
+
+/* Fills its parent: the host takes the leftover height and the editor scrolls inside it. */
+.code-editor--fill {
+  flex: 1;
+  min-height: 0;
+}
+
+.code-editor--fill .code-editor-host {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.code-editor--fill .code-editor-host .cm-editor {
+  max-height: none;
+  height: 100%;
+}

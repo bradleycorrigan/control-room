@@ -183,6 +183,10 @@ export interface CodeEditorProps {
   readOnly?: boolean
   /** A line (1-based) to put the cursor on and scroll to when the file opens. */
   line?: number
+  /** Selects the whole of `line` instead of only putting the cursor on it. */
+  selectLine?: boolean
+  /** Grows to the height of its parent and scrolls inside, instead of capping at 70% of the window. */
+  fill?: boolean
 }
 
 /**
@@ -200,7 +204,9 @@ export default function CodeEditor({
   onCancel,
   dirty,
   readOnly = false,
-  line
+  line,
+  selectLine = false,
+  fill = false
 }: CodeEditorProps): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
@@ -288,9 +294,10 @@ export default function CodeEditor({
     })
     view.current = v
     if (line && line > 0) {
-      const at = v.state.doc.line(Math.min(line, v.state.doc.lines)).from
+      const target = v.state.doc.line(Math.min(line, v.state.doc.lines))
+      const at = target.from
       v.dispatch({
-        selection: { anchor: at },
+        selection: selectLine ? { anchor: target.from, head: target.to } : { anchor: at },
         effects: EditorView.scrollIntoView(at, { y: 'center' })
       })
     }
@@ -305,7 +312,7 @@ export default function CodeEditor({
   }, [path, original])
 
   return (
-    <div className="code-editor" data-code-editor={path}>
+    <div className={'code-editor' + (fill ? ' code-editor--fill' : '')} data-code-editor={path}>
       <div ref={host} className="code-editor-host" aria-label={`Edit ${path}`} />
       <div className="code-editor-status">
         <span>

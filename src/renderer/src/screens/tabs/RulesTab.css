@@ -21,19 +21,6 @@
   flex: none;
 }
 
-.rules-tab-add-button {
-  flex: none;
-  font: inherit;
-  font-size: var(--text-caption-size);
-  font-weight: 600;
-  color: var(--accent-fg);
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-8);
-  cursor: pointer;
-}
-
 .rules-tab-muted {
   margin: 0;
   color: var(--text-muted);

@@ -92,6 +92,17 @@ writeFileSync(
   join(repoPath, 'models', 'v2', 'CLAUDE.md'),
   '# models/v2\n\n## Naming\n\nPrefix every model with its layer.\n'
 )
+// A SQL file and a YAML file with comments, strings and keywords, so the Files tab's
+// syntax colours have something to colour.
+mkdirSync(join(repoPath, 'config'), { recursive: true })
+writeFileSync(
+  join(repoPath, 'config', 'orders.sql'),
+  "-- Orders placed in the last 30 days\nselect id, total, 'paid' as status\nfrom orders\nwhere created_at > current_date - 30\norder by total desc;\n"
+)
+writeFileSync(
+  join(repoPath, 'config', 'settings.yml'),
+  '# Fixture settings\nname: shop\nretries: 3\nenabled: true\nregions:\n  - eu\n  - us\n'
+)
 mkdirSync(join(repoPath, 'src'), { recursive: true })
 writeFileSync(join(repoPath, 'src', 'index.js'), "console.log('hello from the fixture project')\n")
 mkdirSync(join(repoPath, '.claude', 'skills', 'demo-skill'), { recursive: true })

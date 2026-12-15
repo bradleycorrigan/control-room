@@ -8,7 +8,8 @@ import {
   type FileTreeEntry
 } from '../../api'
 import { onRequestOpenFile } from './openFileBus'
-import { Input } from '../../components/primitives'
+import { Button, Input } from '../../components/primitives'
+import CodeEditor from '../../components/CodeEditor'
 import { rankFiles, type FileMatch } from '../../lib/fuzzy-files'
 import './FilesTab.css'
 
@@ -44,6 +45,20 @@ function buildTree(entries: FileTreeEntry[]): TreeDir {
     node.files.push(entry.path)
   }
   return root
+}
+
+const TREE_WIDTH_KEY = 'files-tab-tree-width'
+const TREE_DEFAULT = 320
+const TREE_MIN = 200
+
+function readTreeWidth(): number {
+  try {
+    const saved = Number(localStorage.getItem(TREE_WIDTH_KEY))
+    if (Number.isFinite(saved) && saved >= TREE_MIN) return saved
+  } catch {
+    // No storage: use the default.
+  }
+  return TREE_DEFAULT
 }
 
 const MAX_FILE_RESULTS = 50
@@ -106,6 +121,7 @@ function FileResult({
       aria-selected={active}
       tabIndex={-1}
       data-file-result={match.path}
+      title={match.path}
       className={'files-tab-file-result' + (active ? ' files-tab-file-result-active' : '')}
       onClick={onOpen}
       onMouseMove={onHover}
@@ -148,9 +164,44 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
     }
 
     recompute()
+    // The header above can still be settling on the first frame, so measure
+    // once more after it has laid out.
+    const frame = requestAnimationFrame(recompute)
     window.addEventListener('resize', recompute)
-    return () => window.removeEventListener('resize', recompute)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', recompute)
+    }
   }, [])
+
+  // The tree's width: dragged on its right edge, kept between sessions.
+  const [treeWidth, setTreeWidth] = useState(readTreeWidth)
+  const [dragging, setDragging] = useState(false)
+  const startResize = (e: React.PointerEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    const panel = containerRef.current
+    if (!panel) return
+    const box = panel.getBoundingClientRect()
+    const max = Math.max(TREE_MIN, box.width / 2)
+    const widthAt = (clientX: number): number =>
+      Math.round(Math.min(max, Math.max(TREE_MIN, clientX - box.left)))
+    setDragging(true)
+    const onMove = (ev: PointerEvent): void => setTreeWidth(widthAt(ev.clientX))
+    const onUp = (ev: PointerEvent): void => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      setDragging(false)
+      const width = widthAt(ev.clientX)
+      setTreeWidth(width)
+      try {
+        localStorage.setItem(TREE_WIDTH_KEY, String(width))
+      } catch {
+        // Not remembered; the width still holds for this visit.
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
 
   const [entries, setEntries] = useState<FileTreeEntry[]>([])
   const [treeLoading, setTreeLoading] = useState(true)
@@ -173,7 +224,6 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
   // Set when a search result was clicked, so the load-content effect below
   // knows to scroll to and select that line once the content arrives.
   const [jumpLine, setJumpLine] = useState<number | null>(null)
-  const editorRef = useRef<HTMLTextAreaElement>(null)
 
   // Find a file by name: matches every path in the project, not only the
   // folders that are open. ⌘P focuses the box while this tab is showing.
@@ -367,35 +417,6 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
     openFile(match.path, match.line)
   }
 
-  // Once the matched file's content has actually loaded, select the matched
-  // line and scroll it into view — "jumps to a match" (plan 2.2), not just
-  // opens the file from the top.
-  useEffect(() => {
-    if (jumpLine == null) return
-    if (contentLoading || contentError) return
-    const textarea = editorRef.current
-    if (!textarea) return
-
-    const lines = content.split('\n')
-    const targetIndex = Math.min(Math.max(jumpLine - 1, 0), Math.max(lines.length - 1, 0))
-    let charStart = 0
-    for (let i = 0; i < targetIndex; i++) {
-      charStart += lines[i].length + 1
-    }
-    const charEnd = charStart + (lines[targetIndex]?.length ?? 0)
-
-    textarea.focus()
-    textarea.setSelectionRange(charStart, charEnd)
-
-    const style = window.getComputedStyle(textarea)
-    const lineHeight = parseFloat(style.lineHeight) || 20
-    const paddingTop = parseFloat(style.paddingTop) || 0
-    const targetScrollTop = paddingTop + targetIndex * lineHeight - textarea.clientHeight / 2
-    textarea.scrollTop = Math.max(0, targetScrollTop)
-
-    setJumpLine(null)
-  }, [jumpLine, content, contentLoading, contentError])
-
   const dirty = saveState === 'dirty'
 
   return (
@@ -404,7 +425,7 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
       ref={containerRef}
       style={panelHeight != null ? { height: panelHeight } : undefined}
     >
-      <div className="files-tab-tree-pane">
+      <div className="files-tab-tree-pane" style={{ width: treeWidth }}>
         <div className="files-tab-search">
           <Input
             ref={searchInputRef}
@@ -476,6 +497,15 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
         )}
       </div>
 
+      <div
+        className="files-tab-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the file list"
+        data-dragging={dragging || undefined}
+        onPointerDown={startResize}
+      />
+
       <div className="files-tab-editor-pane">
         {!selectedPath && <div className="files-tab-empty-state">Pick a file from the tree.</div>}
 
@@ -495,14 +525,14 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
                 {saveState === 'clean' && 'Saved'}
                 {saveState === 'error' && 'Save failed'}
               </span>
-              <button
-                type="button"
-                className="files-tab-save-button"
+              <Button
+                variant="filled"
+                size="compact"
                 disabled={!dirty || contentLoading || Boolean(contentError)}
                 onClick={handleSave}
               >
                 Save
-              </button>
+              </Button>
             </div>
 
             {saveError && <div className="files-tab-error">{saveError}</div>}
@@ -512,12 +542,18 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
               <div className="files-tab-error">{contentError}</div>
             )}
             {!contentLoading && !contentError && (
-              <textarea
-                ref={editorRef}
-                className="files-tab-textarea"
+              <CodeEditor
+                key={selectedPath}
+                path={selectedPath}
                 value={content}
-                onChange={(e) => handleContentChange(e.target.value)}
-                spellCheck={false}
+                original={null}
+                onChange={handleContentChange}
+                onSave={() => void handleSave()}
+                onCancel={() => {}}
+                dirty={dirty}
+                line={jumpLine ?? undefined}
+                selectLine
+                fill
               />
             )}
           </>
@@ -559,6 +595,7 @@ function TreeDirView({
               className="files-tab-tree-dir"
               style={{ paddingLeft: 8 + depth * 14 }}
               onClick={() => onToggleDir(childPath)}
+              title={childPath}
               aria-expanded={!isCollapsed}
             >
               <span className="files-tab-tree-caret">{isCollapsed ? '▸' : '▾'}</span>
@@ -588,6 +625,7 @@ function TreeDirView({
             className={'files-tab-tree-file' + (isSelected ? ' files-tab-tree-file-selected' : '')}
             style={{ paddingLeft: 8 + depth * 14 }}
             onClick={() => onSelectFile(relPath)}
+            title={relPath}
             aria-current={isSelected ? 'true' : undefined}
           >
             {name}

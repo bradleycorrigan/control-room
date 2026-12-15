@@ -157,9 +157,10 @@ export default function RulesTab({ projectId, pushToast }: Props): React.JSX.Ele
         >
           Suggest rules
         </Button>
-        <button
-          type="button"
-          className="rules-tab-add-button"
+        <Button
+          variant="filled"
+          size="compact"
+          data-rules-add
           onClick={() => {
             setAddText(undefined)
             setAddingSuggestion(null)
@@ -167,7 +168,7 @@ export default function RulesTab({ projectId, pushToast }: Props): React.JSX.Ele
           }}
         >
           Add to rules…
-        </button>
+        </Button>
       </div>
 
       {suggest.status !== 'idle' && (

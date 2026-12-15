@@ -7399,6 +7399,19 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               ),
             `title ${$('.projects-list-title')?.textContent ?? 'none'}`
           )
+          {
+            const sort = $('.projects-list-sort .cr-segmented')?.getBoundingClientRect()
+            const add = $$('.projects-list-header-buttons button')
+              .find((b) => b.textContent?.trim() === 'Add project')
+              ?.getBoundingClientRect()
+            await check(
+              'the sort control and Add project are the same height and on one centre line',
+              Boolean(sort && add) &&
+                Math.abs(sort!.height - add!.height) < 3 &&
+                Math.abs(sort!.top + sort!.height / 2 - (add!.top + add!.height / 2)) < 1.5,
+              `sort ${sort?.top}/${sort?.height}; add ${add?.top}/${add?.height}`
+            )
+          }
 
           const fixtureCard = (): HTMLElement | null =>
             $$('.project-row-name')
@@ -8553,6 +8566,18 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           Boolean(byText('.rules-pane button', 'Edit')),
           $('.rules-pane-head')?.textContent ?? ''
         )
+        {
+          const heights = [
+            $('.rules-tab-toolbar .cr-button--outlined'),
+            $('[data-rules-add]'),
+            byText('.rules-pane button', 'Edit')
+          ].map((b) => Math.round(b?.getBoundingClientRect().height ?? -1))
+          await check(
+            'the Rules toolbar buttons and the file card Edit button are the same height',
+            heights.every((h) => h === heights[0] && h > 0),
+            heights.join(',')
+          )
+        }
         await click(byText('.rules-pane button', 'Edit'))
         await until(() => Boolean($('.rules-editor')), 2000)
         const editor = $<HTMLTextAreaElement>('.rules-editor')
@@ -8808,6 +8833,63 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await until(() => $('.files-tab-editor-path')?.textContent === 'src/index.js', 3000),
           $('.files-tab-editor-path')?.textContent ?? 'no file open'
         )
+        await check(
+          'the file opens in the code editor, not a plain text box',
+          Boolean($('.files-tab-editor-pane .cm-editor')) && !$('.files-tab-textarea')
+        )
+        await key('Escape')
+        for (const name of ['orders.sql', 'settings.yml']) {
+          await click($('.files-tab-search-input'))
+          await typeText(name)
+          await key('Enter')
+          await until(() => $('.files-tab-editor-path')?.textContent?.endsWith(name) ?? false, 3000)
+          await until(() => $$('.files-tab-editor-pane .cm-line span').length > 0, 3000)
+          const base = getComputedStyle($('.files-tab-editor-pane .cm-content') as Element).color
+          const coloured = $$('.files-tab-editor-pane .cm-line span').filter(
+            (el) => getComputedStyle(el).color !== base
+          )
+          await check(
+            `${name} shows syntax colours`,
+            coloured.length >= 3,
+            `${coloured.length} coloured tokens`
+          )
+        }
+        {
+          const panel = $('.files-tab')?.getBoundingClientRect()
+          const editor = $('.files-tab-editor-pane .code-editor')?.getBoundingClientRect()
+          await check(
+            'the editor runs down to the bottom of the Files panel and the panel to the window',
+            Boolean(panel && editor) &&
+              Math.abs(panel!.bottom - editor!.bottom) < 2 &&
+              panel!.bottom > window.innerHeight - 40,
+            `panel bottom ${panel?.bottom}; editor bottom ${editor?.bottom}; window ${window.innerHeight}`
+          )
+          const tree = (): number =>
+            Math.round($('.files-tab-tree-pane')?.getBoundingClientRect().width ?? 0)
+          const before = tree()
+          const grip = $('.files-tab-resize')?.getBoundingClientRect()
+          if (grip) {
+            const y = Math.round(grip.top + 200)
+            const x = Math.round(grip.left + grip.width / 2)
+            await input({ type: 'mouseMove', x, y })
+            await input({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+            await input({ type: 'mouseMove', x: x + 60, y })
+            await input({ type: 'mouseUp', x: x + 60, y, button: 'left', clickCount: 1 })
+            await settle()
+          }
+          const after = tree()
+          await check(
+            'dragging the edge of the file list widens it, and the width is remembered',
+            after > before + 30 && localStorage.getItem('files-tab-tree-width') === String(after),
+            `before ${before}; after ${after}; saved ${localStorage.getItem('files-tab-tree-width')}`
+          )
+          // Back to the default so later sections start from the same layout.
+          localStorage.setItem('files-tab-tree-width', String(before))
+          await check(
+            'a tree row carries its full path as a title',
+            $$('.files-tab-tree-file').every((el) => Boolean(el.getAttribute('title')))
+          )
+        }
         await key('Escape')
       }
     },
@@ -12781,8 +12863,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await wait(500)
         }
         await openTab('Rules')
-        await until(() => Boolean($('.rules-tab-add-button')), 4000)
-        await click($('.rules-tab-add-button'))
+        await until(() => Boolean($('[data-rules-add]')), 4000)
+        await click($('[data-rules-add]'))
         await until(() => Boolean($('.cr-command-bar')), 2000)
         const bar = (): HTMLElement | null => $('.cr-command-bar')
         const barTop = bar()?.getBoundingClientRect().top ?? 9999
@@ -12804,12 +12886,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('Escape')
         await until(() => !bar(), 2000)
         await check('Esc closes the bar', !bar())
-        await click($('.rules-tab-add-button'))
+        await click($('[data-rules-add]'))
         await until(() => Boolean(bar()), 2000)
         await click($('.cr-command-bar-away'))
         await until(() => !bar(), 2000)
         await check('clicking away closes the bar without saving', !bar() && !$('.toast-message'))
-        await click($('.rules-tab-add-button'))
+        await click($('[data-rules-add]'))
         await until(() => Boolean(bar()), 2000)
         await typeText('- check the bar saves on Enter')
         await key('Enter')
