@@ -4528,6 +4528,33 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         fill($<HTMLTextAreaElement>('.cr-chat-input'), '')
 
+        // ↑ and ↓ in the box step through what you've sent, as in a shell:
+        // ↑ goes further back each time, ↓ comes forward to an empty box.
+        {
+          const box = (): HTMLTextAreaElement | null => $<HTMLTextAreaElement>('.cr-chat-input')
+          const mine = $$('[data-chat-view] .cr-chat-you-text').length
+          box()?.focus()
+          await key('Up')
+          const newest = box()?.value ?? ''
+          await key('Up')
+          const older = box()?.value ?? ''
+          await key('Down')
+          const back = box()?.value ?? ''
+          await key('Down')
+          const empty = box()?.value ?? ''
+          await check(
+            '↑ steps back through every message you sent, ↓ comes forward to an empty box',
+            mine >= 2 &&
+              newest !== '' &&
+              older !== '' &&
+              older !== newest &&
+              back === newest &&
+              empty === '',
+            `${mine} of yours; ↑ "${newest.slice(0, 30)}", ↑ "${older.slice(0, 30)}", ↓ "${back.slice(0, 30)}", ↓ "${empty.slice(0, 30)}"`
+          )
+          fill(box(), '')
+        }
+
         // Send shows the message at once, looking sent, and clears the box:
         // delivering it to the terminal takes over a second. (A shell comment,
         // so the fixture's shell pane does nothing with it.)
@@ -11476,6 +11503,83 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     // ---- dbt lineage ----
     // After Status dots: opening the Errored session here acknowledges its
     // error, and that section needs it still showing.
+    // ---- New session box: a branch whose worktree is already there ----
+    {
+      name: 'Resume from the New session box',
+      run: async () => {
+        type Project = { id: string; name: string }
+        type Created = { ok: boolean; error?: string; record?: { id: string } }
+        const projects = await api.invoke<Project[]>('projects:list')
+        const project = projects.find((p) => p.id !== 'general')
+        const run = Date.now().toString(36)
+        const branchName = `again-${run}`
+        const title = `again ${run}`
+        const made = await api.invoke<Created>('sessions:create', {
+          creationId: crypto.randomUUID(),
+          projectId: project?.id ?? 'fixture-project',
+          branch: branchName,
+          basedOn: 'new',
+          title
+        })
+        const id = made.record?.id ?? ''
+        await check('a session to come back to', made.ok && Boolean(id), made.error ?? '')
+        try {
+          await ctx.goTo('home')
+          await wait(600)
+          if (project && !/fixture/.test($('.home-project-chip')?.textContent ?? '')) {
+            await click($('.home-add-project-pill'))
+            await until(() => Boolean(byText('.home-composer-popover-item', project.name)))
+            await click(byText('.home-composer-popover-item', project.name))
+          }
+          await until(() => Boolean(byText('.home-composer .cr-segmented button', 'New worktree')))
+          const worktreeOption = byText('.home-composer .cr-segmented button', 'New worktree')
+          if (worktreeOption?.getAttribute('aria-selected') !== 'true') await click(worktreeOption)
+          await until(() => Boolean($('.home-branch-input')))
+          setText($<HTMLInputElement>('.home-branch-input'), branchName)
+          setText($<HTMLTextAreaElement>('.home-composer-input'), 'Carry on from here')
+          await settle()
+          await click($('.home-composer-start button'))
+          const resume = (): HTMLElement | null =>
+            byText('.home-composer-existing button', 'Resume that session') ?? null
+          await check(
+            'a branch whose worktree is already there says so, and offers its session',
+            (await until(() => Boolean(resume()), 6000)) &&
+              /already exists, from an earlier session/.test(
+                $('.home-composer-error')?.textContent ?? ''
+              ),
+            $('.home-composer-error')?.textContent ?? 'no message'
+          )
+          setText($<HTMLInputElement>('.home-branch-input'), `${branchName}-x`)
+          await settle()
+          await check('typing another branch takes the offer away', !resume())
+          setText($<HTMLInputElement>('.home-branch-input'), branchName)
+          await settle()
+          // A session can't be restarted within 5s of starting (TRANSITION_GUARD_MS
+          // in exec/claude.ts), and this one was made moments ago.
+          await wait(5500)
+          await click(resume())
+          await check(
+            'Resume opens that session',
+            await until(
+              () => ($('.session-detail-header')?.textContent ?? '').includes(title),
+              8000
+            ),
+            $('.session-detail-header')?.textContent?.slice(0, 80) ??
+              `no session open; ${$('.home-composer-error')?.textContent ?? 'no error shown'}`
+          )
+          await check(
+            'the box is cleared once it has gone',
+            ($<HTMLTextAreaElement>('.home-composer-input')?.value ?? '') === ''
+          )
+        } finally {
+          if ($('.session-detail-header [aria-label^="Close tab"]'))
+            await click($('.session-detail-header [aria-label^="Close tab"]'))
+          if (id)
+            await api.invoke('sessions:delete', id, { removeWorktree: true, discardChanges: true })
+          await ctx.refreshSessions()
+        }
+      }
+    },
     {
       name: 'dbt lineage',
       run: async () => {

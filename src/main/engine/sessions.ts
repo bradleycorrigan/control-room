@@ -241,6 +241,35 @@ export interface CreateSessionResult {
   ok: boolean
   error?: string
   record?: SessionRecord
+  /** When the branch's worktree is already there: the session that last ran in it, to resume instead. */
+  existingSessionId?: string
+}
+
+/** The most recent session that ran in this worktree and wasn't deleted. */
+export function sessionInWorktree(worktreePath: string): SessionRecord | null {
+  return (
+    getState()
+      .sessions.filter((s) => s.worktreePath === worktreePath && !s.deletedAt)
+      .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
+  )
+}
+
+/**
+ * Types a message into a pane once the agent there is ready for one. Not
+ * awaited by callers: the agent can take several seconds to start.
+ */
+export async function deliverWhenReady(
+  paneId: string,
+  prompt: string,
+  inDevContainer = false
+): Promise<void> {
+  const wait = inDevContainer ? DEV_CONTAINER_PROMPT_WAIT_TIMEOUT_MS : PROMPT_WAIT_TIMEOUT_MS
+  if (!(await waitForPrompt(paneId, wait))) {
+    log.warn('sessions: agent never reached a prompt, message not sent', { paneId })
+    return
+  }
+  const delivered = await pastePrompt(paneId, prompt)
+  if (!delivered.ok) log.warn('sessions: message not taken', { error: delivered.error })
 }
 
 interface WriteWorkspaceFileResult {
@@ -648,9 +677,12 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
       // path — a filesystem location they never typed, with no hint that the
       // branch name was the thing to change, and no way to tell it apart from
       // a disk error.
-      const error = `A worktree for '${branch}' already exists. Pick a different branch name, or resume that session from History.`
+      const existing = sessionInWorktree(target)
+      const error = existing
+        ? `A worktree for '${branch}' already exists, from an earlier session.`
+        : `A worktree for '${branch}' already exists. Pick a different branch name.`
       emitProgress(creationId, 'validate', false, error)
-      return { ok: false, error }
+      return { ok: false, error, existingSessionId: existing?.id }
     }
     emitProgress(creationId, 'validate', true)
 
@@ -691,9 +723,12 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
     }
 
     if (branchIsNew && existsSync(target)) {
-      const error = `A worktree for '${branch}' already exists. Pick a different branch name, or resume that session from History.`
+      const existing = sessionInWorktree(target)
+      const error = existing
+        ? `A worktree for '${branch}' already exists, from an earlier session.`
+        : `A worktree for '${branch}' already exists. Pick a different branch name.`
       emitProgress(creationId, 'worktree', false, error)
-      return { ok: false, error }
+      return { ok: false, error, existingSessionId: existing?.id }
     }
 
     // A branch already checked out elsewhere (main, in another session's

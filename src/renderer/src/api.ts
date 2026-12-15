@@ -272,6 +272,20 @@ export interface CreateSessionResult {
   ok: boolean
   error?: string
   record?: SessionRecord
+  /** When the branch's worktree is already there: the session that last ran in it. */
+  existingSessionId?: string
+}
+
+/**
+ * Carry on in an earlier session with a new message: sent straight in if its
+ * agent is running, else after resuming it.
+ */
+export function continueWithSession(
+  id: string,
+  prompt: string,
+  attachmentPaths: string[]
+): Promise<{ ok: boolean; error?: string; record?: SessionRecord }> {
+  return window.api.invoke('sessions:continueWith', id, prompt, attachmentPaths)
 }
 
 export function createSession(input: CreateSessionInput): Promise<CreateSessionResult> {

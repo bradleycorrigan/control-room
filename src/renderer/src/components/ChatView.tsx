@@ -586,7 +586,7 @@ export default function ChatView({
         <Composer
           paneId={paneId}
           working={working}
-          lastSent={yours[yours.length - 1] ?? null}
+          history={yours}
           onSend={(text, paths) => {
             // While Claude works the message joins the queue; otherwise it goes.
             if (working) {
@@ -1903,12 +1903,13 @@ function useSlashMenu(text: string): {
 function Composer({
   paneId,
   working,
-  lastSent,
+  history,
   onSend
 }: {
   paneId: string | null
   working: boolean
-  lastSent: string | null
+  /** What you've sent in this session, oldest first: ↑ and ↓ step through it. */
+  history: string[]
   /** Takes a message with words; it shows at once and is delivered from there. */
   onSend: (text: string, paths: string[]) => void
 }): React.JSX.Element {
@@ -1933,6 +1934,12 @@ function Composer({
     }
   }
   const [sending, setSending] = useState(false)
+  // Which sent message ↑/↓ has put in the box, as in a shell. Only while the
+  // box still holds it word for word: once you edit it, the arrows move the
+  // caret again.
+  const [recall, setRecall] = useState<number | null>(null)
+  const recalling = recall !== null && history[recall] === text
+  const lastSent = history[history.length - 1] ?? null
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const slash = useSlashMenu(text)
@@ -2037,10 +2044,24 @@ function Composer({
             } else if (e.key === 'Escape' && working) {
               e.preventDefault()
               interrupt()
-            } else if (e.key === 'ArrowUp' && !text && lastSent) {
-              // As in the terminal: ↑ in an empty box brings back what you last sent.
+            } else if (e.key === 'ArrowUp' && history.length && (!text || recalling)) {
+              // As in the terminal: ↑ in an empty box brings back what you last
+              // sent, and each ↑ after it goes one message further back.
               e.preventDefault()
-              setText(lastSent)
+              const at = recalling ? Math.max(0, recall - 1) : history.length - 1
+              setRecall(at)
+              setText(history[at])
+            } else if (e.key === 'ArrowDown' && recalling) {
+              // ↓ comes forward again, and past your newest message back to an empty box.
+              e.preventDefault()
+              const at = recall + 1
+              if (at < history.length) {
+                setRecall(at)
+                setText(history[at])
+              } else {
+                setRecall(null)
+                setText('')
+              }
             }
           }}
         />
@@ -2102,6 +2123,10 @@ function Composer({
               {working ? (
                 <>
                   <kbd>Esc</kbd> to stop
+                </>
+              ) : recalling ? (
+                <>
+                  <kbd>↑</kbd> <kbd>↓</kbd> for your other messages
                 </>
               ) : !text && lastSent ? (
                 <>

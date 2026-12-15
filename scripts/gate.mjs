@@ -318,7 +318,7 @@ results.push(...(await Promise.all(staticRuns)))
 // cycle" and the two cycle sections before it sit together and last in their
 // shard: they close the fixture's current cycle.
 const PAGE_SHARDS = [
-  ['Backlog', 'Ticket bar filter', 'Status dots', 'dbt lineage'],
+  ['Backlog', 'Ticket bar filter', 'Status dots', 'dbt lineage', 'Resume from the New session box'],
   [
     'Session: header',
     'Terminal settings',

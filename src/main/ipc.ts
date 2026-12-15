@@ -49,7 +49,8 @@ import {
   isTransitionGuarded,
   isResuming,
   stopBackgroundAgent,
-  killProcess
+  killProcess,
+  type ResumeSessionResult
 } from './exec/claude'
 import {
   listWorktrees,
@@ -149,11 +150,13 @@ import type { JiraCreateInput, BacklogPrefs } from './exec/jira'
 import {
   carryClaudeLocalSettings,
   createSession,
+  deliverWhenReady,
   forkSession,
   deleteSession,
   removeWorktreeFully,
   retireSessionsInWorktree,
   restoreWorktree,
+  withAttachments,
   type CreateSessionInput,
   type DeleteSessionInput
 } from './engine/sessions'
@@ -1680,7 +1683,7 @@ export function registerIpcHandlers(): void {
   // session is already in flight or the session transitioned moments ago;
   // the renderer should disable the control on those same preconditions
   // (ATTACH_LOCK_FREE in preconditions.ts) rather than let this reject.
-  ipcMain.handle('sessions:resume', async (_evt, id: string) => {
+  const resumeRecord = async (id: string): Promise<ResumeSessionResult> => {
     const record = getState().sessions.find((s) => s.id === id)
     if (!record) return { ok: false, error: 'session not found' }
     // Enforced here as well as hidden in the UI: a deleted session's worktree
@@ -1753,14 +1756,52 @@ export function registerIpcHandlers(): void {
     }
 
     return result
-  })
+  }
+  ipcMain.handle('sessions:resume', (_evt, id: string) => resumeRecord(id))
+
+  // The New session box, when the branch typed already has a worktree from an
+  // earlier session: carry on in that session with the message typed. A
+  // session whose agent is still running gets the message straight away;
+  // one that has stopped is resumed first, and gets it once it's ready.
+  ipcMain.handle(
+    'sessions:continueWith',
+    async (
+      _evt,
+      id: string,
+      prompt: string,
+      attachmentPaths: string[] = []
+    ): Promise<ResumeSessionResult & { record?: SessionRecord }> => {
+      const record = getState().sessions.find((s) => s.id === id)
+      if (!record) return { ok: false, error: 'session not found' }
+      const message = withAttachments(prompt, attachmentPaths)
+      const pane = record.tmuxPaneId
+        ? (await listPanes()).find((p) => p.paneId === record.tmuxPaneId)
+        : undefined
+      if (pane && !SHELL_COMMANDS.has(pane.paneCommand)) {
+        if (message) void deliverWhenReady(pane.paneId, message, !!record.devContainer)
+        return { ok: true, record }
+      }
+      // Nothing to resume (its agent never got as far as a conversation):
+      // start a fresh one in the same worktree instead.
+      const result =
+        record.claudeSessionId || record.originalClaudeSessionId
+          ? await resumeRecord(id)
+          : await relaunchRecord(id, 'new')
+      if (result.ok && result.tmuxPaneId && message)
+        void deliverWhenReady(result.tmuxPaneId, message, !!record.devContainer)
+      return { ...result, record: getState().sessions.find((s) => s.id === id) }
+    }
+  )
 
   // Start Claude again in a session whose Claude has exited (Ctrl-C, /exit,
   // a crash). 'new' is a fresh conversation, 'resume' carries on the last one.
   // Typed into the session's own pane when it's still open at a shell prompt
   // — never into a pane something else is running in — else a new window in
   // the same worktree.
-  ipcMain.handle('sessions:relaunch', async (_evt, id: string, mode: 'new' | 'resume') => {
+  const relaunchRecord = async (
+    id: string,
+    mode: 'new' | 'resume'
+  ): Promise<ResumeSessionResult> => {
     const state = getState()
     const record = state.sessions.find((s) => s.id === id)
     if (!record) return { ok: false, error: 'session not found' }
@@ -1836,7 +1877,10 @@ export function registerIpcHandlers(): void {
       triggerImmediateTick()
     }
     return result
-  })
+  }
+  ipcMain.handle('sessions:relaunch', (_evt, id: string, mode: 'new' | 'resume') =>
+    relaunchRecord(id, mode)
+  )
 
   // Clipboard handlers (plan 4 Part 4) — the renderer never touches the OS
   // clipboard itself, it sends the session id and main resolves the real

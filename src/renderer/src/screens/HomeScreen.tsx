@@ -26,6 +26,7 @@ import {
   Textarea
 } from '../components/primitives'
 import {
+  continueWithSession,
   createSession,
   linkSessionToTicket,
   getAppSettings,
@@ -348,6 +349,9 @@ export default function HomeScreen({
   const projectMenuAnchor = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The branch typed already has a worktree from an earlier session: that
+  // session, offered as the way on. Shown only while the same branch is typed.
+  const [existing, setExisting] = useState<{ id: string; branch: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const attach = useAttachments(setError)
   const attachments = attach.chips
@@ -565,12 +569,39 @@ export default function HomeScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Resume the earlier session in that worktree and hand it the message typed.
+  const continueExisting = async (id: string): Promise<void> => {
+    setBusy(true)
+    try {
+      const result = await continueWithSession(
+        id,
+        attach.withArtifacts(prompt.trim()),
+        attach.readyPaths()
+      )
+      if (!result.ok || !result.record) {
+        setError(result.error ?? 'Could not resume that session.')
+        setExisting(null)
+        return
+      }
+      setError(null)
+      setExisting(null)
+      setPrompt('')
+      setBranch('')
+      attach.clear()
+      if (background) setNotice('Resumed that session.')
+      else onSessionCreated?.(result.record, groupChoice)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const submit = useCallback(async () => {
     const text = prompt.trim()
     if ((!text && attachments.length === 0) || busy || hasPendingAttachments) return
 
     setBusy(true)
     setError(null)
+    setExisting(null)
     setNotice(null)
     const creationId = crypto.randomUUID()
 
@@ -616,6 +647,8 @@ export default function HomeScreen({
 
       if (!result.ok || !result.record) {
         setError(result.error ?? 'Failed to start the session.')
+        if (result.existingSessionId)
+          setExisting({ id: result.existingSessionId, branch: branch.trim() })
         return
       }
 
@@ -644,6 +677,7 @@ export default function HomeScreen({
     busy,
     setBusy,
     setError,
+    setExisting,
     setNotice,
     attach,
     attachments,
@@ -1094,6 +1128,23 @@ export default function HomeScreen({
         )}
 
         {error && <p className="home-composer-error">{error}</p>}
+        {error && existing && existing.branch === branch.trim() && (
+          <div className="home-composer-existing">
+            <Button
+              variant="filled"
+              size="compact"
+              disabled={busy}
+              onClick={() => void continueExisting(existing.id)}
+            >
+              Resume that session
+            </Button>
+            <span className="home-composer-existing-hint">
+              {prompt.trim()
+                ? 'Your message goes to it once it’s ready.'
+                : 'Or pick a different branch name.'}
+            </span>
+          </div>
+        )}
         {notice && <p className="home-composer-notice">{notice}</p>}
 
         {variant === 'page' && (
