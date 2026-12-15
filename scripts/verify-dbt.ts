@@ -233,6 +233,55 @@ async function onDisk(): Promise<void> {
     )
     const placed = placeColumns(all)
     check('layout: one column per layer', placed.cols === 4, String(placed.cols))
+    const colOf = new Map(placed.placed.map((x) => [x.id, x.col]))
+    check(
+      'layout: a model sits next to its nearest child, not out at the far left',
+      colOf.get('countries') === colOf.get('orders')! - 1,
+      `countries ${colOf.get('countries')}, orders ${colOf.get('orders')}`
+    )
+    check(
+      'layout: every line runs left to right',
+      all.edges.every(([p, c]) => colOf.get(p)! < colOf.get(c)!)
+    )
+    const overlap = placed.placed.some((a) =>
+      placed.placed.some((b) => a !== b && a.col === b.col && Math.abs(a.row - b.row) < 0.999)
+    )
+    check('layout: no two models overlap in a column', !overlap)
+    // A wide fan: three parents into two children, crossed by name order.
+    const fan = {
+      nodes: ['a', 'b', 'c', 'x', 'y'].map((id) => ({ ...g.nodes[0], id, name: id })),
+      edges: [
+        ['a', 'y'],
+        ['b', 'x'],
+        ['c', 'y'],
+        ['a', 'x']
+      ] as Array<[string, string]>
+    }
+    const fanNb = neighbourhood(
+      fan,
+      adjacency(fan),
+      'x',
+      'all',
+      'all',
+      new Set(['a', 'b', 'c', 'x', 'y']),
+      new Set(['a', 'b', 'c', 'x', 'y'])
+    )
+    const fanPlaced = placeColumns(fanNb)
+    check('layout: every model of a fan is placed', fanPlaced.placed.length === 5)
+    const skip = {
+      nodes: ['p', 'm', 'q'].map((id) => ({ ...g.nodes[0], id, name: id })),
+      edges: [
+        ['p', 'm'],
+        ['m', 'q'],
+        ['p', 'q']
+      ] as Array<[string, string]>
+    }
+    const skipPlaced = placeColumns(neighbourhood(skip, adjacency(skip), 'q', 'all', 'all'))
+    check(
+      'layout: a line that skips a column bends through it',
+      skipPlaced.bends.get('p>q')?.length === 1 && skipPlaced.bends.get('p>m')?.length === 0,
+      JSON.stringify([...skipPlaced.bends])
+    )
     check(
       'line: a source reaches only its own chain',
       [...lineOf(all, 'stg_customers')].sort().join() ===

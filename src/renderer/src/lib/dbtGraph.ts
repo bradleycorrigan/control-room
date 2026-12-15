@@ -149,45 +149,185 @@ export interface Placed {
   row: number
 }
 
+export interface Layout {
+  placed: Placed[]
+  /** For each edge, keyed `parent>child`, the bends a long line passes through on the way. */
+  bends: Map<string, Array<{ col: number; row: number }>>
+  cols: number
+  rows: number
+}
+
+/** A line that skips columns gets a bend point in each column it crosses, a fraction of a row tall. */
+const BEND_H = 0.3
+const SWEEPS = 12
+/** Past this many lines, counting crossings costs more than it saves. */
+const COUNT_LIMIT = 3000
+
 /**
- * Columns by rank, and within a column an order that keeps lines short: each
- * node sits near the average row of the neighbours already placed (two sweeps).
+ * Columns left to right, laid out so lines cross as little as possible:
+ * - Each model sits one column left of its nearest child, so a source that
+ *   feeds the focus directly sits next to it, not out at the far left.
+ * - A line that skips columns bends through a gap in each one it crosses,
+ *   instead of running behind the models in between.
+ * - Within a column, models are ordered by where their neighbours are
+ *   (several sweeps, keeping the order with the fewest crossings), then
+ *   nudged up or down to line up with them.
  */
-export function placeColumns(n: Neighbourhood): { placed: Placed[]; cols: number; rows: number } {
-  const ranks = [...new Set(n.layer.values())].sort((a, b) => a - b)
-  const colOf = new Map(ranks.map((r, i) => [r, i]))
-  const columns: string[][] = ranks.map(() => [])
-  for (const id of n.nodes.keys()) columns[colOf.get(n.layer.get(id) ?? 0)!].push(id)
-  for (const c of columns) c.sort()
-  const neighbours = new Map<string, string[]>()
+export function placeColumns(n: Neighbourhood): Layout {
+  const ids = [...n.nodes.keys()]
+  const childrenOf = new Map<string, string[]>()
   for (const [p, c] of n.edges) {
-    if (!neighbours.has(p)) neighbours.set(p, [])
-    if (!neighbours.has(c)) neighbours.set(c, [])
-    neighbours.get(p)!.push(c)
-    neighbours.get(c)!.push(p)
+    if (!childrenOf.has(p)) childrenOf.set(p, [])
+    childrenOf.get(p)!.push(c)
   }
-  const rowOf = new Map<string, number>()
-  const assign = (): void => columns.forEach((c) => c.forEach((id, i) => rowOf.set(id, i)))
-  assign()
-  for (let sweep = 0; sweep < 4; sweep++) {
-    const order = sweep % 2 === 0 ? columns : [...columns].reverse()
-    for (const col of order) {
-      const score = (id: string): number => {
-        const ns = (neighbours.get(id) ?? []).map((x) => rowOf.get(x) ?? 0)
-        return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : (rowOf.get(id) ?? 0)
+  // Pull each model right, up against its nearest child.
+  const layer = new Map(ids.map((id) => [id, n.layer.get(id) ?? 0]))
+  const byLayerDesc = [...ids].sort((a, b) => layer.get(b)! - layer.get(a)!)
+  for (const id of byLayerDesc) {
+    const kids = (childrenOf.get(id) ?? [])
+      .map((c) => layer.get(c)!)
+      .filter((l) => l > layer.get(id)!)
+    if (kids.length) layer.set(id, Math.max(layer.get(id)!, Math.min(...kids) - 1))
+  }
+  const ranks = [...new Set(layer.values())].sort((a, b) => a - b)
+  const colOf = new Map(ranks.map((r, i) => [r, i]))
+  const col = new Map(ids.map((id) => [id, colOf.get(layer.get(id)!)!]))
+
+  // Split long lines into one step per column, through bend points.
+  const height = new Map<string, number>(ids.map((id) => [id, 1]))
+  const steps: Array<[string, string]> = []
+  const chains = new Map<string, string[]>()
+  for (const [p, c] of n.edges) {
+    const from = col.get(p)!
+    const to = col.get(c)!
+    if (to <= from) continue // a cycle: drawn straight, no bends
+    const chain: string[] = []
+    let prev = p
+    for (let k = from + 1; k < to; k++) {
+      const d = `~${p}>${c}#${k}`
+      col.set(d, k)
+      height.set(d, BEND_H)
+      chain.push(d)
+      steps.push([prev, d])
+      prev = d
+    }
+    steps.push([prev, c])
+    chains.set(`${p}>${c}`, chain)
+  }
+  const cols = Math.max(1, ...[...col.values()].map((c) => c + 1))
+  const columns: string[][] = Array.from({ length: cols }, () => [])
+  for (const [id, c] of col) columns[c].push(id)
+  for (const c of columns) c.sort()
+  const ups = new Map<string, string[]>()
+  const downs = new Map<string, string[]>()
+  for (const [p, c] of steps) {
+    if (!downs.has(p)) downs.set(p, [])
+    if (!ups.has(c)) ups.set(c, [])
+    downs.get(p)!.push(c)
+    ups.get(c)!.push(p)
+  }
+
+  // Order within columns.
+  const index = new Map<string, number>()
+  const reindex = (): void => columns.forEach((c) => c.forEach((id, i) => index.set(id, i)))
+  reindex()
+  const crossings = (): number => {
+    let total = 0
+    for (let k = 0; k + 1 < cols; k++) {
+      const pairs: Array<[number, number]> = []
+      for (const id of columns[k])
+        for (const d of downs.get(id) ?? [])
+          if (col.get(d) === k + 1) pairs.push([index.get(id)!, index.get(d)!])
+      for (let i = 0; i < pairs.length; i++)
+        for (let j = i + 1; j < pairs.length; j++)
+          if ((pairs[i][0] - pairs[j][0]) * (pairs[i][1] - pairs[j][1]) < 0) total++
+    }
+    return total
+  }
+  const counting = steps.length <= COUNT_LIMIT
+  let best = columns.map((c) => [...c])
+  let bestCount = counting ? crossings() : Infinity
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    const down = sweep % 2 === 0
+    const order = down ? columns.slice(1) : columns.slice(0, -1).reverse()
+    for (const c of order) {
+      const score = new Map<string, number>()
+      for (const id of c) {
+        const ns = ((down ? ups : downs).get(id) ?? [])
+          .map((x) => index.get(x)!)
+          .sort((a, b) => a - b)
+        // The median, not the mean: one far-off neighbour doesn't drag a model away.
+        score.set(
+          id,
+          ns.length ? (ns[(ns.length - 1) >> 1] + ns[ns.length >> 1]) / 2 : index.get(id)!
+        )
       }
-      col.sort((a, b) => score(a) - score(b) || a.localeCompare(b))
-      col.forEach((id, i) => rowOf.set(id, i))
+      c.sort((a, b) => score.get(a)! - score.get(b)! || index.get(a)! - index.get(b)!)
+      c.forEach((id, i) => index.set(id, i))
+    }
+    if (counting) {
+      const now = crossings()
+      if (now < bestCount) {
+        bestCount = now
+        best = columns.map((c) => [...c])
+      }
     }
   }
-  const rows = Math.max(1, ...columns.map((c) => c.length))
-  const placed: Placed[] = []
-  columns.forEach((c, ci) => {
-    // Centre short columns against the tallest.
-    const offset = (rows - c.length) / 2
-    c.forEach((id, i) => placed.push({ id, col: ci, row: i + offset }))
-  })
-  return { placed, cols: columns.length, rows }
+  if (counting) {
+    best.forEach((c, i) => (columns[i] = c))
+    reindex()
+  }
+
+  // Rows: stack each column, then nudge every model towards its neighbours
+  // without letting two overlap or swap.
+  const y = new Map<string, number>()
+  for (const c of columns) {
+    let at = 0
+    for (const id of c) {
+      const h = height.get(id)!
+      y.set(id, at + h / 2)
+      at += h
+    }
+    const shift = at / 2
+    for (const id of c) y.set(id, y.get(id)! - shift)
+  }
+  const gap = (a: string, b: string): number => (height.get(a)! + height.get(b)!) / 2
+  for (let pass = 0; pass < 8; pass++) {
+    const down = pass % 2 === 0
+    const order = down ? columns : [...columns].reverse()
+    for (const c of order) {
+      const want = c.map((id) => {
+        const ns = [...(ups.get(id) ?? []), ...(downs.get(id) ?? [])].map((x) => y.get(x)!)
+        return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : y.get(id)!
+      })
+      // Pack downwards from the top, then upwards from the bottom, and meet halfway.
+      const fwd = [...want]
+      for (let i = 1; i < c.length; i++) fwd[i] = Math.max(fwd[i], fwd[i - 1] + gap(c[i - 1], c[i]))
+      const back = [...want]
+      for (let i = c.length - 2; i >= 0; i--)
+        back[i] = Math.min(back[i], back[i + 1] - gap(c[i], c[i + 1]))
+      const mid = c.map((_, i) => (fwd[i] + back[i]) / 2)
+      for (let i = 1; i < c.length; i++) mid[i] = Math.max(mid[i], mid[i - 1] + gap(c[i - 1], c[i]))
+      c.forEach((id, i) => y.set(id, mid[i]))
+    }
+  }
+  let top = Infinity
+  let bottom = -Infinity
+  for (const [id, v] of y) {
+    const h = height.get(id)!
+    top = Math.min(top, v - h / 2)
+    bottom = Math.max(bottom, v + h / 2)
+  }
+  if (!Number.isFinite(top)) top = bottom = 0
+  // row is the top of the model's slot, in rows from the top of the picture.
+  const placed: Placed[] = ids.map((id) => ({ id, col: col.get(id)!, row: y.get(id)! - 0.5 - top }))
+  const bends = new Map<string, Array<{ col: number; row: number }>>()
+  for (const [key, chain] of chains)
+    bends.set(
+      key,
+      chain.map((d) => ({ col: col.get(d)!, row: y.get(d)! - 0.5 - top }))
+    )
+  return { placed, bends, cols, rows: Math.max(1, bottom - top) }
 }
 
 /** The models a branch changed or added, sources and packages never. */

@@ -724,6 +724,10 @@
   stroke-width: 1.8;
 }
 
+.dbt-edge--dim {
+  opacity: 0.35;
+}
+
 .dbt-node {
   position: absolute;
   box-sizing: border-box;
@@ -735,6 +739,7 @@
 }
 
 .dbt-node-main {
+  touch-action: none;
   width: 100%;
   height: 100%;
   display: flex;
@@ -800,14 +805,21 @@
   min-width: 22px;
   height: 18px;
   padding: 0 var(--space-4);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--bg);
-  color: var(--accent);
+  color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* Quiet until you're on the model, so a wide graph isn't a field of badges. */
+.dbt-node:hover .dbt-node-more,
+.dbt-node-more:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .dbt-node-more--up {

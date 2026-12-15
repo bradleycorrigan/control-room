@@ -11630,6 +11630,83 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           'the selected model has its run bar',
           Boolean($('[data-dbt-full] [data-dbt-detail] .dbt-run-input'))
         )
+        // Lines: quiet until you rest on a model, then its own line lights up.
+        const fullNode = (name: string): HTMLElement | null =>
+          $(`[data-dbt-full] .dbt-node[data-dbt-node="${name}"] .dbt-node-main`)
+        const canvas = $('[data-dbt-full] .dbt-full-canvas')!.getBoundingClientRect()
+        await api.invoke('dev:input', {
+          type: 'mouseMove',
+          x: Math.round(canvas.right - 80),
+          y: Math.round(canvas.top + 20)
+        })
+        await check(
+          'with the focus picked and the pointer on empty canvas, no line is lit',
+          await until(() => !$('[data-dbt-full] .dbt-edge--on'), 2000)
+        )
+        const sc = fullNode('stg_customers')!.getBoundingClientRect()
+        await api.invoke('dev:input', {
+          type: 'mouseMove',
+          x: Math.round(sc.left + sc.width / 2),
+          y: Math.round(sc.top + sc.height / 2)
+        })
+        await check(
+          'resting on a model lights its line and fades the rest',
+          (await until(() => $$('[data-dbt-full] .dbt-edge--on').length === 1, 2000)) &&
+            $$('[data-dbt-full] .dbt-edge--dim').length > 0,
+          `${$$('[data-dbt-full] .dbt-edge--on').length} lit`
+        )
+        // Drag a model 120px down: it moves with the pointer and stays where it's dropped.
+        const before = fullNode('stg_customers')!.getBoundingClientRect()
+        const seen: string[] = []
+        const dragEl = fullNode('stg_customers')
+        for (const t of [
+          'pointerdown',
+          'pointermove',
+          'pointerup',
+          'lostpointercapture',
+          'pointercancel'
+        ])
+          fullNode('stg_customers')!.addEventListener(t, (e) =>
+            seen.push(`${t}:${(e as PointerEvent).buttons}`)
+          )
+        const sx = Math.round(before.left + before.width / 2)
+        const sy = Math.round(before.top + before.height / 2)
+        await api.invoke('dev:input', {
+          type: 'mouseDown',
+          x: sx,
+          y: sy,
+          button: 'left',
+          clickCount: 1
+        })
+        for (const step of [20, 60, 120])
+          await api.invoke('dev:input', {
+            type: 'mouseMove',
+            x: sx,
+            y: sy + step,
+            button: 'left',
+            modifiers: ['leftButtonDown']
+          })
+        await api.invoke('dev:input', {
+          type: 'mouseUp',
+          x: sx,
+          y: sy + 120,
+          button: 'left',
+          clickCount: 1
+        })
+        const drop = (): number =>
+          (fullNode('stg_customers')?.getBoundingClientRect().top ?? 0) - before.top
+        await until(() => drop() > 80, 3000)
+        await check(
+          'a model can be dragged to a new place',
+          drop() > 80,
+          `moved ${Math.round(drop())}px; events ${seen.join(' ')}; same element ${fullNode('stg_customers') === dragEl}; nodes ${$$('[data-dbt-full] .dbt-node').length}`
+        )
+        await check(
+          "dropping it doesn't also pick it",
+          !/stg_customers/.test(
+            $('[data-dbt-full] [data-dbt-detail] .dbt-hover-name')?.textContent ?? ''
+          )
+        )
         await key('Escape')
         await check('Esc closes full screen', await until(() => !$('[data-dbt-full]'), 2000))
         await check('the panel is still open behind it', Boolean(panel()))
