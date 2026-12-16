@@ -12,6 +12,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -z "$schema" ]; then
+  # The chief's free question: counts the sessions it was shown, and when the
+  # question says "tell", suggests telling the Waiting session something.
+  case "$prompt" in
+    *'Chief question:'*)
+      count=$(printf '%s\n' "$prompt" | grep -c '^[0-9][0-9]*\. ')
+      question=$(printf '%s\n' "$prompt" | sed -n 's/^Chief question: //p' | head -n 1)
+      sleep 1
+      extra=""
+      case "$question" in *tell*) extra='\nSEND: Waiting session | Use the second table' ;; esac
+      printf '{"type":"result","is_error":false,"result":"Fixture chief: %s sessions. You asked: %s%s"}\n' "$count" "$question" "$extra"
+      exit 0
+      ;;
+  esac
   current=$(printf '%s\n' "$prompt" | sed -n 's/^Current title: //p' | head -n 1)
   sleep 1
   printf '{"type":"result","is_error":false,"result":"\\"Suggested: %s\\""}\n' "$current"

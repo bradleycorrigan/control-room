@@ -9,6 +9,7 @@ export type KeyboardActionId =
   | 'projects'
   | 'sessions'
   | 'inbox'
+  | 'chief'
   | 'new-session'
   | 'open-ide'
   | 'grid'
@@ -68,6 +69,18 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
   { id: 'projects', combo: '⌘⇧1', description: 'Projects', scope: 'Anywhere' },
   { id: 'sessions', combo: '⌘⇧2', description: 'Sessions', scope: 'Anywhere' },
   { id: 'inbox', combo: '⌘⇧I', description: 'Inbox', scope: 'Anywhere' },
+  {
+    id: 'chief',
+    combo: '⌘J',
+    description: 'Chief: every session in one chat (in a session, ⌘J is its notes: use ⌘⇧J)',
+    scope: 'Anywhere'
+  },
+  {
+    id: 'chief-in-session',
+    combo: '⌘⇧J',
+    description: 'Chief, from inside a session',
+    scope: 'Anywhere'
+  },
   { id: 'grid', combo: '⌘G', description: 'Grid view on or off', scope: 'Anywhere' },
   { id: 'toggle-sidebar', combo: '⌘B', description: 'Show or hide the sidebar', scope: 'Anywhere' },
   { id: 'back', combo: '⌘[', description: 'Back', scope: 'Anywhere' },
@@ -202,6 +215,15 @@ export function useKeyboardMap(actions: KeyboardActions): void {
       if (mod && e.shiftKey && e.code === 'Digit2') {
         e.preventDefault()
         actions.sessions?.()
+        return
+      }
+      // ⌘J is the chief, except inside a session, where it has always been the
+      // session's notes (SessionDetail); ⌘⇧J reaches the chief from there.
+      if (mod && !e.altKey && !e.ctrlKey && e.code === 'KeyJ') {
+        if (e.shiftKey || !document.querySelector('[data-has-notes]')) {
+          e.preventDefault()
+          actions.chief?.()
+        }
         return
       }
       if (mod && e.shiftKey && !e.altKey && e.code === 'KeyI') {

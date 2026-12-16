@@ -127,6 +127,11 @@ export function recordSessionChanges(previous: LiveSession[], current: LiveSessi
   addInboxItems(sessionEvents(previous.map(snapshotOf), current.map(snapshotOf), Date.now()))
 }
 
+/** The sessions as the poller last saw them (the chief reads these). */
+export function liveSessionsSnapshot(): LiveSession[] {
+  return lastSessions
+}
+
 /** The poller's first result: remembered, no rows. */
 export function seedInboxSessions(current: LiveSession[]): void {
   lastSessions = current

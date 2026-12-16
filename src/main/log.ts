@@ -20,6 +20,11 @@ function redact(value: unknown): unknown {
   return value
 }
 
+// If whatever reads our output exits early (a pipe into head), stdout closes and
+// console.log throws EPIPE as a crash dialog. The log file still gets every line.
+process.stdout.on('error', () => {})
+process.stderr.on('error', () => {})
+
 let logDirReady: Promise<string> | null = null
 
 function getLogDir(): Promise<string> {
@@ -44,7 +49,11 @@ function write(level: LogLevel, message: string, meta?: Record<string, unknown>)
 
   const consoleFn =
     level === 'error' ? console.error : level === 'warn' ? console.warn : console.log
-  consoleFn(line)
+  try {
+    consoleFn(line)
+  } catch {
+    // closed stdout: see above
+  }
 
   getLogDir()
     .then((dir) => appendFile(join(dir, 'main.log'), line + '\n'))

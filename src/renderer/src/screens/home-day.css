@@ -1,0 +1,406 @@
+/* Home as the day: one readable column, an optional dock beside it. */
+
+.home-screen--day {
+  padding: 0;
+  display: block;
+}
+
+.day-page {
+  display: flex;
+  min-height: 100%;
+  /* Cancels the generic end-of-scroll padding on .home-screen > *; the column
+     carries its own. */
+  padding-bottom: 0;
+}
+
+.day-column {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-48) var(--space-24) var(--space-64);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+}
+
+.day-dock {
+  flex: 0 0 400px;
+  border-left: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100%;
+  max-height: 100vh;
+  overflow-y: auto;
+}
+
+.day-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.day-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-display-size);
+  line-height: var(--text-display-line);
+  font-weight: var(--text-display-weight);
+  color: var(--text);
+}
+
+.day-section-title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: var(--text-label-weight);
+  color: var(--text-muted);
+}
+
+.day-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.day-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.day-link:hover {
+  color: var(--text);
+}
+
+/* ---- The list ---- */
+
+.day-list {
+  display: flex;
+  flex-direction: column;
+}
+.day-list > .day-section-title {
+  margin-bottom: var(--space-4);
+}
+
+.day-line,
+.day-carry-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 36px;
+  padding: 0 var(--space-8);
+  margin: 0 calc(-1 * var(--space-8));
+  border-radius: var(--radius-sm);
+}
+.day-line:hover,
+.day-line:focus-within {
+  background: var(--surface);
+}
+
+.day-dot-button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.day-dot {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--text-muted);
+  flex-shrink: 0;
+}
+.day-dot--done {
+  width: 14px;
+  height: 14px;
+  border-color: var(--text-faint);
+  background: var(--text-faint);
+  color: var(--bg);
+}
+
+.day-line-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+}
+.day-line--done .day-line-text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.day-key {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--text-muted);
+}
+.day-key:hover {
+  color: var(--accent);
+}
+
+/* Pushes everything after it to the right edge. */
+.day-words {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex-shrink: 0;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.day-line:hover .day-words,
+.day-line:focus-within .day-words {
+  display: none;
+}
+
+.day-mark-done {
+  padding: 0 var(--space-8);
+  height: 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+}
+.day-mark-done:hover {
+  background: var(--surface-raised);
+}
+
+/* Hover actions sit over the right end of the row. */
+.day-actions {
+  position: absolute;
+  right: var(--space-4);
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  gap: var(--space-4);
+  padding-left: var(--space-24);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(to right, transparent, var(--surface) var(--space-24));
+}
+.day-line:hover .day-actions,
+.day-line:focus-within .day-actions {
+  display: flex;
+}
+.day-actions-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--space-4);
+  background: var(--border-strong);
+}
+
+.day-menu {
+  min-width: 220px;
+  max-width: 320px;
+  padding: var(--space-4);
+}
+.day-menu-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.day-line--new .day-dot {
+  border-style: dashed;
+  border-color: var(--text-faint);
+}
+.day-line--editing,
+.day-line--new {
+  background: none;
+}
+
+.day-input-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.day-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body-size);
+  outline: none;
+}
+.day-input::placeholder {
+  color: var(--text-faint);
+}
+.day-line--editing .day-input {
+  border-bottom: 1px solid var(--accent);
+}
+
+.day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 180px;
+  height: 22px;
+  padding: 0 var(--space-4) 0 var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-chip button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ---- Carry-over ---- */
+
+.day-carry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.day-carry-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body-size);
+  color: var(--text-muted);
+}
+
+/* ---- Wrap-up ---- */
+
+.day-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.day-wrap-title {
+  margin: 0;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: var(--text-heading-weight);
+}
+.day-wrap-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.day-wrap-label {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.day-wrap-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--text-body-size);
+  accent-color: var(--accent);
+}
+.day-wrap-input {
+  height: 28px;
+  border-bottom: 1px solid var(--border);
+}
+.day-wrap-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* ---- Notes ---- */
+
+.day-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.day-notes-input.cr-textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border-color: transparent;
+  background: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+.day-notes-input.cr-textarea:focus {
+  background: var(--surface);
+  padding-left: var(--space-8);
+  padding-right: var(--space-8);
+}
+
+/* ---- Recent sessions and tickets, folded ---- */
+
+.day-recent .home-recent {
+  width: 100%;
+  margin-top: var(--space-16);
+}
+
+/* ---- "Copied for standup" ---- */
+
+.day-copied {
+  width: 420px;
+  max-width: calc(100vw - 2 * var(--space-24));
+  padding: var(--space-12) var(--space-16);
+}
+.day-copied-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  color: var(--status-done);
+}
+.day-copied-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}

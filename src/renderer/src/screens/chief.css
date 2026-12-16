@@ -1,0 +1,489 @@
+/* The chief: one thread for every session. The same component floats over any
+   screen (overlay), fills the window (max) or sits in a page (docked). Every
+   colour is a token. */
+
+.chief-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+}
+
+.chief-scrim--max {
+  z-index: var(--layer-modal-backdrop);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+
+.chief {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+
+/* Slides in from the right, as the Inbox tray does. */
+.chief.chief--overlay {
+  position: fixed;
+  top: calc(56px + var(--space-8));
+  right: var(--space-8);
+  bottom: var(--space-8);
+  z-index: var(--layer-overlay-content);
+  width: min(420px, calc(100vw - var(--space-16)));
+  overflow: hidden;
+  animation: chief-in var(--motion-fast) var(--motion-easing);
+}
+
+@keyframes chief-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* Full screen: the ticket panel's expanded view, centred over a dimmed page. */
+.chief.chief--max {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--layer-modal);
+  width: min(1120px, calc(100vw - 96px));
+  height: calc(100vh - 120px);
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-popover);
+}
+
+.chief.chief--docked {
+  flex: 1;
+  height: 100%;
+}
+
+.chief-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+}
+
+.chief-title {
+  margin: 0;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: var(--text-heading-weight);
+  color: var(--text);
+}
+
+.chief-caption {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.chief-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* ---- the thread ---- */
+
+.chief-thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-16) var(--space-12);
+}
+
+.chief-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.chief-day {
+  margin-top: var(--space-4);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
+  text-transform: none;
+}
+
+.chief-empty,
+.chief-note {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.chief-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chief .chief-item {
+  background: var(--surface-raised);
+}
+
+.chief-item[aria-selected] {
+  cursor: pointer;
+}
+
+.chief-item[data-selected] {
+  border-color: var(--accent);
+}
+
+.chief-item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.chief-item-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chief-item[data-handled] .chief-item-title {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.chief-item-kind {
+  flex: 1 1 auto;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.chief-item-time {
+  flex: none;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-meta-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.chief-item-detail {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text-muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.chief-item-error {
+  margin: 0;
+  padding: var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: var(--text-mono-line);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.chief-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.chief-message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+}
+
+.chief-message-who {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.chief-message-time {
+  margin-left: var(--space-8);
+  font-weight: 400;
+  font-size: var(--text-meta-size);
+  color: var(--text-meta-color);
+}
+
+.chief-message-text {
+  margin: 0;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chief-message[data-failed] .chief-message-text {
+  color: var(--status-error);
+}
+
+/* ---- the box ---- */
+
+.chief-composer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16) var(--space-16);
+}
+
+.chief-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.chief-box:focus-within {
+  border-color: var(--accent);
+}
+
+.chief-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: none;
+  outline: none;
+  background: none;
+  padding: var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+}
+
+.chief-input::placeholder {
+  color: var(--text-faint);
+}
+
+.chief-to {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.chief-error {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--status-error);
+}
+
+.chief-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.chief-confirm-head {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chief-confirm-text {
+  margin: 0;
+  padding-left: var(--space-12);
+  border-left: 2px solid var(--border-strong);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chief-confirm-targets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.chief-mentions {
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.chief-mention {
+  display: block;
+  width: 100%;
+  padding: var(--space-4) var(--space-8);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-label-size);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chief-mention[data-active],
+.chief-mention:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* ---- full screen ---- */
+
+.chief-max-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.chief-side {
+  flex: 0 0 280px;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-right: 1px solid var(--border);
+}
+
+.chief-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+
+.chief-side-head {
+  margin: var(--space-8) 0 var(--space-4);
+  padding: 0 var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.chief-side-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.chief-side-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chief-side-row:hover,
+.chief-side-row[data-selected] {
+  background: var(--surface-raised);
+}
+
+.chief-side-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chief-side-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text);
+}
+
+.chief-side-kind {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-meta-color);
+}
+
+.chief-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chief--max .chief-thread,
+.chief--max .chief-composer {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+@media (max-width: 720px) {
+  .chief.chief--overlay {
+    left: var(--space-8);
+    width: auto;
+  }
+}
+
+/* The box draws the focus ring, not the text inside it. */
+.chief-input:focus-visible {
+  outline: none;
+}

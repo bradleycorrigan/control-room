@@ -228,6 +228,10 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   // --- Home cards, close others, close to the right
   await ctx.goHome()
   await wait(600)
+  // Home folds Recent sessions under the notes: open them, as a person would.
+  if (!document.querySelector('.day-recent .cr-disclosure-body'))
+    document.querySelector<HTMLElement>('.day-recent .cr-disclosure-header')?.click()
+  await wait(400)
   const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.session-card')]
   const storedBefore = stored().length
   // By session, not position: opening one in the background can re-order

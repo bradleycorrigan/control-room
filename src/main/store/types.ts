@@ -1,6 +1,8 @@
 import type { EditorChoice } from './editors'
 import type { BackdropScene, SessionBackdrop } from './scene'
 import type { SavedMessage } from '../savedMessages'
+import type { DayDoc } from '../days'
+import type { ChiefKinds, ChiefMessage } from '../engine/chiefLogic'
 export type SchemaVersion = 1
 
 export interface Project {
@@ -297,6 +299,12 @@ export interface AppSettings {
   setupCompletedAt: number | null
   /** Saved snippets and templates (Settings › Prompts). */
   promptLibrary: PromptEntry[]
+  /** Home offers a wrap-up card after `homeWrapUpTime`. Absent means on. */
+  homeWrapUp?: boolean
+  /** Local time, HH:MM. Absent means 17:30. */
+  homeWrapUpTime?: string
+  /** Which kinds of message the chief's feed shows. Absent means questions, errors and ready to ship. */
+  chiefKinds?: Partial<ChiefKinds>
 }
 
 export interface StateFile {
@@ -318,6 +326,10 @@ export interface StateFile {
   hiddenSessionIds: string[]
   /** Chat messages you starred, across sessions (src/main/savedMessages.ts). */
   savedMessages?: SavedMessage[]
+  /** The Home day document, by local date YYYY-MM-DD (src/main/days.ts). Last 120 days. */
+  days?: Record<string, DayDoc>
+  /** The chief's conversation, by day ("2026-12-16"). Thirty days are kept. */
+  chief?: Record<string, ChiefMessage[]>
 }
 
 // Live status is never persisted — it is recomputed each poll into a view model.

@@ -40,6 +40,10 @@ interface Props {
   /** The Inbox tray is open. */
   inboxOpen: boolean
   onToggleInbox: () => void
+  /** Chief messages waiting on you: the count beside the Chief button. */
+  chiefWaiting: number
+  chiefOpen: boolean
+  onToggleChief: () => void
   // Which breakpoint (plan 3, 1.5) the shell currently sits in, computed by a
   // ResizeObserver on the shell in App.tsx — never a viewport media query.
   size: ShellSize
@@ -65,6 +69,9 @@ export default function AppShell({
   reviewWaiting,
   inboxOpen,
   onToggleInbox,
+  chiefWaiting,
+  chiefOpen,
+  onToggleChief,
   size, // Kept for Props compatibility (B6 doesn't use responsive sizing)
   onOpenPalette,
   onOpenSettings,
@@ -202,6 +209,24 @@ export default function AppShell({
             onClick={onToggleInbox}
           />
           <CountSlot value={inboxUnread} />
+        </div>
+
+        <div
+          className={`app-titlebar-icon-group app-titlebar-no-drag${chiefWaiting > 0 ? ' app-titlebar-attention' : ''}`}
+          data-titlebar-count="chief"
+        >
+          <IconButton
+            icon="MessageSquare"
+            label="Chief"
+            size={36}
+            variant="ghost"
+            keys="⌘J"
+            tooltip={chiefWaiting > 0 ? `${chiefWaiting} waiting on you` : 'Chief: nothing waiting'}
+            aria-pressed={chiefOpen}
+            aria-expanded={chiefOpen}
+            onClick={onToggleChief}
+          />
+          <CountSlot value={chiefWaiting} />
         </div>
 
         <div className="app-titlebar-icon-group app-titlebar-no-drag" data-titlebar-count="active">

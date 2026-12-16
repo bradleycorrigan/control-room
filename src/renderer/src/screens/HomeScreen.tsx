@@ -7,8 +7,6 @@ import { insertAtCaret } from '../lib/promptLibrary'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { ComposerOptions } from './ComposerOptions'
 import {
-  attentionRank,
-  wantsYou,
   type LiveSession,
   type Project,
   type PromptEntry,
@@ -20,7 +18,6 @@ import {
   Input,
   IconButton,
   IconTile,
-  Pill,
   Popover,
   SegmentedControl,
   Textarea
@@ -33,26 +30,19 @@ import {
   listCheckoutBranches,
   type CheckoutBranch,
   resolveBranch,
-  getDefaultBranch,
-  getJiraStatus,
-  getSessionTicketLinks,
-  loadJiraBoard,
-  type JiraBoardData
+  getDefaultBranch
 } from '../api'
 import { useProjects } from '../state/useProjects'
-import { SessionCard } from './SessionsScreen'
-import { useTicketKeys } from '../state/useTicketKeys'
 import { useAttachments } from '../components/useAttachments'
 import AttachmentChips from '../components/AttachmentChips'
 import { useWorktreeChoice } from '../state/useWorktreeChoice'
-import { useStoredState } from '../state/useStoredState'
 import { useDevContainer } from '../state/useDevContainer'
 import { Picker } from './backlog/Picker'
 import { useTabLayoutInfo } from '../state/TabLayoutContext'
 import { groupLabel, nextGroupColour, type GroupChoice } from '../lib/tabLayout'
 import { GroupSwatch } from '../components/TabGroupPill'
 import './home.css'
-import HomeTickets from './HomeTickets'
+import HomeDay from './HomeDay'
 import { type ComposerSeed } from './backlog/ticketSessions'
 import '../components/session-card.css'
 import type { PushToast } from '../state/useToasts'
@@ -82,25 +72,18 @@ const EFFORT_LABEL: Record<Effort, string> = {
   max: 'Max'
 }
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
-/**
- * When the cycle ends, as you'd say it: today, tomorrow, the weekday within
- * the next six days, else the date. Null once it has passed or when the date
- * won't parse.
- */
-function cycleEndWords(endDate: string, now = new Date()): string | null {
-  const end = new Date(endDate)
-  if (Number.isNaN(end.getTime())) return null
-  const midnight = (d: Date): number =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((midnight(end) - midnight(now)) / 86_400_000)
-  if (days < 0) return null
-  if (days === 0) return 'today'
-  if (days === 1) return 'tomorrow'
-  if (days <= 6) return WEEKDAYS[end.getDay()]
-  return end.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })
-}
+type ComposerProps = Pick<
+  HomeScreenProps,
+  | 'onSessionCreated'
+  | 'variant'
+  | 'initialProjectId'
+  | 'initialPrompt'
+  | 'initialBranch'
+  | 'initialTitle'
+  | 'ticketKey'
+  | 'initialRunBranch'
+  | 'lockProject'
+>
 
 export interface HomeScreenProps {
   // Optional — the app shell wires these to navigation once a session
@@ -158,6 +141,8 @@ export interface HomeScreenProps {
   /** Opens the Tickets screen, for the summary's review and cycle clauses. */
   onViewTickets?: () => void
   pushToast?: PushToast
+  /** Page only: a panel beside the day, with its own column. Nothing shows without it. */
+  dock?: React.ReactNode
 }
 
 /**
@@ -168,9 +153,8 @@ export interface HomeScreenProps {
  * chosen project's own checkout, or in General's repoPath when nothing is
  * chosen) via the same `sessions:create` path the New Session form uses.
  */
-export default function HomeScreen({
+function Composer({
   onSessionCreated,
-  onViewAllProjects,
   variant = 'page',
   initialProjectId = null,
   initialPrompt = '',
@@ -178,17 +162,8 @@ export default function HomeScreen({
   initialTitle,
   ticketKey,
   initialRunBranch,
-  lockProject = false,
-  sessions = [],
-  onOpenSession,
-  onViewAllSessions,
-  onSessionsChanged,
-  pushToast,
-  onStartTicketSession,
-  onOpenTicket,
-  onViewTickets
-}: HomeScreenProps): React.JSX.Element {
-  const ticketKeyOf = useTicketKeys()
+  lockProject = false
+}: ComposerProps): React.JSX.Element {
   const { projects } = useProjects()
   const [prompt, setPrompt] = useState(initialPrompt)
   const [pickedProject, setPickedProject] = useState<Project | null>(
@@ -391,134 +366,6 @@ export default function HomeScreen({
   }, [])
 
   const otherProjects = projects.filter((p) => p.id !== selectedProject?.id)
-
-  // Needs-you first, then ready, then everything else by recency. Stopped and
-  // missing sessions are left out: this is a place to resume from, and a dead
-  // row is not something to resume. So are the ones you have marked done —
-  // that is the whole point of marking one, and Home is the surface it has to
-  // clear off.
-  //
-  // Sessions in another terminal show like any other: discovery only keeps
-  // ones working in your projects, so they're yours.
-  const [homeFilter, setHomeFilter] = useStoredState<'all' | 'unread' | 'your-turn'>(
-    'home-recent-filter',
-    'all'
-  )
-  const resumable = sessions.filter(
-    (s) => s.status !== 'stopped' && s.status !== 'missing' && !s.record?.archivedAt
-  )
-  const recent = resumable
-    .filter((s) =>
-      homeFilter === 'unread'
-        ? s.unread
-        : homeFilter === 'your-turn'
-          ? wantsYou(s.status) || s.status === 'idle'
-          : true
-    )
-    // Never `updatedAt` — it is stamped with now on every poll, so it sorted nothing.
-    // Pinned sorts first, ahead of attention rank — pinning is a promise this
-    // stays at the top, not just a tiebreak inside whatever rank it's already in.
-    .sort(
-      (a, b) =>
-        Number(Boolean(b.record?.pinned)) - Number(Boolean(a.record?.pinned)) ||
-        attentionRank(a.status) - attentionRank(b.status) ||
-        recency(b) - recency(a)
-    )
-    .slice(0, 6)
-  function recency(s: LiveSession): number {
-    // Working is as recent as it gets.
-    if (s.status === 'working') return Number.MAX_SAFE_INTEGER
-    return s.activityAt ?? s.record?.createdAt ?? 0
-  }
-  const toggleFilter = (next: 'unread' | 'your-turn'): void =>
-    setHomeFilter(homeFilter === next ? 'all' : next)
-
-  // The Jira board, for "Your tickets", the summary line and the composer's
-  // suggestions. Nothing loads until Jira is connected, and only on the page.
-  const [board, setBoard] = useState<JiraBoardData | null>(null)
-  const [ticketLinks, setTicketLinks] = useState<Record<string, string>>({})
-  useEffect(() => {
-    if (variant !== 'page') return
-    let cancelled = false
-    void getJiraStatus().then(async (status) => {
-      if (cancelled || !status.configured) return
-      const [loaded, linked] = await Promise.all([loadJiraBoard(), getSessionTicketLinks()])
-      if (cancelled) return
-      setTicketLinks(linked)
-      if (loaded.ok) setBoard(loaded.value)
-    })
-    // A fresher board loaded behind the one shown: take it.
-    const off = window.api.on('jira:boardRefreshed', () => {
-      void loadJiraBoard().then((r) => {
-        if (!cancelled && r.ok) setBoard(r.value)
-      })
-    })
-    return () => {
-      cancelled = true
-      off()
-    }
-  }, [variant])
-  const showsTickets = variant === 'page' && Boolean(onStartTicketSession && onOpenTicket)
-
-  // The day in one line: what's waiting on you, and when the
-  // cycle ends. A clause with nothing to say is left out.
-  const needYou = resumable.filter((s) => wantsYou(s.status)).length
-  const activeSprint = board?.sprints.find((s) => s.state === 'active')
-  const cycleEnds = activeSprint?.endDate ? cycleEndWords(activeSprint.endDate) : null
-  const showTickets = (): void => {
-    if (onViewTickets) onViewTickets()
-    else
-      document
-        .querySelector('.home-tickets')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-  const showYourTurn = (): void => {
-    setHomeFilter('your-turn')
-    document
-      .querySelector('.home-recent:not(.home-tickets)')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-  // Read as a sentence, with the numbers as tinted chips you can click:
-  // "Morning. 2 need you and 1 working. Cycle ends Friday."
-  const asking = resumable.some((s) => s.status === 'needs_attention')
-  const working = sessions.filter((s) => s.status === 'working').length
-  const hour = new Date().getHours()
-  const summary: {
-    key: string
-    text: string
-    onClick?: () => void
-    tone?: 'attention' | 'done' | 'working'
-  }[] = []
-  if (needYou > 0 || working > 0) {
-    summary.push({
-      key: 'greeting',
-      text: hour < 12 ? 'Morning.' : hour < 18 ? 'Afternoon.' : 'Evening.'
-    })
-  }
-  if (needYou > 0) {
-    summary.push({
-      key: 'sessions',
-      text: `${needYou} ${needYou === 1 ? 'needs' : 'need'} you`,
-      onClick: showYourTurn,
-      tone: asking ? 'attention' : 'done'
-    })
-  }
-  if (needYou > 0 && working > 0) summary.push({ key: 'and', text: 'and' })
-  if (working > 0) {
-    summary.push({
-      key: 'working',
-      text: `${working} working`,
-      onClick: onViewAllSessions,
-      tone: 'working'
-    })
-  }
-  if (cycleEnds) {
-    summary.push({
-      key: 'cycle',
-      text: `Cycle ends ${cycleEnds}.`,
-      onClick: onViewTickets || showsTickets ? showTickets : undefined
-    })
-  }
 
   const hasPendingAttachments = attach.pending
 
@@ -730,31 +577,6 @@ export default function HomeScreen({
   return (
     <div className={`home-screen home-screen--${variant}`}>
       <div className="home-composer" onKeyDown={handleComposerKeyDown}>
-        {variant === 'page' && summary.length > 0 && (
-          <p className="home-summary" data-home-summary>
-            {summary.map((clause) =>
-              clause.onClick ? (
-                <button
-                  key={clause.key}
-                  type="button"
-                  className={
-                    clause.tone
-                      ? `home-summary-clause home-summary-chip home-summary-chip--${clause.tone}`
-                      : 'home-summary-clause'
-                  }
-                  data-summary={clause.key}
-                  onClick={clause.onClick}
-                >
-                  {clause.text}
-                </button>
-              ) : (
-                <span key={clause.key} className="home-summary-clause" data-summary={clause.key}>
-                  {clause.text}
-                </span>
-              )
-            )}
-          </p>
-        )}
         <div
           ref={composerCardRef}
           className={`home-composer-card${attach.dragOver ? ' home-composer-card--drag-over' : ''}`}
@@ -1146,84 +968,27 @@ export default function HomeScreen({
           </div>
         )}
         {notice && <p className="home-composer-notice">{notice}</p>}
-
-        {variant === 'page' && (
-          <button type="button" className="home-view-all" onClick={onViewAllProjects}>
-            View all projects
-          </button>
-        )}
-
-        {/* Anything that wants you comes first, then whatever ran most
-          recently. Capped, because this is a landing pad — the Sessions
-          screen is where you go to see everything. */}
-        {variant === 'page' && resumable.length > 0 && (
-          <div className="home-recent">
-            <div className="home-recent-header">
-              <h2 className="home-recent-title">Recent sessions</h2>
-              <div
-                className="home-recent-filters"
-                role="toolbar"
-                aria-label="Filter recent sessions"
-              >
-                <Pill
-                  active={homeFilter === 'unread'}
-                  aria-pressed={homeFilter === 'unread'}
-                  onClick={() => toggleFilter('unread')}
-                >
-                  Unread
-                </Pill>
-                <Pill
-                  active={homeFilter === 'your-turn'}
-                  aria-pressed={homeFilter === 'your-turn'}
-                  onClick={() => toggleFilter('your-turn')}
-                >
-                  Your turn
-                </Pill>
-              </div>
-              <button type="button" className="home-view-all" onClick={onViewAllSessions}>
-                View all
-              </button>
-            </div>
-            {recent.length === 0 && (
-              <p className="home-recent-empty">
-                {homeFilter === 'unread'
-                  ? 'Nothing unread.'
-                  : homeFilter === 'your-turn'
-                    ? 'Nothing is waiting on you.'
-                    : 'No sessions right now.'}
-              </p>
-            )}
-            {/* The same card the project page's Active board uses — one shape
-                for "a session you might go back to", wherever you meet it. */}
-            <div className="cr-active-grid">
-              {recent.map((session) => (
-                <SessionCard
-                  key={session.key}
-                  session={session}
-                  onOpen={(background) => onOpenSession?.(session.key, background)}
-                  projectName={
-                    projects.find((p) => p.id === session.record?.projectId)?.name ?? null
-                  }
-                  ticketKey={ticketKeyOf(session.record)}
-                  onOpenTicket={onOpenTicket}
-                  onChanged={() => onSessionsChanged?.()}
-                  pushToast={pushToast}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-        {showsTickets && onStartTicketSession && onOpenTicket && (
-          <HomeTickets
-            issues={board?.issues ?? null}
-            links={ticketLinks}
-            sessions={sessions}
-            onOpenSession={(key, background) => onOpenSession?.(key, background)}
-            onStartSession={onStartTicketSession}
-            onOpenTicket={onOpenTicket}
-          />
-        )}
       </div>
     </div>
+  )
+}
+
+/**
+ * Home is the day as a document. The composer lives in the New session sheet,
+ * opened from the top bar's + and every "New session" button.
+ */
+export default function HomeScreen(props: HomeScreenProps): React.JSX.Element {
+  if (props.variant === 'sheet') return <Composer {...props} />
+  return (
+    <HomeDay
+      dock={props.dock}
+      sessions={props.sessions ?? []}
+      onOpenSession={props.onOpenSession}
+      onViewAllSessions={props.onViewAllSessions}
+      onSessionsChanged={props.onSessionsChanged}
+      onStartTicketSession={props.onStartTicketSession}
+      onOpenTicket={props.onOpenTicket}
+      pushToast={props.pushToast}
+    />
   )
 }

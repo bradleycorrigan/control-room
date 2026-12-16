@@ -728,6 +728,7 @@ export default function SessionDetail({
   return (
     <div
       className={maximized ? 'session-detail session-detail-maximized' : 'session-detail'}
+      data-has-notes={hasRecord || undefined}
       style={{ '--session-accent': accent } as React.CSSProperties}
     >
       {ticketMenu && ticketBoard && ticketBoard !== 'loading' && (

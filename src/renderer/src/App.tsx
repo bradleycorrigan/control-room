@@ -14,6 +14,8 @@ import { Modal, Badge, Button } from './components/primitives'
 import ToastStack from './components/ToastStack'
 import InboxTray from './screens/InboxPanel'
 import { useInbox } from './state/useInbox'
+import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
+import ChiefPanel from './screens/ChiefPanel'
 import AppShell, { type AppView, type MainView } from './components/AppShell'
 import CommandPalette from './components/CommandPalette'
 import KeyboardHelp from './components/KeyboardHelp'
@@ -35,7 +37,10 @@ import {
   unarchiveSession,
   onCloseTabShortcut,
   closeWindow,
-  acknowledgeSession
+  acknowledgeSession,
+  saveDay,
+  addChiefMessage,
+  askChief
 } from './api'
 import SessionTabs from './components/SessionTabs'
 import ScreenBoundary from './components/ScreenBoundary'
@@ -91,6 +96,8 @@ function App(): React.JSX.Element {
   const [view, setView] = useState<AppView>('home')
   // The Inbox is a tray over whatever screen is showing, not a screen of its own.
   const [inboxOpen, setInboxOpen] = useState(false)
+  // The chief: a panel over any screen (⌘J), or full screen.
+  const [chiefMode, setChiefMode] = useState<'closed' | 'panel' | 'max'>('closed')
   const [openSessionKey, setOpenSessionKey] = useState<string | null>(null)
   const [lastOpenedSessionKey, setLastOpenedSessionKey] = useState<string | null>(null)
   const [showNewSessionForm, setShowNewSessionForm] = useState(false)
@@ -327,6 +334,7 @@ function App(): React.JSX.Element {
   const { sessions, refresh: refreshSessions } = useSessions()
   const inbox = useInbox()
   const reviewQueue = useReviewQueue(projects)
+  const chiefFeed = useChief(inbox, sessions, reviewQueue)
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
@@ -469,6 +477,34 @@ function App(): React.JSX.Element {
     setOpenSessionKey(liveKey)
     setLastOpenedSessionKey(liveKey)
   }, [])
+
+  // What the chief panel needs from the app: where it is, and how to open things.
+  const sessionForFeed = useCallback(
+    (item: { sessionKey: string | null; sessionId: string | null }) =>
+      sessionsRef.current.find(
+        (s) =>
+          (item.sessionKey !== null && s.key === item.sessionKey) ||
+          (item.sessionId !== null && s.record?.id === item.sessionId)
+      ) ?? null,
+    []
+  )
+  const chiefUi: ChiefUi = {
+    chief: chiefFeed,
+    mode: chiefMode,
+    setMode: setChiefMode,
+    sessionFor: sessionForFeed,
+    openSession: (item) => {
+      chiefFeed.markHandled([item.id])
+      setChiefMode('closed')
+      const live = sessionForFeed(item)
+      if (live) openSessionByKey(live.key)
+      else if (item.sessionId) openSessionByKey(`record:${item.sessionId}`)
+    },
+    openReview: () => {
+      setChiefMode('closed')
+      setView('review')
+    }
+  }
 
   // A session menu that made a new session (Fork) asks for it to open.
   useEffect(() => {
@@ -818,6 +854,75 @@ function App(): React.JSX.Element {
       setOpenSessionKey(null)
       setPaletteOpen(false)
     })
+    // The day with something on it: an earlier day to carry over, and lines in
+    // each status. 'home-day-hover' also points at the second line.
+    const seedDay = async (): Promise<void> => {
+      const d = new Date()
+      const pad = (n: number): string => String(n).padStart(2, '0')
+      const key = (x: Date): string =>
+        `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`
+      const line = (
+        id: string,
+        text: string,
+        over: Record<string, unknown> = {}
+      ): Record<string, unknown> => ({
+        id,
+        text,
+        done: false,
+        sessionIds: [],
+        createdAt: 1,
+        ...over
+      })
+      await saveDay(key(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)), {
+        lines: [
+          line('y1', 'Review the retry PR', { ticketKey: 'PROJ-102' }),
+          line('y2', 'Plan the cycle')
+        ],
+        notes: ''
+      } as never)
+      await saveDay(key(d), {
+        lines: [
+          line('t1', 'Fix the export timeout', { ticketKey: 'PROJ-101', done: true, doneAt: 2 }),
+          line('t2', 'Answer the schema question', { sessionIds: ['fixture-rec-waiting'] }),
+          line('t3', 'Roll the nightly job back', { sessionIds: ['fixture-rec-errored'] }),
+          line('t4', 'Draft the migration plan', { sessionIds: ['fixture-rec-working'] }),
+          line('t5', 'Wrap up the docs', { sessionIds: ['fixture-rec-done'] }),
+          line('t6', 'Call the vendor about the invoice')
+        ],
+        notes: 'Standup at 10. Ask Sam about the retry budget.'
+      } as never)
+    }
+    registerShotScreen('home-day', async () => {
+      await seedDay()
+      setView('sessions')
+      await new Promise((r) => setTimeout(r, 100))
+      setView('home')
+      setOpenProjectId(null)
+      setOpenSessionKey(null)
+      setPaletteOpen(false)
+      await new Promise((r) => setTimeout(r, 600))
+    })
+    registerShotScreen('home-day-hover', async () => {
+      await seedDay()
+      setView('sessions')
+      await new Promise((r) => setTimeout(r, 100))
+      setView('home')
+      setOpenProjectId(null)
+      setOpenSessionKey(null)
+      setPaletteOpen(false)
+      await new Promise((r) => setTimeout(r, 600))
+      const row = document.querySelectorAll<HTMLElement>('[data-day-line]')[2]
+      const r = row?.getBoundingClientRect()
+      if (r)
+        await (
+          window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<void> } }
+        ).api.invoke('dev:input', {
+          type: 'mouseMove',
+          x: Math.round(r.left + 120),
+          y: Math.round(r.top + r.height / 2)
+        })
+      await new Promise((r) => setTimeout(r, 300))
+    })
     registerShotScreen('projects', () => {
       setView('projects')
       setOpenProjectId(null)
@@ -866,7 +971,11 @@ function App(): React.JSX.Element {
     registerShotScreen('project-detail-git-graph', async () => {
       await landOnProjectDetail('git')
       await new Promise((resolve) => setTimeout(resolve, 600))
-      ;[...document.querySelectorAll<HTMLButtonElement>('[aria-label="How to show branches"] .cr-segmented__option')]
+      ;[
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="How to show branches"] .cr-segmented__option'
+        )
+      ]
         .find((b) => b.textContent === 'Graph')
         ?.click()
       await new Promise((resolve) => setTimeout(resolve, 400))
@@ -1248,6 +1357,89 @@ function App(): React.JSX.Element {
       setInboxOpen(true)
       await new Promise((r) => setTimeout(r, 600))
     })
+    // The chief, with a question, an error, a ready item and a short conversation.
+    const chiefShot = async (mode: 'panel' | 'max'): Promise<void> => {
+      const now = Date.now()
+      const live = (await window.api.invoke('sessions:list')) as LiveSession[]
+      const by = (title: string): LiveSession | undefined =>
+        live.find((x) => x.record?.title === title)
+      const row = (over: Record<string, unknown>): Record<string, unknown> => ({
+        at: now,
+        sessionKey: null,
+        sessionId: null,
+        url: null,
+        ticketKey: null,
+        prNumber: null,
+        read: false,
+        cleared: false,
+        ...over
+      })
+      await window.api.invoke('inbox:clearAll')
+      await window.api.invoke(
+        'dev:inbox-seed',
+        [
+          row({
+            id: 'c1',
+            kind: 'question',
+            at: now - 4 * 60_000,
+            title: 'Waiting session',
+            detail: 'Which of the two tables is the source of truth?',
+            sessionKey: by('Waiting session')?.key ?? null,
+            sessionId: by('Waiting session')?.record?.id ?? null
+          }),
+          row({
+            id: 'c2',
+            kind: 'failed',
+            at: now - 25 * 60_000,
+            title: 'Errored session',
+            detail: 'Command failed: dbt build exited with code 1',
+            sessionKey: by('Errored session')?.key ?? null,
+            sessionId: by('Errored session')?.record?.id ?? null
+          }),
+          row({
+            id: 'c3',
+            kind: 'pr',
+            at: now - 40 * 60_000,
+            title: 'Add fraud checks to verifications v2',
+            detail: 'Checks passing',
+            url: 'https://github.com/example/app/pull/1597',
+            prNumber: 1597
+          }),
+          row({
+            id: 'c4',
+            kind: 'question',
+            at: now - 90 * 60_000,
+            read: true,
+            title: 'Partner reporting',
+            detail: 'Use the monthly or the weekly table?',
+            sessionKey: by('Working session')?.key ?? null,
+            sessionId: by('Working session')?.record?.id ?? null
+          })
+        ],
+        null
+      )
+      await window.api.invoke('dev:seed-prompt', {
+        session_id: 'fixture-waiting',
+        tool_name: 'AskUserQuestion',
+        tool_input: {
+          questions: [
+            {
+              question: 'Which of the two tables is the source of truth?',
+              header: 'Table',
+              multiSelect: false,
+              options: [{ label: 'orders_raw' }, { label: 'orders_clean' }]
+            }
+          ]
+        }
+      })
+      await addChiefMessage('you', 'Which sessions are blocked on me?')
+      await askChief('What is blocked on me right now?')
+      setPaletteOpen(false)
+      setChiefMode(mode)
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+    registerShotScreen('chief-panel', () => chiefShot('panel'))
+    registerShotScreen('chief-max', () => chiefShot('max'))
     registerShotScreen('review', async () => {
       setPaletteOpen(false)
       setView('review')
@@ -1439,7 +1631,9 @@ function App(): React.JSX.Element {
           ;(document.activeElement as HTMLElement | null)?.blur()
           setOpenSessionKey(null)
           setGridView(false)
-          setView(target)
+          setView(target === 'composer' ? 'home' : target)
+          // 'composer' is Home with the New session sheet open over it.
+          if (target === 'composer') setShowNewSessionForm(true)
           await new Promise((r) => setTimeout(r, 150))
         },
         openInbox: async () => {
@@ -3075,6 +3269,7 @@ function App(): React.JSX.Element {
     projects: () => setView('projects'),
     sessions: () => setView('sessions'),
     inbox: () => setInboxOpen((o) => !o),
+    chief: () => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed')),
     'new-session': () => setShowNewSessionForm(true),
     'open-ide': handleOpenInIde,
     grid: () => {
@@ -3114,7 +3309,11 @@ function App(): React.JSX.Element {
     }
   })
 
+  // The chief's provider wraps the tree without re-indenting it, so the diff
+  // stays small and the layout code below keeps its blame.
+  // prettier-ignore
   return (
+    <ChiefContext.Provider value={chiefUi}>
     <TabLayoutContext.Provider value={tabLayout.layout}>
       <div
         className="app-root"
@@ -3139,6 +3338,9 @@ function App(): React.JSX.Element {
           onNewSession={() => setShowNewSessionForm(true)}
           inboxOpen={inboxOpen}
           onToggleInbox={() => setInboxOpen((o) => !o)}
+          chiefWaiting={chiefFeed.waiting}
+          chiefOpen={chiefMode !== 'closed'}
+          onToggleChief={() => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed'))}
           onToggleSidebar={toggleSidebar}
           sidebarHidden={sidebarHidden}
           sidebarAvailable={view === 'sessions' || view === 'artifacts' || hostedSidebar}
@@ -3513,6 +3715,10 @@ function App(): React.JSX.Element {
           />
         )}
 
+        {chiefMode !== 'closed' && (
+          <ChiefPanel variant={chiefMode === 'max' ? 'max' : 'overlay'} />
+        )}
+
         {(() => {
           const card = sessions.find((s) => s.key === externalCardKey)
           if (!card) return null
@@ -3649,6 +3855,7 @@ function App(): React.JSX.Element {
         <ToastStack controller={toastController} />
       </div>
     </TabLayoutContext.Provider>
+    </ChiefContext.Provider>
   )
 }
 

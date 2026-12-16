@@ -340,6 +340,7 @@ const PAGE_SHARDS = [
     'Rules tab',
     'Git tab',
     'Review queue',
+    'Chief',
     'Skills: sections',
     'Files: find',
     'Pull requests opened in another repo',

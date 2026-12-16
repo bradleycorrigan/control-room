@@ -142,7 +142,7 @@ async function pickFromTitleMenu(label: string): Promise<boolean> {
 
 export interface PagesCheckContext {
   goTo: (
-    view: 'home' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'review'
+    view: 'home' | 'composer' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'review'
   ) => Promise<void>
   /** Opens the Inbox tray over the current screen. */
   openInbox: () => Promise<void>
@@ -230,6 +230,16 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement
     Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(el, value)
     el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  // Home keeps Recent sessions and Your tickets folded under the notes: open
+  // them, as a person would, before reading a card.
+  const openRecent = async (): Promise<void> => {
+    await ctx.goTo('home')
+    await until(() => Boolean($('.day-recent')), 3000)
+    if (!$('.day-recent .cr-disclosure-body')) await click($('.day-recent .cr-disclosure-header'))
+    await until(() => Boolean($('.day-recent .cr-disclosure-body')), 2000)
+    await wait(300)
   }
 
   // Group: one menu, up to two picks in order.
@@ -2352,30 +2362,439 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     {
       name: 'Home',
       run: async () => {
-        await ctx.goTo('home')
-        await wait(600)
-        const cards = $$('.session-card')
-        await check('Home shows recent session cards', cards.length > 0, `${cards.length}`)
-        const titleStyle = cards[0]?.querySelector('.session-card-title')
-        await check(
-          'card titles wrap to two lines rather than cutting off at one',
-          Boolean(titleStyle) && getComputedStyle(titleStyle!).webkitLineClamp === '2'
-        )
-        const recent = $('.home-recent')
-        const homeComposer = $('.home-composer-card')
-        await check(
-          'recent sessions are wider than the composer',
-          Boolean(recent && homeComposer) &&
-            recent!.getBoundingClientRect().width > homeComposer!.getBoundingClientRect().width,
-          `${Math.round(recent?.getBoundingClientRect().width ?? 0)} vs ${Math.round(homeComposer?.getBoundingClientRect().width ?? 0)}`
-        )
-        await check(
-          'Home filters are there (Unread, Your turn)',
-          Boolean(
-            byText('.home-recent-filters .cr-pill', 'Unread') &&
-            byText('.home-recent-filters .cr-pill', 'Your turn')
+        type Line = {
+          id: string
+          text: string
+          done: boolean
+          doneAt?: number
+          sessionIds: string[]
+          ticketKey?: string
+          createdAt: number
+        }
+        type Doc = { lines: Line[]; notes: string; carryHandled?: string[]; wrapUpDone?: boolean }
+        const pad = (n: number): string => String(n).padStart(2, '0')
+        const keyOf = (d: Date): string =>
+          `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+        const base = new Date()
+        const today = keyOf(base)
+        const past = keyOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() - 3))
+        const tomorrow = keyOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1))
+        const blank: Doc = { lines: [], notes: '' }
+        const mk = (id: string, text: string, over: Partial<Line> = {}): Line => ({
+          id,
+          text,
+          done: false,
+          sessionIds: [],
+          createdAt: 1,
+          ...over
+        })
+        const saveDoc = (date: string, doc: Doc): Promise<boolean> =>
+          api.invoke<boolean>('days:save', date, doc)
+        const readDoc = (date: string): Promise<Doc> => api.invoke<Doc>('days:get', date)
+        const lines = (): HTMLElement[] => $$('[data-day-line]')
+        const lineWith = (text: string): HTMLElement | undefined =>
+          lines().find((l) => (l.querySelector('.day-line-text')?.textContent ?? '') === text)
+        const hoverOn = async (el: HTMLElement | undefined): Promise<void> => {
+          if (!el) return
+          const r = el.getBoundingClientRect()
+          await api.invoke('dev:input', {
+            type: 'mouseMove',
+            x: Math.round(r.left + 24),
+            y: Math.round(r.top + r.height / 2)
+          })
+          await wait(150)
+        }
+        const act = async (line: HTMLElement | undefined, label: string): Promise<void> => {
+          await hoverOn(line)
+          await click(line?.querySelector(`[aria-label="${label}"]`))
+        }
+        const remount = async (): Promise<void> => {
+          await ctx.goTo('sessions')
+          await wait(150)
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-day]')), 3000)
+          await wait(300)
+        }
+
+        const original = await api.invoke<Partial<AppSettings>>('settings:get')
+        const storedProject = localStorage.getItem('home-day-project')
+        // No wrap-up card until the check for it: it would sit above the list.
+        await api.invoke('settings:set', { homeWrapUp: false })
+        await saveDoc(today, blank)
+        await saveDoc(tomorrow, blank)
+        await saveDoc(past, {
+          lines: [
+            mk('p1', 'Review the retry PR', { ticketKey: 'PROJ-102' }),
+            mk('p2', 'Tidy the old branches'),
+            mk('p3', 'Fix the export', { done: true, ticketKey: 'PROJ-101' })
+          ],
+          notes: ''
+        })
+        localStorage.removeItem('home-day-project')
+        const sessionsNow =
+          await api.invoke<
+            { key: string; status: string; record: { id: string; title: string } | null }[]
+          >('sessions:list')
+        const titleOf = (id: string): string =>
+          sessionsNow.find((x) => x.record?.id === id)?.record?.title ?? ''
+        const startedIds: string[] = []
+        try {
+          // A fresh mount, so Home reads the days seeded above.
+          await remount()
+
+          // The page itself
+          const weekday = base.toLocaleDateString('en-GB', { weekday: 'long' })
+          await check(
+            'Home shows the date as its heading',
+            ($('.day-title')?.textContent ?? '').startsWith(weekday),
+            $('.day-title')?.textContent ?? 'no heading'
           )
-        )
+          const column = $('.day-column')?.getBoundingClientRect()
+          await check(
+            'the day sits in a readable column, no wider than 760px',
+            Boolean(column) && column!.width <= 761 && column!.width > 400,
+            `${Math.round(column?.width ?? 0)}px`
+          )
+          await check(
+            'there is no dock column when none is given',
+            !$('.day-dock') && Boolean(byText('.day-header button', 'Copy for standup'))
+          )
+
+          // Carry-over: yesterday's open lines, with Keep and Drop
+          const pastWeekday = new Date(
+            base.getFullYear(),
+            base.getMonth(),
+            base.getDate() - 3
+          ).toLocaleDateString('en-GB', { weekday: 'long' })
+          await check(
+            'carry-over lists the earlier day’s unticked lines under its weekday',
+            (await until(() => $$('[data-carry-line]').length === 2)) &&
+              new RegExp(`From ${pastWeekday}`).test($('[data-day-carry]')?.textContent ?? ''),
+            `${$('[data-day-carry]')?.textContent ?? 'no carry-over'}; stored: ${JSON.stringify(await api.invoke('days:latestBefore', today))}`
+          )
+          await click(byText('[data-carry-line] button', 'Keep'))
+          await check(
+            'Keep brings a line onto today, with its ticket',
+            (await until(() => Boolean(lineWith('Review the retry PR')))) &&
+              lineWith('Review the retry PR')?.querySelector('[data-day-key]')?.textContent ===
+                'PROJ-102'
+          )
+          await click(byText('[data-carry-line] button', 'Drop'))
+          await check(
+            'Drop clears it without adding it, and the section goes',
+            (await until(() => !$('[data-day-carry]'))) && !lineWith('Tidy the old branches')
+          )
+
+          // Adding lines
+          const newInput = (): HTMLInputElement | null =>
+            $<HTMLInputElement>('[data-day-input="new"]')
+          await click(newInput())
+          await typeText('Check the nightly job')
+          await key('Enter')
+          await check(
+            'Enter adds a line and leaves the new line empty',
+            Boolean(lineWith('Check the nightly job')) && (newInput()?.value ?? 'x') === ''
+          )
+          const dotOf = (el: HTMLElement | undefined): string | null =>
+            el?.querySelector('[data-day-dot]')?.getAttribute('data-day-dot') ?? null
+          await check(
+            'a line with no sessions has a hollow dot and no words',
+            dotOf(lineWith('Check the nightly job')) === 'none' &&
+              !lineWith('Check the nightly job')?.querySelector('[data-day-word]')
+          )
+
+          // A ticket key links the ticket, and "Open KEY" opens it
+          await click(newInput())
+          await typeText('Look at PROJ-101 again')
+          await key('Enter')
+          const keyed = lineWith('Look at PROJ-101 again')
+          await check(
+            'a ticket key in the text links that ticket',
+            keyed?.querySelector('[data-day-key]')?.textContent === 'PROJ-101'
+          )
+          await hoverOn(keyed)
+          await click(byText('[data-day-actions] button', 'Open PROJ-101'))
+          await check(
+            'Open PROJ-101 opens the ticket peek',
+            await until(
+              () => ($('.backlog-drawer')?.getAttribute('aria-label') ?? '').startsWith('PROJ-101'),
+              4000
+            ),
+            $('.backlog-drawer')?.getAttribute('aria-label') ?? 'no panel'
+          )
+          await key('Escape')
+          await until(() => !$('.backlog-drawer'))
+
+          // @ links a session, and the dot and words follow its status
+          const waiting = sessionsNow.find((x) => x.record?.id === 'fixture-rec-waiting')
+          await click(newInput())
+          await typeText('Answer the question')
+          await typeText('@')
+          await check(
+            'typing @ opens a picker over the live sessions',
+            await until(() => Boolean($('.backlog-picker')), 2000),
+            'no picker'
+          )
+          await typeText(titleOf('fixture-rec-waiting'))
+          await key('Enter')
+          await check(
+            'picking a session puts it on the line as a chip',
+            await until(() => /Waiting session/.test($('[data-day-chip]')?.textContent ?? ''), 2000)
+          )
+          $<HTMLInputElement>('[data-day-input="new"]')?.focus()
+          await key('Enter')
+          const linkedLine = lineWith('Answer the question')
+          await check(
+            'a line linked to a session that needs an answer shows that dot and word',
+            Boolean(waiting) &&
+              dotOf(linkedLine) === 'needs_attention' &&
+              /needs an answer/.test(
+                linkedLine?.querySelector('[data-day-word]')?.textContent ?? ''
+              ),
+            `${dotOf(linkedLine)} / ${linkedLine?.querySelector('[data-day-word]')?.textContent ?? 'no words'}`
+          )
+
+          // Hover actions: Edit, Done, Delete
+          const target = (): HTMLElement | undefined => lineWith('Check the nightly job')
+          await hoverOn(target())
+          const actions = target()?.querySelector<HTMLElement>('[data-day-actions]')
+          await check(
+            'hovering a line shows Edit, Done, Delete and the session and ticket actions',
+            Boolean(actions) &&
+              actions!.getBoundingClientRect().width > 0 &&
+              ['Edit', 'Done', 'Delete'].every((l) =>
+                actions!.querySelector(`[aria-label="${l}"]`)
+              ) &&
+              Boolean(byText('[data-day-actions] button', 'Start session')),
+            actions?.textContent ?? 'no actions'
+          )
+          await act(target(), 'Edit')
+          await until(() => Boolean($('[data-day-input="edit"]')))
+          setText($<HTMLInputElement>('[data-day-input="edit"]'), 'Check the weekly job')
+          await key('Enter')
+          await check(
+            'Edit changes the line in place; Enter saves',
+            Boolean(lineWith('Check the weekly job')) && !lineWith('Check the nightly job')
+          )
+          await act(lineWith('Check the weekly job'), 'Edit')
+          await until(() => Boolean($('[data-day-input="edit"]')))
+          setText($<HTMLInputElement>('[data-day-input="edit"]'), 'Something else')
+          await key('Escape')
+          await check(
+            'Escape cancels an edit',
+            Boolean(lineWith('Check the weekly job')) && !lineWith('Something else')
+          )
+          await act(lineWith('Check the weekly job'), 'Done')
+          await check(
+            'Done strikes the line through',
+            await until(() =>
+              Boolean(lineWith('Check the weekly job')?.classList.contains('day-line--done'))
+            )
+          )
+          await click(lineWith('Check the weekly job')?.querySelector('.day-dot-button'))
+          await check(
+            'clicking the dot toggles it back',
+            await until(
+              () => !lineWith('Check the weekly job')?.classList.contains('day-line--done')
+            )
+          )
+          await act(lineWith('Check the weekly job'), 'Delete')
+          await check(
+            'Delete removes the line, with an Undo toast',
+            (await until(() => !lineWith('Check the weekly job'))) &&
+              Boolean(byText('.toast button', 'Undo'))
+          )
+          await click(byText('.toast button', 'Undo'))
+          await check(
+            'Undo puts it back where it was',
+            await until(() => Boolean(lineWith('Check the weekly job')))
+          )
+
+          // ⌘↵ adds the line and starts a session linked to it
+          await click(newInput())
+          await typeText('Look into the slow tests')
+          await key('Enter', ['meta'])
+          await check(
+            '⌘↵ with no remembered project asks which project first',
+            await until(() => Boolean($('.backlog-picker')), 3000),
+            'no picker'
+          )
+          await typeText('General')
+          await key('Enter')
+          const slow = async (): Promise<Line | undefined> =>
+            (await readDoc(today)).lines.find((l) => l.text === 'Look into the slow tests')
+          await check(
+            'the session starts and is linked to the line',
+            await (async () => {
+              for (let i = 0; i < 40; i++) {
+                if ((await slow())?.sessionIds.length) return true
+                await wait(250)
+              }
+              return false
+            })(),
+            JSON.stringify(await slow())
+          )
+          startedIds.push(...((await slow())?.sessionIds ?? []))
+          await check(
+            'the project is remembered',
+            localStorage.getItem('home-day-project') === '"general"',
+            localStorage.getItem('home-day-project') ?? 'nothing stored'
+          )
+          await ctx.refreshSessions()
+          await until(
+            () =>
+              Boolean(dotOf(lineWith('Look into the slow tests'))) &&
+              dotOf(lineWith('Look into the slow tests')) !== 'none',
+            6000
+          )
+          await check(
+            'the new line takes a dot from its session',
+            dotOf(lineWith('Look into the slow tests')) !== 'none',
+            dotOf(lineWith('Look into the slow tests')) ?? 'no dot'
+          )
+
+          // Mark done?: every linked session is done, and the line waits for you
+          const doneRec = 'fixture-rec-done'
+          await saveDoc(today, {
+            lines: [
+              mk('m1', 'Wrap up the export', { sessionIds: [doneRec] }),
+              mk('m2', 'Fix the broken deploy', { sessionIds: ['fixture-rec-errored'] }),
+              mk('m3', 'Reply to Sam', { done: true, doneAt: 2 }),
+              mk('m4', 'Keep the lights on', { sessionIds: ['fixture-rec-working', doneRec] })
+            ],
+            notes: ''
+          })
+          await remount()
+          const wrapped = lineWith('Wrap up the export')
+          await check(
+            'when every linked session is done the line offers Mark done?, and stays unticked',
+            Boolean(wrapped?.querySelector('[data-day-mark-done]')) &&
+              !wrapped?.classList.contains('day-line--done'),
+            wrapped?.textContent ?? 'no line'
+          )
+          await check(
+            'with one session still working, the most urgent status wins',
+            dotOf(lineWith('Keep the lights on')) === 'working' &&
+              !lineWith('Keep the lights on')?.querySelector('[data-day-mark-done]'),
+            dotOf(lineWith('Keep the lights on')) ?? 'no dot'
+          )
+          await check(
+            'an errored session shows errored, in words',
+            dotOf(lineWith('Fix the broken deploy')) === 'errored' &&
+              /errored/.test(
+                lineWith('Fix the broken deploy')?.querySelector('[data-day-word]')?.textContent ??
+                  ''
+              )
+          )
+          await click(wrapped?.querySelector('[data-day-mark-done]'))
+          await check(
+            'pressing Mark done? ticks the line',
+            await until(() =>
+              Boolean(lineWith('Wrap up the export')?.classList.contains('day-line--done'))
+            )
+          )
+
+          // Copy for standup
+          await click(byText('.day-header button', 'Copy for standup'))
+          await until(() => Boolean($('[data-day-copied]')), 2000)
+          const copied = String(await api.invoke('dev:clipboard-text'))
+          await check(
+            'Copy for standup puts Done, Today and Blocked on the clipboard',
+            /^• Done: .*Fix the export/m.test(copied) &&
+              /^• Done: .*Wrap up the export/m.test(copied) &&
+              /^• Today: .*Fix the broken deploy/m.test(copied) &&
+              /^• Blocked: .*Fix the broken deploy/m.test(copied),
+            copied.replace(/\n/g, ' / ')
+          )
+          await check(
+            'and a popover shows what was copied',
+            /Copied for standup/.test($('.day-copied')?.textContent ?? '') &&
+              ($('[data-day-copied]')?.textContent ?? '') === copied
+          )
+          await key('Escape')
+
+          // Notes save as you type
+          const notesBox = $<HTMLTextAreaElement>('.day-notes-input')
+          await click(notesBox)
+          await typeText('call the vendor')
+          await wait(900)
+          await check(
+            'notes are saved as you type',
+            (await readDoc(today)).notes.includes('call the vendor'),
+            (await readDoc(today)).notes
+          )
+
+          // The old lists are still there, folded
+          await check(
+            'Recent sessions and Your tickets sit folded under the notes',
+            Boolean(byText('.day-recent .cr-disclosure-header', 'Recent sessions')) &&
+              !$('.day-recent .home-recent')
+          )
+
+          // Wrap-up
+          await api.invoke('settings:set', { homeWrapUp: true, homeWrapUpTime: '00:00' })
+          await check(
+            'past the wrap-up time, a Wrapping up card shows how many are done',
+            await until(
+              () => /Wrapping up\s*·\s*2 of 4 done/.test($('[data-day-wrap]')?.textContent ?? ''),
+              3000
+            ),
+            $('[data-day-wrap]')?.textContent ?? 'no card'
+          )
+          await click($('[data-day-want]'))
+          await typeText('Start the migration')
+          // Leave one open line out of tomorrow.
+          await click($$<HTMLElement>('[data-day-wrap] input[type="checkbox"]')[0])
+          await click(byText('[data-day-wrap] button', 'Save for tomorrow'))
+          await check(
+            'Save for tomorrow closes the card',
+            await until(() => !$('[data-day-wrap]'), 3000)
+          )
+          const next = await readDoc(tomorrow)
+          await check(
+            'tomorrow’s list holds the typed line and the lines you kept, not the one you unticked',
+            next.lines.some((l) => l.text === 'Start the migration') &&
+              next.lines.some((l) => l.text === 'Keep the lights on') &&
+              !next.lines.some((l) => l.text === 'Fix the broken deploy'),
+            next.lines.map((l) => l.text).join(' | ')
+          )
+          await api.invoke('settings:set', { homeWrapUp: false })
+
+          // Settings
+          await api.invoke('settings:set', { homeWrapUp: true })
+          await ctx.goTo('settings')
+          await openSettingsSection('Home')
+          await check(
+            'Settings has a Home section with the wrap-up switch and its time',
+            await until(
+              () =>
+                Boolean($('[aria-label="Offer a wrap-up"]')) &&
+                Boolean($('input[aria-label="Wrap-up time"]')),
+              2000
+            )
+          )
+        } finally {
+          for (const id of startedIds)
+            await api.invoke('sessions:delete', id, { removeWorktree: true, discardChanges: true })
+          await ctx.refreshSessions()
+          await saveDoc(today, blank)
+          await saveDoc(tomorrow, blank)
+          await saveDoc(past, blank)
+          await api.invoke('settings:set', {
+            homeWrapUp: original.homeWrapUp,
+            homeWrapUpTime: original.homeWrapUpTime
+          })
+          if (storedProject === null) localStorage.removeItem('home-day-project')
+          else localStorage.setItem('home-day-project', storedProject)
+        }
+      }
+    },
+    // ---- New session box: branches ----
+    {
+      name: 'Home branches',
+      run: async () => {
+        await ctx.goTo('composer')
+        await wait(600)
 
         // Starting a session on an existing branch
         {
@@ -2854,9 +3273,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               (el) => el.textContent?.trim() ?? ''
             )
           await check(
-            'the Settings sidebar lists its eight sections',
+            'the Settings sidebar lists its nine sections',
             items().join('|') ===
-              'Views|New sessions|Prompts|Editor|Dev containers|Appearance|Hooks|Health',
+              'Views|Home|New sessions|Prompts|Editor|Dev containers|Appearance|Hooks|Health',
             items().join('|')
           )
           await openSettingsSection('Appearance')
@@ -3345,7 +3764,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             await click(byText('.home-composer-popover-item', 'fixture-project'))
           }
 
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await wait(400)
           const hadProject = Boolean($('.home-project-chip'))
           await pickFixtureProject()
@@ -3390,7 +3809,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             'the dev container default turns on from Settings',
             await until(() => byDefault()?.checked === true)
           )
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await wait(400)
           await pickFixtureProject()
           await check(
@@ -4019,7 +4438,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
 
         // In the new-session box: the link goes into the message
-        await ctx.goTo('home')
+        await ctx.goTo('composer')
         await until(() => Boolean($('.home-composer-card [data-attach-menu] button')), 3000)
         await click($('.home-composer-card [data-attach-menu] button'))
         await check(
@@ -6855,6 +7274,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             await wait(300)
           }
           await ctx.goTo('home')
+          await openRecent()
           await click(byText('.home-recent-filters .cr-pill', 'Unread'))
           await until(() => Boolean($('.session-card [aria-label="fixture-cursor actions"]')), 4000)
           const cardLabels = await menuLabels(
@@ -7565,7 +7985,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // Item 4: the composer's CTA used to say "Start in ~/" with no project
         // selected — it should name where the session actually lands (the General
         // project, home screen sessions with no project chosen).
-        await ctx.goTo('home')
+        await ctx.goTo('composer')
         await wait(400)
         {
           const cta = byText('.home-composer button', 'Start in')
@@ -8240,7 +8660,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // IPC fallback — so a failed assertion above can't leave the fixture with
         // a stray pin.
         {
-          await ctx.goTo('home')
+          await openRecent()
           await wait(600)
           const cardsBefore = $$('.session-card')
           await check(
@@ -8319,6 +8739,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // or start a session for one.
         {
           await ctx.goTo('home')
+          await openRecent()
           await until(() => $$('[data-home-ticket]').length > 0, 6000)
           const cards = $$<HTMLElement>('[data-home-ticket]')
           await check(
@@ -10630,48 +11051,46 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     {
       name: 'Home flourishes',
       run: async () => {
-        // The day in one line, the ticket cards' PR chip, and suggested prompts
-        // under an empty composer. The fixture has waiting sessions, and PROJ-102 is
-        // yours, in review, with an open PR and a session named after it.
+        // The lists Home used to be made of, now folded under the notes: recent
+        // sessions with their filters, and ticket cards with their PR chip. The
+        // fixture has waiting sessions, and PROJ-102 is yours, in review, with an
+        // open PR and a session named after it.
         {
-          // Give one of your open tickets a session, so there's something to
-          // suggest, then land on a fresh Home (it reads the links when it opens).
+          // Give one of your open tickets a session, so there is a link to read,
+          // then land on a fresh Home (it reads the links when it opens).
           await api.invoke('jira:link', 'fixture-rec-ready', 'PROJ-101')
           await ctx.refreshSessions()
           await ctx.goTo('sessions')
-          await ctx.goTo('home')
+          await openRecent()
           await until(() => $$('[data-home-ticket]').length > 0, 6000)
-          const clauses = $$<HTMLElement>('[data-home-summary] .home-summary-clause')
+          const cards = $$('.session-card')
+          await check('Home shows recent session cards', cards.length > 0, `${cards.length}`)
+          const titleStyle = cards[0]?.querySelector('.session-card-title')
           await check(
-            'Home sums up the day in one line, at least one clause',
-            clauses.length > 0 && !($('[data-home-summary]')?.textContent ?? '').includes('·'),
-            clauses.map((c) => c.textContent).join(' ')
+            'card titles wrap to two lines rather than cutting off at one',
+            Boolean(titleStyle) && getComputedStyle(titleStyle!).webkitLineClamp === '2'
           )
-          const sessionsClause = $<HTMLElement>('[data-home-summary] [data-summary="sessions"]')
           await check(
-            'the summary reads as a sentence, its counts as tinted chips',
-            Boolean(sessionsClause?.classList.contains('home-summary-chip')) &&
-              /^(Morning|Afternoon|Evening)\./.test(
-                $('[data-home-summary]')?.textContent?.trim() ?? ''
-              ),
-            $('[data-home-summary]')?.textContent ?? 'no summary'
+            'Home filters are there (Unread, Your turn)',
+            Boolean(
+              byText('.home-recent-filters .cr-pill', 'Unread') &&
+              byText('.home-recent-filters .cr-pill', 'Your turn')
+            )
           )
-          if (sessionsClause) {
-            await click(sessionsClause)
-            await check(
-              'the sessions clause filters Recent sessions to Your turn',
-              await until(() =>
-                Boolean(
-                  $('.home-recent-filters .cr-pill--active')
-                    ?.textContent?.trim()
-                    .startsWith('Your turn')
-                )
+          await click(byText('.home-recent-filters .cr-pill', 'Your turn'))
+          await check(
+            'the Your turn filter narrows Recent sessions to those waiting on you',
+            await until(() =>
+              Boolean(
+                $('.home-recent-filters .cr-pill--active')
+                  ?.textContent?.trim()
+                  .startsWith('Your turn')
               )
             )
-            // Put the filter back: it is remembered between runs.
-            const yourTurn = byText('.home-recent-filters .cr-pill--active', 'Your turn')
-            if (yourTurn) await click(yourTurn)
-          }
+          )
+          // Put the filter back: it is remembered between runs.
+          const yourTurn = byText('.home-recent-filters .cr-pill--active', 'Your turn')
+          if (yourTurn) await click(yourTurn)
 
           // PR status arrives after the cards render, so wait for it.
           const findPrCard = (): HTMLElement | undefined =>
@@ -10716,7 +11135,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         const runId = Date.now().toString(36)
         const promptText = `composer-group ${runId}`
 
-        await ctx.goTo('home')
+        await ctx.goTo('composer')
         await wait(600)
         await check(
           'with no tab groups, the composer still has a Group chip, to make one',
@@ -10764,7 +11183,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.cr-tab-group-input')), 2000)
         await key('Enter')
         await wait(300)
-        await ctx.goTo('home')
+        await ctx.goTo('composer')
         await check(
           'with a tab group open, the composer shows a Group chip, set to none',
           await until(() => Boolean(chip())),
@@ -10877,7 +11296,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean(byText('.cr-popover-item', 'Ungroup')), 2000)
         await click(byText('.cr-popover-item', 'Ungroup'))
         await wait(300)
-        await ctx.goTo('home')
+        await ctx.goTo('composer')
         await check(
           'cleanup: the group is gone and the Group chip is back on no group',
           await until(
@@ -11260,10 +11679,10 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => unreadText() !== before.unread, 8000)
         const after = { xs: xs(), unread: unreadText() }
         await check(
-          'the title bar controls keep their x positions when the Inbox count changes, and both count controls are always mounted',
+          'the title bar controls keep their x positions when the Inbox count changes, and all three count controls (Inbox, Chief, running) are always mounted',
           before.xs === after.xs &&
-            $$('[data-titlebar-count]').length === 2 &&
-            before.xs.split(',').length === 4,
+            $$('[data-titlebar-count]').length === 3 &&
+            before.xs.split(',').length === 5,
           `x ${before.xs} to ${after.xs}; inbox "${before.unread}" to "${after.unread}"`
         )
         await api.invoke('inbox:clearAll')
@@ -11897,6 +12316,420 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => !$('.planning-bar'))
       }
     },
+    // ---- Chief: every session's questions, errors and finished work in one chat ----
+    {
+      name: 'Chief',
+      run: async () => {
+        type Row = Record<string, unknown>
+        const mk = (over: Row): Row => ({
+          kind: 'finished',
+          at: Date.now(),
+          title: 'Row',
+          detail: 'detail',
+          sessionKey: null,
+          sessionId: null,
+          url: null,
+          ticketKey: null,
+          prNumber: null,
+          read: false,
+          cleared: false,
+          ...over
+        })
+        const panel = (v: string): HTMLElement | null => $(`[data-chief-panel="${v}"]`)
+        const item = (id: string): HTMLElement | null => $(`[data-chief-item="${id}"]`)
+        const btn = (id: string, text: string): HTMLElement | undefined =>
+          $$<HTMLElement>(`[data-chief-item="${id}"] button`).find(
+            (b) => b.textContent?.trim() === text
+          )
+        const titleCount = (): number => {
+          const slot = $('[data-titlebar-count="chief"] .app-titlebar-icon-count')
+          return slot?.getAttribute('data-visible') === 'true'
+            ? Number(slot.textContent?.trim() || 0)
+            : 0
+        }
+        const notes = (): string[] =>
+          $$('[data-chief-message="note"]').map((n) => n.textContent ?? '')
+        const live = (await api.invoke('sessions:list')) as Array<{
+          key: string
+          record: { id: string; title: string } | null
+          tmux: { sessionName: string; paneId: string } | null
+        }>
+        const by = (title: string): (typeof live)[number] | undefined =>
+          live.find((x) => x.record?.title === title)
+        const waitingS = by('Waiting session')
+        const workingS = by('Working session')
+        const erroredS = by('Errored session')
+        const now = Date.now()
+        // The Ready session needs a changed file to count as ready to ship.
+        const readme = await api.invoke<{ ok: boolean; content?: string }>(
+          'files:read',
+          'fixture-project',
+          'fixture-rec-ready',
+          'README.md'
+        )
+        await api.invoke(
+          'files:write',
+          'fixture-project',
+          'fixture-rec-ready',
+          'README.md',
+          `${readme.content ?? ''}chief check\n`
+        )
+        await api.invoke('inbox:clearAll')
+        await ctx.goTo('home')
+        await api.invoke(
+          'dev:inbox-seed',
+          [
+            mk({
+              id: 'chief-q',
+              kind: 'question',
+              at: now - 5000,
+              title: 'Waiting session',
+              detail: 'Which colour?',
+              sessionKey: waitingS?.key ?? null,
+              sessionId: waitingS?.record?.id ?? null
+            }),
+            mk({
+              id: 'chief-w',
+              kind: 'question',
+              at: now - 4000,
+              title: 'Working session',
+              detail: 'Should I keep going?',
+              sessionKey: workingS?.key ?? null,
+              sessionId: workingS?.record?.id ?? null
+            }),
+            mk({
+              id: 'chief-e',
+              kind: 'failed',
+              at: now - 3000,
+              title: 'Errored session',
+              detail: 'Stopped with an error',
+              sessionKey: erroredS?.key ?? null,
+              sessionId: erroredS?.record?.id ?? null
+            }),
+            mk({
+              id: 'chief-r',
+              kind: 'finished',
+              at: now - 2000,
+              title: 'Ready session',
+              detail: 'Finished its turn',
+              sessionKey: by('Ready session')?.key ?? null,
+              sessionId: 'fixture-rec-ready'
+            }),
+            mk({
+              id: 'chief-pr',
+              kind: 'pr',
+              at: now - 1000,
+              title: 'Add the thing',
+              detail: 'Checks passing',
+              url: 'https://github.com/example/app/pull/9',
+              prNumber: 9
+            }),
+            // Not the chief's business: a ticket move and a plain finished turn.
+            mk({ id: 'chief-t', kind: 'ticket', title: 'PROJ-1 Thing', detail: 'Moved' }),
+            mk({
+              id: 'chief-f',
+              kind: 'finished',
+              title: 'Idle session',
+              detail: 'Finished its turn',
+              sessionId: by('Idle session')?.record?.id ?? null
+            })
+          ],
+          null
+        )
+        // A pending Claude question with options, for the Waiting session.
+        await api.invoke('dev:seed-prompt', {
+          session_id: 'fixture-waiting',
+          tool_name: 'AskUserQuestion',
+          tool_input: {
+            questions: [
+              {
+                question: 'Which colour?',
+                header: 'Colour',
+                multiSelect: false,
+                options: [{ label: 'Red' }, { label: 'Blue' }]
+              }
+            ]
+          }
+        })
+
+        await check('the panel is closed to start', !panel('overlay') && !panel('max'))
+        await key('j', ['meta'])
+        await check(
+          '⌘J opens the panel over the current screen',
+          await until(() => Boolean(panel('overlay')), 3000),
+          'no panel'
+        )
+        await until(() => Boolean(item('chief-r')), 6000)
+        {
+          const r = panel('overlay')?.getBoundingClientRect()
+          await check(
+            'the panel sits at the right edge, under the title bar, about 420px wide',
+            Boolean(r) &&
+              Math.abs(window.innerWidth - r!.right) <= 16 &&
+              r!.top >= 56 &&
+              r!.width <= 421 &&
+              r!.width >= 380,
+            r ? `right ${r.right}, top ${r.top}, width ${r.width}` : 'no panel'
+          )
+        }
+        await key('Escape')
+        await check('Escape closes it', await until(() => !panel('overlay'), 2000))
+        await click($('[data-titlebar-count="chief"] button'))
+        await check(
+          'the title bar button opens it too',
+          await until(() => Boolean(panel('overlay')), 3000)
+        )
+        await until(() => Boolean(item('chief-pr')), 4000)
+
+        const ids = $$('[data-chief-item]').map((e) => e.getAttribute('data-chief-item'))
+        await check(
+          'the feed shows questions, errors and ready to ship, and leaves out tickets and plain finished turns',
+          ids.join('|') === 'chief-q|chief-w|chief-e|chief-r|chief-pr',
+          ids.join('|')
+        )
+        await check(
+          'the title bar count is how many wait on you',
+          await until(() => titleCount() === 5, 3000),
+          `count ${titleCount()}`
+        )
+        await check(
+          'each message shows a status dot, the session, a kind word and the detail',
+          /Question/.test(item('chief-q')?.textContent ?? '') &&
+            Boolean(item('chief-q')?.querySelector('svg[aria-label="Question"]')) &&
+            /Error/.test(item('chief-e')?.textContent ?? '') &&
+            /Ready to ship/.test(item('chief-r')?.textContent ?? '') &&
+            (item('chief-q')?.textContent ?? '').includes('Which colour?'),
+          item('chief-q')?.textContent ?? ''
+        )
+        await check(
+          'a question with options has one button per option, and Open session',
+          Boolean(btn('chief-q', 'Red')) &&
+            Boolean(btn('chief-q', 'Blue')) &&
+            Boolean(btn('chief-q', 'Open session')),
+          $$<HTMLElement>('[data-chief-item="chief-q"] button')
+            .map((b) => b.textContent)
+            .join('|')
+        )
+        await check(
+          'an error has Open session and Show error; ready to ship has Review, and Open PR when there is a link',
+          Boolean(btn('chief-e', 'Open session')) &&
+            Boolean(btn('chief-e', 'Show error')) &&
+            Boolean(btn('chief-r', 'Review')) &&
+            !btn('chief-r', 'Open PR') &&
+            Boolean(btn('chief-pr', 'Open PR')) &&
+            Boolean(btn('chief-pr', 'Review')),
+          'buttons missing'
+        )
+        await click(btn('chief-e', 'Show error'))
+        await check(
+          'Show error expands the last error text',
+          (await until(() => Boolean($('[data-chief-item="chief-e"] .chief-item-error')), 2000)) &&
+            Boolean(btn('chief-e', 'Hide error')),
+          'no error text'
+        )
+        await click(btn('chief-e', 'Hide error'))
+        await click(btn('chief-q', 'Blue'))
+        await until(() => !btn('chief-q', 'Blue'), 3000)
+        const reply = String(await api.invoke('dev:last-prompt-reply'))
+        await check(
+          'an option button answers Claude’s question with it',
+          reply.includes('"answers":{"Which colour?":"Blue"}'),
+          reply
+        )
+
+        // Give the Working and Waiting sessions a running program, so a message
+        // goes straight into the pane rather than resuming the fixture's fake agent.
+        const panes = [workingS?.tmux, waitingS?.tmux].filter(
+          (x): x is { sessionName: string; paneId: string } => Boolean(x)
+        )
+        for (const pane of panes) {
+          await api.invoke('terminal:attach', pane.sessionName, pane.paneId, 0)
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, 'sleep 120\r')
+        }
+        await wait(1200)
+
+        // Reply to a selected message: sent to that session alone, straight away.
+        await click(item('chief-w')?.querySelector('.chief-item-title'))
+        await check(
+          'clicking a message selects it and the box says who the reply goes to',
+          item('chief-w')?.hasAttribute('data-selected') === true &&
+            /To Working session/.test($('[data-chief-to]')?.textContent ?? ''),
+          $('[data-chief-to]')?.textContent ?? 'no "To" line'
+        )
+        await check(
+          'the box asks for a reply or an instruction, and names @',
+          $<HTMLTextAreaElement>('.chief-input')?.placeholder ===
+            'Reply, or tell any session what to do. @ to name one.'
+        )
+        await typeText('chiefcheck one')
+        await key('Enter')
+        await check(
+          'one target sends at once, with no confirmation, and posts "Sent to" in the thread',
+          (await until(() => notes().some((n) => /Sent to Working session/.test(n)), 5000)) &&
+            !$('[data-chief-confirm]'),
+          $$('[data-chief-message]')
+            .map((m) => m.textContent)
+            .join(' | ')
+        )
+        await check(
+          'replying marks the message handled',
+          await until(() => item('chief-w')?.hasAttribute('data-handled') === true, 3000)
+        )
+
+        // @names: the picker, then two targets wait for a yes.
+        await typeText('@wait')
+        await check(
+          'typing @ lists matching sessions',
+          await until(
+            () => $$('.chief-mention').some((m) => m.textContent === 'Waiting session'),
+            2000
+          ),
+          $$('.chief-mention')
+            .map((m) => m.textContent)
+            .join('|')
+        )
+        await key('Enter')
+        await typeText('@working-session chiefcheck two')
+        await key('Enter')
+        await check(
+          'two targets show "Send to 2" with the exact message and each target',
+          (await until(() => Boolean($('[data-chief-confirm]')), 3000)) &&
+            /Send to 2/.test($('.chief-confirm-head')?.textContent ?? '') &&
+            $('.chief-confirm-text')?.textContent === 'chiefcheck two' &&
+            $$('.chief-confirm-targets li')
+              .map((l) => l.textContent)
+              .join('|') === 'Waiting session|Working session',
+          $('[data-chief-confirm]')?.textContent ?? 'no confirm'
+        )
+        await wait(1000)
+        await check(
+          'nothing is sent until you confirm',
+          !notes().some((n) => /Sent to Waiting session, Working session/.test(n)) &&
+            !$$('[data-chief-message="you"]').some((m) =>
+              /chiefcheck two/.test(m.textContent ?? '')
+            )
+        )
+        await click($('[data-chief-confirm-send]'))
+        await check(
+          'confirming sends to both, and says so',
+          await until(
+            () => notes().some((n) => /Sent to Waiting session, Working session/.test(n)),
+            5000
+          ),
+          notes().join(' | ')
+        )
+
+        // No target: a question for the chief, answered from a summary of every session.
+        await typeText('how are things')
+        await key('Enter')
+        await check(
+          'a free question gets an answer from the chief, read over every session',
+          await until(
+            () =>
+              $$('[data-chief-message="chief"]').some((m) =>
+                /Fixture chief: \d+ sessions/.test(m.textContent ?? '')
+              ),
+            12000
+          ),
+          $$('[data-chief-message]')
+            .map((m) => m.textContent)
+            .join(' | ')
+        )
+        const heard = $$('[data-chief-message="chief"]')
+          .map((m) => m.textContent ?? '')
+          .join(' ')
+        await check(
+          'the chief saw more than one session and sent nothing',
+          Number(/Fixture chief: (\d+) sessions/.exec(heard)?.[1] ?? 0) >= 5 &&
+            !notes().some((n) => /how are things/.test(n)),
+          heard
+        )
+        // Its suggestion to tell a session something is offered, not sent.
+        await typeText('please tell it')
+        await key('Enter')
+        await until(() => Boolean($('[data-chief-suggestion]')), 12000)
+        await check(
+          'if the chief suggests telling a session, it offers "Send to" and waits',
+          Boolean($('[data-chief-suggestion]')) && !$('[data-chief-confirm]'),
+          $$('[data-chief-message="chief"]')
+            .map((m) => m.textContent)
+            .join(' | ')
+        )
+        await click($('[data-chief-suggestion]'))
+        await check(
+          'choosing it asks you to confirm, with the exact message',
+          (await until(() => Boolean($('[data-chief-confirm]')), 2000)) &&
+            $('.chief-confirm-text')?.textContent === 'Use the second table',
+          $('[data-chief-confirm]')?.textContent ?? 'no confirm'
+        )
+        await click(byText('[data-chief-confirm] button', 'Cancel'))
+        await check(
+          'Cancel sends nothing and clears it',
+          await until(() => !$('[data-chief-confirm]'), 2000)
+        )
+
+        // Full screen: the left list, filters, and the same conversation.
+        await click($('[data-chief-maximise]'))
+        await check(
+          'maximise opens the chief full screen, with the waiting and handled lists',
+          (await until(() => Boolean(panel('max')), 3000)) &&
+            !panel('overlay') &&
+            /^Waiting on you · 3$/.test($$('.chief-side-head')[0]?.textContent ?? '') &&
+            /^Handled today · 2$/.test($$('.chief-side-head')[1]?.textContent ?? ''),
+          $$('.chief-side-head')
+            .map((h) => h.textContent)
+            .join(' | ')
+        )
+        await click($('[data-chief-filter="error"]'))
+        await check(
+          'a filter chip narrows both lists and the thread',
+          (await until(() => $$('[data-chief-waiting] .chief-side-row').length === 1, 2000)) &&
+            $$('[data-chief-item]').every((e) => e.getAttribute('data-chief-kind') === 'error'),
+          `${$$('[data-chief-waiting] .chief-side-row').length} rows`
+        )
+        await click($('[data-chief-filter="all"]'))
+        await until(() => $$('[data-chief-waiting] .chief-side-row').length === 3, 2000)
+        await click($('[data-chief-side="chief-e"]'))
+        await check(
+          'clicking a row in the list jumps to that message',
+          item('chief-e')?.hasAttribute('data-selected') === true &&
+            (() => {
+              const r = item('chief-e')?.getBoundingClientRect()
+              const t = $('.chief-thread')?.getBoundingClientRect()
+              return Boolean(r && t && r.top >= t.top - 1 && r.bottom <= t.bottom + 1)
+            })(),
+          'not in view'
+        )
+        await key('Escape')
+        await check(
+          'Escape in full screen goes back to the panel',
+          (await until(() => Boolean(panel('overlay')), 2000)) && !panel('max')
+        )
+        await click($('[data-chief-maximise]'))
+        await until(() => Boolean(panel('max')), 2000)
+        await click($('[data-chief-maximise]'))
+        await check(
+          'the button in full screen goes back to the panel',
+          (await until(() => Boolean(panel('overlay')), 2000)) && !panel('max')
+        )
+        await key('Escape')
+        await check('Escape closes it', await until(() => !panel('overlay'), 2000))
+
+        // Clean up.
+        for (const pane of panes) {
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, '\x03')
+          await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
+        }
+        await api.invoke('inbox:clearAll')
+        await api.invoke(
+          'files:write',
+          'fixture-project',
+          'fixture-rec-ready',
+          'README.md',
+          readme.content ?? ''
+        )
+      }
+    },
     // ---- Completing a cycle (last: it closes the fixture's current cycle) ----
     {
       name: "Completing a cycle (last: it closes the fixture's current cycle)",
@@ -12423,7 +13256,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         const id = made.record?.id ?? ''
         await check('a session to come back to', made.ok && Boolean(id), made.error ?? '')
         try {
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await wait(600)
           if (project && !/fixture/.test($('.home-project-chip')?.textContent ?? '')) {
             await click($('.home-add-project-pill'))
@@ -13375,7 +14208,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
 
           // Home: a template fills the prompt, model, thinking and plan mode together.
           // Templates live in the box's Snippets menu now, not as chips under it.
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await check('no template chips under the box', !$('[data-home-templates]'))
           const openMenu = async (): Promise<void> => {
             await until(() => Boolean($('[data-prompt-menu] [aria-label="Snippets"]')), 3000)
@@ -13498,7 +14331,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
 
           // The Snippets menu deletes too (× on the row), and links to Settings.
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await until(() => Boolean($('[data-prompt-menu] [aria-label="Snippets"]')), 3000)
           await click($('[data-prompt-menu] [aria-label="Snippets"]'))
           await until(() => Boolean($('[data-snippet="pr-summary"]')), 2000)
@@ -13522,7 +14355,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
           // From another Settings section, Manage switches to Prompts.
           await openSettingsSection('Views')
-          await ctx.goTo('home')
+          await ctx.goTo('composer')
           await openMenu()
           await click($('[data-manage-prompts]'))
           await check(

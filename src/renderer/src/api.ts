@@ -4,6 +4,7 @@ import type { DescribeSceneResult, DescribeThemeResult, ScenePalette } from '../
 import type { HooksConfig } from '../../main/engine/hooks-settings'
 import type { EditorId } from '../../main/store/editors'
 import type { CliHistoryEntry, ContextWindowUsage } from '../../main/exec/transcripts'
+import type { DayDoc } from '../../main/days'
 
 // The only renderer file allowed to touch window.api — the renderer sends
 // ids, never paths it acts on itself.
@@ -1409,4 +1410,63 @@ export function onInboxChanged(
   return window.api.on('inbox:changed', (payload) =>
     fn(payload as import('../../main/engine/inbox').InboxView)
   )
+}
+
+// ---- Home: the day as a document (src/main/days.ts) ----
+
+/** One day's list and notes. `date` is a local YYYY-MM-DD. */
+export function getDay(date: string): Promise<DayDoc> {
+  return window.api.invoke<DayDoc>('days:get', date)
+}
+
+export function saveDay(date: string, day: DayDoc): Promise<boolean> {
+  return window.api.invoke<boolean>('days:save', date, day)
+}
+
+/** The most recent earlier day that has a document, for carry-over and standup. */
+export function getDayBefore(date: string): Promise<{ date: string; day: DayDoc } | null> {
+  return window.api.invoke<{ date: string; day: DayDoc } | null>('days:latestBefore', date)
+}
+
+// The chief: one conversation with every session (main/ipc-chief.ts). Messages
+// are kept by day; the feed itself comes from the Inbox.
+export type { ChiefMessage, ChiefTarget, FeedItem, FeedKind } from '../../main/engine/chiefLogic'
+
+export function getChiefDays(): Promise<
+  Record<string, import('../../main/engine/chiefLogic').ChiefMessage[]>
+> {
+  return window.api.invoke('chief:get')
+}
+
+export function onChiefChanged(
+  fn: (days: Record<string, import('../../main/engine/chiefLogic').ChiefMessage[]>) => void
+): () => void {
+  return window.api.on('chief:changed', (payload) =>
+    fn(payload as Record<string, import('../../main/engine/chiefLogic').ChiefMessage[]>)
+  )
+}
+
+/** Keeps a line in the conversation: something you said, or a note such as "Sent to …". */
+export function addChiefMessage(
+  role: 'you' | 'note',
+  text: string,
+  sessionIds: string[] = []
+): Promise<import('../../main/engine/chiefLogic').ChiefMessage | null> {
+  return window.api.invoke(
+    'chief:append',
+    role,
+    text,
+    sessionIds.map((sessionId) => ({ sessionId }))
+  )
+}
+
+/**
+ * A question for the chief itself. It answers from a summary of every session
+ * and never sends anything on its own. Both lines land in the conversation, so
+ * the panel shows them as they arrive; Home's notes call this for /ask.
+ */
+export function askChief(
+  question: string
+): Promise<import('../../main/engine/chiefLogic').ChiefMessage | null> {
+  return window.api.invoke('chief:ask', question)
 }

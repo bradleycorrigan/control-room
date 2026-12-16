@@ -16,6 +16,7 @@ import {
   Disclosure,
   Icon,
   IconButton,
+  Input,
   SegmentedControl,
   Skeleton,
   StatusDot,
@@ -63,7 +64,15 @@ interface SettingsScreenProps {
 }
 
 type SectionId =
-  'views' | 'sessions' | 'prompts' | 'editor' | 'containers' | 'appearance' | 'hooks' | 'health'
+  | 'views'
+  | 'home'
+  | 'sessions'
+  | 'prompts'
+  | 'editor'
+  | 'containers'
+  | 'appearance'
+  | 'hooks'
+  | 'health'
 
 const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: string }> = [
   {
@@ -71,6 +80,12 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     label: 'Views',
     icon: 'LayoutGrid',
     blurb: 'How Sessions and Tickets look when you open them.'
+  },
+  {
+    id: 'home',
+    label: 'Home',
+    icon: 'Calendar',
+    blurb: 'Your day on the Home screen.'
   },
   {
     id: 'sessions',
@@ -350,6 +365,34 @@ export default function SettingsScreen({
                   ]}
                 />
               </Item>
+            </Card>
+          )}
+
+          {section.id === 'home' && settings && (
+            <Card className="settings-group">
+              <Item
+                as="label"
+                label="Offer a wrap-up"
+                note="In the evening, Home shows a card to carry lines over and note what you want to do tomorrow."
+              >
+                <Switch
+                  aria-label="Offer a wrap-up"
+                  checked={settings.homeWrapUp !== false}
+                  onChange={(e) => void patchSettings({ homeWrapUp: e.target.checked })}
+                />
+              </Item>
+              {settings.homeWrapUp !== false && (
+                <Item label="After">
+                  <Input
+                    type="time"
+                    aria-label="Wrap-up time"
+                    value={settings.homeWrapUpTime ?? '17:30'}
+                    onChange={(e) =>
+                      e.target.value && void patchSettings({ homeWrapUpTime: e.target.value })
+                    }
+                  />
+                </Item>
+              )}
             </Card>
           )}
 
