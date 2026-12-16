@@ -194,7 +194,13 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
       title: 'Discard these changes?',
       body: `This deletes ${group.files.length + group.newFiles.length} changed file${
         group.files.length + group.newFiles.length === 1 ? '' : 's'
-      } in "${group.title}". It cannot be undone.`,
+      } in "${group.title}". It cannot be undone.${
+        group.keyFiles.length > 0
+          ? ` The key file${group.keyFiles.length === 1 ? '' : 's'} ${group.keyFiles.join(', ')} ${
+              group.keyFiles.length === 1 ? 'is' : 'are'
+            } left alone.`
+          : ''
+      }`,
       confirmLabel: 'Discard changes',
       danger: true
     })
@@ -341,23 +347,25 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
                   data-selected={current?.sessionId === g.sessionId || undefined}
                   data-marked={reviewed || undefined}
                 >
-                  <div className="review-group-head">
-                    <span className="review-group-title">{g.title}</span>
-                    <span className="review-group-sub">
-                      {g.projectName} · finished {relativeTime(g.finishedAt)}
-                      {g.files.length > 0 && (
-                        <>
-                          {' '}
-                          · <span className="review-added">+{g.added}</span>{' '}
-                          <span className="review-removed">−{g.removed}</span>
-                        </>
-                      )}
-                      {reviewed && (
-                        <span className="review-reviewed">
-                          <Icon name="Check" size={12} aria-label="Looks good" /> looks good
-                        </span>
-                      )}
-                    </span>
+                  <div className="review-group-head cr-panel-header">
+                    <div className="cr-panel-header__heading">
+                      <span className="review-group-title cr-panel-header__title">{g.title}</span>
+                      <span className="review-group-sub cr-panel-header__sub">
+                        {g.projectName} · finished {relativeTime(g.finishedAt)}
+                        {g.files.length > 0 && (
+                          <>
+                            {' '}
+                            · <span className="review-added">+{g.added}</span>{' '}
+                            <span className="review-removed">−{g.removed}</span>
+                          </>
+                        )}
+                        {reviewed && (
+                          <span className="review-reviewed">
+                            <Icon name="Check" size={12} aria-label="Looks good" /> looks good
+                          </span>
+                        )}
+                      </span>
+                    </div>
                   </div>
                   {g.files.length > 0 && (
                     <ul className="git-changes-files">{g.files.map((f) => fileRow(g, f))}</ul>
@@ -510,7 +518,7 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
                   </div>
                 ))}
             {!currentFile ? (
-              <div className="git-tab-muted git-checkout-pad">Loading…</div>
+              <div className="git-tab-muted git-checkout-pad">No changes to show</div>
             ) : diffLines && diffLines.length === 0 ? (
               <div className="git-tab-muted git-checkout-pad">
                 No line changes to show (a binary file, or only its mode changed).

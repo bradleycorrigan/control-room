@@ -26,7 +26,7 @@ interface Props {
   /** The Inbox tray is open. */
   inboxOpen: boolean
   onToggleInbox: () => void
-  /** Chief messages waiting on you; with the Inbox's unread rows, the number on "need you". */
+  /** Things waiting on you (chief items, which include sessions that ask or fail): the number on "need you". */
   chiefWaiting: number
   chiefOpen: boolean
   onToggleChief: () => void
@@ -91,7 +91,8 @@ export default function AppShell({
   // was waiting on you, which is most of the time.
   const running = sessions.filter((s) => isLiveStatus(s.status) && s.status !== 'shell')
   const activeCount = running.length
-  const need = chiefWaiting + inboxUnread
+  // Only what needs you. Unread Inbox rows (ticket moves and the like) stay in the menu.
+  const need = chiefWaiting
 
   return (
     <div className="app-titlebar">
@@ -178,14 +179,13 @@ export default function AppShell({
           <kbd className="app-titlebar-search-kbd">⌘K</kbd>
         </button>
 
-        {/* The one accent control on the bar. Chief messages and unread Inbox
-            rows are both "needs you". On Home, where the chief is docked, it
-            folds and opens that column; elsewhere it opens the chief. With only
-            Inbox rows waiting, it opens the Inbox, which is where they are. */}
+        {/* The one accent control on the bar: what waits on you. On Home, where
+            the chief is docked, it folds and opens that column; elsewhere it
+            opens the chief. */}
         <Tooltip
           label={
             need > 0
-              ? `${chiefWaiting} from the chief${inboxUnread > 0 ? `, ${inboxUnread} unread in your Inbox` : ''}`
+              ? `${chiefWaiting} waiting on you`
               : 'Nothing needs you'
           }
         >
@@ -197,13 +197,7 @@ export default function AppShell({
             data-chief-dock-toggle={chiefDockAvailable || undefined}
             aria-pressed={chiefDockAvailable ? !chiefDockHidden : chiefOpen}
             aria-keyshortcuts="Meta+J"
-            onClick={
-              chiefDockAvailable
-                ? onToggleChiefDock
-                : chiefWaiting === 0 && inboxUnread > 0
-                  ? onToggleInbox
-                  : onToggleChief
-            }
+            onClick={chiefDockAvailable ? onToggleChiefDock : onToggleChief}
           >
             <Icon name="Sparkles" size={14} />
             <span>{need > 0 ? `${need} need you` : 'All clear'}</span>
@@ -212,7 +206,6 @@ export default function AppShell({
 
         <Button
           variant="outlined"
-          size="compact"
           className="app-titlebar-new app-titlebar-no-drag"
           aria-label="New session"
           title="Create new session"

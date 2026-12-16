@@ -86,7 +86,7 @@
   justify-content: space-between;
   gap: var(--space-24);
   margin: 0;
-  padding: var(--space-16) var(--space-24);
+  padding: var(--space-12) var(--card-padding);
 }
 
 .settings-item + .settings-item {
@@ -434,19 +434,6 @@ label.settings-item .settings-item-control {
   flex-direction: column;
   gap: var(--space-12);
 }
-.settings-prompts-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-16);
-}
-.settings-prompts-title {
-  margin: 0;
-  font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
-  font-weight: 600;
-  color: var(--text);
-}
 .settings-prompts-empty {
   margin: 0;
   padding: var(--space-16) var(--space-24);
@@ -468,15 +455,6 @@ label.settings-item .settings-item-control {
 }
 
 /* ---- Appearance › Chat ------------------------------------------------- */
-
-.settings-card-title {
-  margin: 0;
-  padding: var(--space-16) var(--space-24) 0;
-  font-size: var(--text-heading-size);
-  line-height: var(--text-heading-line);
-  font-weight: var(--text-heading-weight);
-  color: var(--text);
-}
 
 /* A few lines of chat in the chat's own classes and the chosen settings. */
 .settings-chat-preview {

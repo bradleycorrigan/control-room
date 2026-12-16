@@ -82,6 +82,8 @@ interface Props {
   initialHistoryTab?: 'recent' | 'cli'
   /** Opens a Jira ticket in the side panel, as a session header's ticket pill does. */
   onOpenTicket?: (key: string, list?: string[]) => void
+  /** Opens the New session sheet with this project chosen. */
+  onNewSession?: (projectId: string) => void
 }
 
 // What the shot harness and the Overview's links call a pane.
@@ -101,6 +103,7 @@ export default function ProjectDetail({
   onOpenSession,
   pushToast,
   onOpenTicket,
+  onNewSession,
   initialTab,
   initialHistoryTab
 }: Props): React.JSX.Element {
@@ -226,6 +229,7 @@ export default function ProjectDetail({
             pushToast={pushToast}
             onOpenSession={openBranchSession}
             onChanged={readMain}
+            onStartSession={onNewSession ? () => onNewSession(project.id) : undefined}
           />
         )}
         {pane === 'branch' && (
@@ -665,7 +669,7 @@ function OverviewTab({
               {GROUPS.filter((g) => counts[g.id] > 0).map((g) => (
                 <div key={g.id} className="cr-worktree-group">
                   <div className="cr-worktree-group-head">
-                    <span className="cr-worktree-group-label">{g.label}</span>
+                    <span className="cr-worktree-group-label cr-caption">{g.label}</span>
                     <span className="cr-worktree-group-count">{counts[g.id]}</span>
                     {g.id === 'ready' && counts.ready > 1 && (
                       <Button

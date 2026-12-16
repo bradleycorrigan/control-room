@@ -117,7 +117,8 @@ function snapshotOf(s: LiveSession): SessionSnapshot {
     status: s.status,
     title: s.record?.title ?? s.agentName ?? basename(s.cwd),
     sessionId: s.record?.id ?? null,
-    note
+    note,
+    at: s.lastEvent?.at ?? null
   }
 }
 

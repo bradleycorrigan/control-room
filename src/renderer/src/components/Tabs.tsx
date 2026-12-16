@@ -13,7 +13,7 @@ interface Props {
 
 export default function Tabs({ tabs, activeId, onSelect }: Props): React.JSX.Element {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs cr-page-tabs" role="tablist">
       {tabs.map((tab) => {
         const selected = tab.id === activeId
         return (
@@ -22,7 +22,7 @@ export default function Tabs({ tabs, activeId, onSelect }: Props): React.JSX.Ele
             type="button"
             role="tab"
             aria-selected={selected}
-            className={`tab${selected ? ' tab-selected' : ''}`}
+            className={`tab cr-page-tab${selected ? ' tab-selected' : ''}`}
             onClick={() => onSelect(tab.id)}
           >
             {tab.label}

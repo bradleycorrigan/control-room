@@ -56,3 +56,24 @@ export function resolveNoteLink(target: string, sessions: LiveSession[]): NoteLi
   )
   return hit ? { kind: 'session', liveKey: hit.key } : null
 }
+
+/**
+ * Wraps each session title found in `text` as a [[link]], so the Markdown view
+ * draws it as a link that opens the session. Titles under four letters are
+ * skipped (they match too much), as are ones already linked or in `code`.
+ */
+export function linkSessionTitles(text: string, sessions: LiveSession[]): string {
+  const titles = [
+    ...new Set(
+      sessions
+        .filter((s) => s.record && !s.record.deletedAt)
+        .map((s) => s.record!.title.trim())
+        .filter((t) => t.length >= 4 && !/[[\]\n`]/.test(t))
+    )
+  ].sort((a, b) => b.length - a.length)
+  if (titles.length === 0) return text
+  const escaped = titles.map((t) => t.replace(/[.*+?^${}()|\\]/g, '\\$&'))
+  // Skip `code` and anything already inside [[ ]].
+  const re = new RegExp(`(\`[^\`]*\`|\\[\\[[^\\]]*\\]\\])|(${escaped.join('|')})`, 'gi')
+  return text.replace(re, (m, skip: string | undefined) => (skip ? m : `[[${m}]]`))
+}

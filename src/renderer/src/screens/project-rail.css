@@ -73,7 +73,7 @@
 }
 
 .projects-rail-item {
-  height: 32px;
+  height: var(--row-h-line);
   padding: 0 8px;
   border: none;
   border-radius: var(--radius-md);

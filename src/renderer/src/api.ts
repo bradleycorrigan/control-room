@@ -674,6 +674,8 @@ export interface SessionBranch {
   worktreeGone: boolean
   /** The newer of its last commit and its last file edit, epoch ms. */
   lastActivityAt: number
+  /** The branch the session started on, when its folder has since switched to another. */
+  startedOn?: string | null
   /** When the session started, epoch ms. */
   createdAt: number
 }
@@ -681,7 +683,9 @@ export interface SessionBranch {
 export interface CleanupPreview {
   ok: boolean
   error?: string
-  branch?: string
+  branch?: string | null
+  /** The folder is on a detached HEAD: only the folder goes, no branch is deleted. */
+  detached?: boolean
   /** A folder is still there to remove. */
   folder?: boolean
   /** A session still has the folder open. */
@@ -718,6 +722,98 @@ export function getGitLog(
   sessionId?: string
 ): Promise<GitLogResult> {
   return window.api.invoke<GitLogResult>('git:log', projectId, sessionId, opts)
+}
+
+export interface BranchLogResult extends GitLogResult {
+  /** Commits on this branch beyond the default branch. */
+  ownCount: number
+  /** The checkout is the default branch itself: the log is its whole history. */
+  onDefault: boolean
+}
+
+/** A branch's own commits, or with `earlier` the history already on the default branch. */
+export function getBranchLog(
+  projectId: string,
+  opts: { skip?: number; limit?: number; earlier?: boolean } = {},
+  sessionId?: string
+): Promise<BranchLogResult> {
+  return window.api.invoke<BranchLogResult>('git:branchLog', projectId, sessionId, opts)
+}
+
+export interface CommitFile {
+  path: string
+  status: string
+}
+
+export interface CommitDetail {
+  sha: string
+  subject: string
+  body: string
+  authorName: string
+  authoredAt: number
+  files: CommitFile[]
+}
+
+export function getCommitDetail(
+  projectId: string,
+  sha: string,
+  sessionId?: string
+): Promise<CommitDetail | null> {
+  return window.api.invoke<CommitDetail | null>('git:commitDetail', projectId, sessionId, sha)
+}
+
+export function getCommitFileDiff(
+  projectId: string,
+  sha: string,
+  path: string,
+  sessionId?: string
+): Promise<{ patch: string; truncated: boolean }> {
+  return window.api.invoke('git:commitFileDiff', projectId, sessionId, sha, path)
+}
+
+/** Throws away uncommitted changes to these paths. Key files are skipped, never touched. */
+export function discardFiles(
+  projectId: string,
+  paths: string[],
+  sessionId?: string
+): Promise<{ ok: boolean; error?: string; skipped: string[] }> {
+  return window.api.invoke('git:discard', projectId, sessionId, paths)
+}
+
+export interface StashEntry {
+  ref: string
+  message: string
+  branch: string | null
+  at: number
+  files: number
+}
+
+export function getStashes(projectId: string, sessionId?: string): Promise<StashEntry[]> {
+  return window.api.invoke<StashEntry[]>('git:stashList', projectId, sessionId)
+}
+
+export function putAside(
+  projectId: string,
+  label: string,
+  sessionId?: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke('git:stashPut', projectId, sessionId, label)
+}
+
+export function bringBack(
+  projectId: string,
+  ref: string,
+  sessionId?: string
+): Promise<{ ok: boolean; conflict?: boolean; error?: string }> {
+  return window.api.invoke('git:stashPop', projectId, sessionId, ref)
+}
+
+export function throwAway(
+  projectId: string,
+  ref: string,
+  sessionId?: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke('git:stashDrop', projectId, sessionId, ref)
 }
 
 // ---------------------------------------------------------------------------

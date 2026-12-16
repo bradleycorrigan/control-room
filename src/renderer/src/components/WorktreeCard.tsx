@@ -169,14 +169,14 @@ export default function WorktreeCard({
             (onOpenTicket ? (
               <button
                 type="button"
-                className="cr-worktree-card-ticket"
+                className="cr-worktree-card-ticket cr-tag"
                 title={`Open ${ticket} in Tickets`}
                 onClick={() => onOpenTicket(ticket)}
               >
                 {ticket}
               </button>
             ) : (
-              <span className="cr-worktree-card-ticket">{ticket}</span>
+              <span className="cr-worktree-card-ticket cr-tag">{ticket}</span>
             ))}
           {/* Said here only when the status line is about something else. */}
           {w.dirty && claude && <span className="cr-worktree-card-dirty">uncommitted changes</span>}

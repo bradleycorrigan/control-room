@@ -205,3 +205,25 @@
   color: var(--text);
   text-decoration: underline;
 }
+
+/* "- [ ]" check boxes: no bullet, the box takes its place. */
+.md-text li.md-task {
+  list-style: none;
+  margin-left: calc(-1 * var(--space-16));
+  display: flex;
+  gap: var(--space-8);
+  align-items: baseline;
+}
+.md-text li.md-task[data-done] {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.md-task-box {
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.md-task-mark {
+  flex: none;
+  color: var(--text-muted);
+}

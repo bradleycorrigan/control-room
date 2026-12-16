@@ -119,10 +119,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 30px;
-  padding: 0 var(--space-12);
+  height: var(--control-h-sm);
+  padding: 0 var(--input-px);
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
@@ -135,13 +135,13 @@
 }
 
 .backlog-filter--selected {
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
 .backlog-filter-count,
 .backlog-group-count {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: var(--text-caption-size);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -259,9 +259,8 @@
 .backlog-rows {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  overflow: hidden;
 }
 
 .backlog-empty-lane {
@@ -282,32 +281,21 @@
   display: flex;
   align-items: center;
   gap: var(--space-12);
-  min-height: 44px;
-  padding: var(--space-8) var(--space-16);
+  min-height: 38px;
   color: var(--text-muted);
   cursor: default;
   outline: none;
 }
 
-.backlog-row + .backlog-row {
-  box-shadow: inset 0 1px 0 var(--border);
-}
-
-.backlog-row:hover,
 .backlog-row:focus-visible {
-  background: var(--surface-raised);
+  background: var(--surface);
+  border-color: var(--row-selected-border);
 }
 
-.backlog-row:focus-visible {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.backlog-row--selected {
-  background: var(--accent-soft);
-}
-
+.backlog-row--selected,
 .backlog-row--selected:hover {
   background: var(--surface-raised);
+  border-color: var(--row-selected-border);
 }
 
 /* A ticket that belongs to a session: an accent edge on the left, and the
@@ -388,10 +376,9 @@
 .backlog-row-updated {
   min-width: 28px;
   text-align: right;
-  font-family: var(--font-mono);
-  font-size: var(--text-meta-size);
+  font-size: var(--text-caption-size);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-faint);
   white-space: nowrap;
 }
 
@@ -916,10 +903,10 @@
   align-items: center;
   gap: 5px;
   max-width: 220px;
-  height: 22px;
+  height: var(--tag-h);
   padding: 0 var(--space-8);
-  border-radius: var(--radius-pill);
-  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: var(--text-caption-size);
@@ -1207,11 +1194,11 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
 }
 
 .backlog-view-tab--selected .backlog-filter {
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
@@ -1307,6 +1294,7 @@
 .backlog-row--picked,
 .backlog-row--picked:hover {
   background: var(--accent-soft);
+  border-color: var(--row-selected-border);
 }
 
 .backlog-card--picked {
@@ -1806,27 +1794,13 @@
 }
 
 .backlog-row {
-  min-height: 38px;
-  padding: 4px var(--space-12);
   gap: var(--space-12);
-  border-radius: var(--radius-sm);
-}
-
-.backlog-row + .backlog-row {
-  box-shadow: none;
-}
-
-.backlog-row {
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--border) 45%, transparent);
 }
 
 .backlog-subgroup .backlog-row {
   padding-left: 40px;
 }
 
-.backlog-row:focus-visible {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
 
 .backlog-row-key {
   min-width: 84px;

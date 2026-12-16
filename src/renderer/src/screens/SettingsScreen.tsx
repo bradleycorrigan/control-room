@@ -17,6 +17,7 @@ import {
   Icon,
   IconButton,
   Input,
+  PanelHeader,
   SegmentedControl,
   Skeleton,
   StatusDot,
@@ -507,16 +508,16 @@ export default function SettingsScreen({
               const noun = kind === 'template' ? 'template' : 'snippet'
               return (
                 <section key={kind} className="settings-prompts" data-prompts={kind}>
-                  <div className="settings-prompts-head">
-                    <h2 className="settings-prompts-title">
-                      {kind === 'template' ? 'Templates' : 'Snippets'}
-                    </h2>
-                    <Button onClick={() => setEditing({ kind })}>
-                      <Icon name="Plus" size={14} />
-                      Add {noun}
-                    </Button>
-                  </div>
                   <Card className="settings-group">
+                    <PanelHeader
+                      title={kind === 'template' ? 'Templates' : 'Snippets'}
+                      actions={
+                        <Button size="compact" onClick={() => setEditing({ kind })}>
+                          <Icon name="Plus" size={14} />
+                          Add {noun}
+                        </Button>
+                      }
+                    />
                     {list.length === 0 && (
                       <p className="settings-prompts-empty">
                         {kind === 'template'
@@ -670,7 +671,7 @@ export default function SettingsScreen({
 
               {settings && (
                 <Card className="settings-group" data-terminal-appearance>
-                  <h3 className="settings-card-title">Terminal</h3>
+                  <PanelHeader title="Terminal" />
                   <TerminalPreview settings={settings} />
                   <Item label="Text size">
                     <SegmentedControl
@@ -796,7 +797,7 @@ export default function SettingsScreen({
 
               {settings && (
                 <Card className="settings-group" data-chat-appearance>
-                  <h3 className="settings-card-title">Chat</h3>
+                  <PanelHeader title="Chat" />
                   {/* A few lines in the chat's own classes, so each choice
                       shows here as it will in a session. */}
                   <div className="settings-chat-preview" aria-hidden="true">

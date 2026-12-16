@@ -443,12 +443,6 @@
 
 .artifacts-rail-section {
   margin: 0;
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 
 .artifacts-rail-add {
@@ -644,7 +638,7 @@
   left: -1000px;
   max-width: 260px;
   padding: var(--space-4) var(--space-12);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
   color: var(--text);

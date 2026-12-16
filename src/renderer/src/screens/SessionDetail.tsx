@@ -825,14 +825,14 @@ export default function SessionDetail({
                 {onOpenTicket ? (
                   <button
                     type="button"
-                    className="session-detail-ticket"
+                    className="session-detail-ticket cr-tag"
                     title={`Open ${ticketKey} in Tickets`}
                     onClick={() => onOpenTicket(ticketKey)}
                   >
                     {ticketKey}
                   </button>
                 ) : (
-                  <span className="session-detail-ticket">{ticketKey}</span>
+                  <span className="session-detail-ticket cr-tag">{ticketKey}</span>
                 )}
                 <span className="session-detail-breadcrumb-sep">/</span>
               </>

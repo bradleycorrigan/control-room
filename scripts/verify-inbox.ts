@@ -59,6 +59,36 @@ check(
   kinds([snap('a', 'needs_attention')], [snap('a', 'ready')]) === 'finished'
 )
 
+// Events carry when they happened, not when the poller noticed
+{
+  const now = 10_000_000_000
+  const twoHours = 2 * 60 * 60_000
+  const late = sessionEvents(
+    [snap('a', 'working')],
+    [{ ...snap('a', 'ready'), at: now - twoHours }],
+    now
+  )[0]
+  check(
+    'a session that finished two hours ago, noticed now, is stamped two hours ago and already read',
+    late?.at === now - twoHours && late.read === true,
+    JSON.stringify(late)
+  )
+  const fresh = sessionEvents(
+    [snap('a', 'working')],
+    [{ ...snap('a', 'ready'), at: now - 20_000 }],
+    now
+  )[0]
+  check('one that finished seconds ago is unread', fresh?.at === now - 20_000 && !fresh.read)
+  const unknown = sessionEvents([snap('a', 'working')], [snap('a', 'ready')], now)[0]
+  check('with no event time it falls back to now, unread', unknown?.at === now && !unknown.read)
+  const future = sessionEvents(
+    [snap('a', 'working')],
+    [{ ...snap('a', 'ready'), at: now + 99_999 }],
+    now
+  )[0]
+  check('a time in the future is ignored', future?.at === now)
+}
+
 // Pull requests
 const pr = (
   state: 'OPEN' | 'MERGED' | 'CLOSED' | null,

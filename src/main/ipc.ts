@@ -85,6 +85,7 @@ import {
   headContainedIn,
   remoteTrackingRefExists
 } from './exec/git'
+import { cleanupBranchFor } from './exec/gitActions'
 import { sessionBranchSummary, goneBranchSummary, cleanupLosses } from './exec/sessionGit'
 import {
   isWithinRoots,
@@ -186,6 +187,7 @@ import { registerSavedIpc } from './ipc-saved'
 import { registerDaysIpc } from './ipc-days'
 import { registerSearchIpc } from './ipc-search'
 import { registerChiefIpc } from './ipc-chief'
+import { registerGitIpc } from './ipc-git'
 import { log } from './log'
 
 const MAX_DIFF_PATCH_BYTES = 2 * 1024 * 1024
@@ -326,6 +328,7 @@ export function registerIpcHandlers(): void {
   registerDaysIpc()
   registerSearchIpc()
   registerChiefIpc()
+  registerGitIpc(resolveFilesRoot)
 
   ipcMain.handle('projects:list', async () => {
     return getState().projects
@@ -1069,7 +1072,8 @@ export function registerIpcHandlers(): void {
       return {
         sessionId: s.id,
         title: s.title,
-        branch: sum.branch ?? s.branch,
+        branch: sum.branch ?? (present ? 'detached HEAD' : s.branch),
+        startedOn: sum.branch && sum.branch !== s.branch ? s.branch : null,
         hasUpstream: sum.hasUpstream,
         ahead: sum.ahead,
         behind: sum.behind,
@@ -1089,46 +1093,53 @@ export function registerIpcHandlers(): void {
 
   // What closing out a session's worktree and branch would remove, and whether
   // a session still has the folder open. Ids in, numbers out.
-  const cleanupTarget = (
+  const cleanupTarget = async (
     sessionId: string
-  ):
+  ): Promise<
     | { error: string }
     | {
         project: Project
-        branch: string
+        /** The branch to delete: the one the folder is on now, not the one it started on. Null when detached. */
+        branch: string | null
         dir: string | null
         title: string
         inUse: boolean
-      } => {
+      }
+  > => {
     const record = getState().sessions.find((s) => s.id === sessionId)
     const project = record && getState().projects.find((p) => p.id === record.projectId)
     if (!record || !project) return { error: 'session not found' }
     if (record.investigation || !record.branch || record.worktreePath === project.repoPath)
       return { error: 'this checkout is not a session branch' }
-    if (
-      record.branch === project.baseRef ||
-      record.branch === project.baseRef.replace(/^origin\//, '')
-    )
-      return { error: `${record.branch} is the project's main branch` }
+    const dir =
+      !record.worktreeRemovedAt && existsSync(record.worktreePath) ? record.worktreePath : null
+    const picked = await cleanupBranchFor(dir, record.branch, project.baseRef)
+    if (picked.error) return { error: picked.error }
     const target = record.worktreePath.replace(/\/+$/, '')
     const sharing = getState().sessions.filter(
       (s) => s.worktreePath.replace(/\/+$/, '') === target && !s.deletedAt
     )
     return {
       project,
-      branch: record.branch,
-      dir:
-        !record.worktreeRemovedAt && existsSync(record.worktreePath) ? record.worktreePath : null,
+      branch: picked.branch,
+      dir,
       title: record.title,
       inUse: sharing.some((s) => !s.archivedAt && Boolean(s.tmuxWindowId))
     }
   }
 
   ipcMain.handle('git:cleanupPreview', async (_evt, sessionId: string) => {
-    const t = cleanupTarget(sessionId)
+    const t = await cleanupTarget(sessionId)
     if ('error' in t) return { ok: false, error: t.error }
-    const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch, t.project.baseRef)
-    return { ok: true, branch: t.branch, folder: t.dir !== null, inUse: t.inUse, ...losses }
+    const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch ?? '', t.project.baseRef)
+    return {
+      ok: true,
+      branch: t.branch,
+      detached: t.branch === null,
+      folder: t.dir !== null,
+      inUse: t.inUse,
+      ...losses
+    }
   })
 
   // Removes the worktree folder (forced only when the person agreed to lose
@@ -1137,12 +1148,17 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'git:cleanup',
     async (_evt, sessionId: string, opts: { discardChanges?: boolean; closeSession?: boolean }) => {
-      const t = cleanupTarget(sessionId)
+      const t = await cleanupTarget(sessionId)
       if ('error' in t) return { ok: false, error: t.error }
       if (t.inUse && !opts?.closeSession)
         return { ok: false, inUse: true, error: 'A session is still open in this folder.' }
       if (t.dir) {
-        const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch, t.project.baseRef)
+        const losses = await cleanupLosses(
+          t.dir,
+          t.project.repoPath,
+          t.branch ?? '',
+          t.project.baseRef
+        )
         if (losses.changed > 0 && !opts?.discardChanges)
           return { ok: false, error: 'The folder has changes that were not confirmed as lost.' }
         // Close the open session first: it holds the folder.
@@ -1152,7 +1168,8 @@ export function registerIpcHandlers(): void {
           : await removeWorktreeClean(t.project.repoPath, t.dir)
         if (!removal.ok) return { ok: false, error: removal.error }
       }
-      if (await localBranchExists(t.project.repoPath, t.branch)) {
+      // A detached folder has no branch: only the folder goes.
+      if (t.branch && (await localBranchExists(t.project.repoPath, t.branch))) {
         const del = await forceDeleteBranch(t.project.repoPath, t.branch)
         if (!del.ok) return { ok: false, error: del.error }
       }

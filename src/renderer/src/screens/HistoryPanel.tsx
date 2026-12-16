@@ -364,7 +364,7 @@ export default function HistoryPanel({
             (onOpenTicket ? (
               <button
                 type="button"
-                className="history-chip history-chip--mono"
+                className="history-chip cr-tag history-chip--mono"
                 title={`Open ${ticket} in Tickets`}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -374,12 +374,12 @@ export default function HistoryPanel({
                 {ticket}
               </button>
             ) : (
-              <span className="history-chip history-chip--mono">{ticket}</span>
+              <span className="history-chip cr-tag history-chip--mono">{ticket}</span>
             ))}
           {pr && (
             <button
               type="button"
-              className={`history-chip history-chip--pr-${pr.state.toLowerCase()}`}
+              className={`history-chip cr-tag history-chip--pr-${pr.state.toLowerCase()}`}
               title="Open the pull request on GitHub"
               onClick={(e) => {
                 e.stopPropagation()

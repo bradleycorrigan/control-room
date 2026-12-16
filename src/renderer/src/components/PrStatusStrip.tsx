@@ -22,7 +22,7 @@ export default function PrStatusStrip({
   return (
     <ul className="ship-panel-strip" aria-label="Pull request status">
       {all.map((c) => (
-        <li key={c.label} className="ship-panel-chip">
+        <li key={c.label} className="ship-panel-chip cr-tag">
           <span className={`ship-panel-chip-dot ${TONE_CLASS[c.tone]}`} aria-hidden="true" />
           {c.label}
         </li>

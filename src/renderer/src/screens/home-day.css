@@ -32,21 +32,35 @@
   gap: var(--space-16);
 }
 
+.day-heading {
+  min-width: 0;
+}
+
 .day-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--text-display-size);
-  line-height: var(--text-display-line);
-  font-weight: var(--text-display-weight);
+  font-family: var(--font-headline);
+  font-size: 36px;
+  line-height: 44px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   color: var(--text);
+}
+
+.day-subline {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text-faint);
 }
 
 .day-section-title {
   margin: 0;
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  font-weight: var(--text-label-weight);
-  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
 }
 
 .day-section-head {
@@ -162,7 +176,7 @@
   gap: var(--space-12);
   flex-shrink: 0;
   font-size: var(--text-caption-size);
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 .day-line:hover .day-words,
 .day-line:focus-within .day-words {
@@ -172,7 +186,7 @@
 .day-mark-done {
   padding: 0 var(--space-8);
   height: 22px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: none;
   color: var(--text);
@@ -241,6 +255,7 @@
 }
 .day-line {
   height: 36px;
+  border-radius: var(--radius-row);
 }
 .day-section-tools {
   display: flex;
@@ -266,7 +281,7 @@
 .day-input {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  height: var(--control-h);
   padding: 0;
   border: 0;
   background: none;
@@ -287,11 +302,8 @@
   align-items: center;
   gap: var(--space-4);
   max-width: 180px;
-  height: 22px;
   padding: 0 var(--space-4) 0 var(--space-8);
-  border-radius: var(--radius-pill);
-  background: var(--surface-raised);
-  color: var(--text-muted);
+  border-radius: var(--radius-sm);
   font-size: var(--text-caption-size);
   white-space: nowrap;
   overflow: hidden;
@@ -372,31 +384,90 @@
 
 .day-notes {
   display: flex;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: var(--space-8);
 }
 .day-notes-part {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: var(--space-8);
 }
-/* With answers in it the notes are several boxes: only a lone box keeps the roomy height. */
-.day-notes-part:only-of-type .day-notes-input.cr-textarea {
-  min-height: 64px;
+/* The last stretch takes whatever room is left, so in a widget the box fills it. */
+.day-notes-part:last-of-type {
+  flex: 1 0 auto;
 }
-.day-notes-input.cr-textarea {
+/* A box is as tall as its text, never shorter than a few lines. The same text,
+   unseen, sets the height and the box sits over it, so there is no scrollbar
+   and no resize grip. */
+.day-notes-box {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+}
+.day-notes-input.cr-textarea,
+.day-notes-mirror.cr-textarea {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 0;
-  resize: vertical;
+  min-height: 64px;
+  resize: none;
+  overflow: hidden;
   border-color: transparent;
   background: none;
   padding-left: 0;
   padding-right: 0;
 }
+.day-notes-mirror.cr-textarea {
+  flex: 1;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.day-notes-box > textarea.day-notes-input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
 .day-notes-input.cr-textarea:focus {
   background: var(--surface);
-  padding-left: var(--space-8);
-  padding-right: var(--space-8);
+}
+.day-notes-read {
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 64px;
+  padding: var(--space-4) 0;
+  border-radius: var(--radius-sm);
+  cursor: text;
+}
+.day-notes-read:hover,
+.day-notes-read:focus-visible {
+  background: var(--surface);
+}
+.day-notes-read:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.day-notes-empty {
+  color: var(--text-muted);
+}
+.day-notes-edit-hint {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-8);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+.day-notes-read:hover .day-notes-edit-hint,
+.day-notes-read:focus-visible .day-notes-edit-hint {
+  opacity: 1;
+}
+/* In a widget the notes fill it; a long text scrolls the widget, not the box. */
+.day-widget[data-widget='notes'] .day-widget-content {
+  display: flex;
+  flex-direction: column;
 }
 
 /* ---- Recent sessions and tickets, folded ---- */
@@ -553,9 +624,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--surface);
   overflow: hidden;
 }
 .day-grid--editing .day-widget {
@@ -566,7 +637,28 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-16);
+  padding: 0 var(--card-padding) var(--card-padding);
+}
+/* The strip at the top of a widget: its title, a hairline under it. */
+.day-widget .day-section-head,
+.day-widget .day-notes > .day-section-title,
+.day-widget .day-widget-body > .day-section-title {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  margin: 0 calc(-1 * var(--card-padding)) var(--space-8);
+  padding: 0 var(--card-padding);
+  border-bottom: 1px solid var(--border);
+}
+.day-widget .day-section-title {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
 }
 .day-widget[data-widget='chief'] .day-widget-content {
   display: flex;
@@ -698,25 +790,16 @@
   color: var(--text-muted);
 }
 .day-w-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 32px;
-  padding: 0 var(--space-8);
-  margin: 0 calc(-1 * var(--space-8));
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
+  width: 100%;
   font: inherit;
   text-align: left;
-  color: var(--text);
+  margin: 0 calc(-1 * var(--row-px));
+  width: calc(100% + 2 * var(--row-px));
 }
 button.day-w-row {
   cursor: pointer;
 }
-button.day-w-row:hover {
-  background: var(--surface);
-}
+
 .day-w-text {
   flex: 1;
   min-width: 0;
@@ -728,7 +811,7 @@ button.day-w-row:hover {
 .day-w-meta {
   flex-shrink: 0;
   font-size: var(--text-caption-size);
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
 /* The docked chief fills the chief column on the right of the window frame. */
@@ -747,4 +830,64 @@ button.day-w-row:hover {
 }
 .chief-dock-panel--term {
   background: var(--term-bg);
+}
+
+/* This cycle: a header with a Hide done toggle, and rows that keep one line. */
+.day-cycle-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.day-cycle-toggle {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.day-cycle-toggle:hover {
+  color: var(--text);
+}
+.day-w-epic {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 28%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-meta-line);
+}
+.day-w-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.day-w-status[data-kind='progress'],
+.day-w-status[data-kind='review'] {
+  color: var(--status-working);
+}
+.day-w-status[data-kind='blocked'] {
+  color: var(--status-attention);
+}
+.day-w-status[data-kind='done'] {
+  color: var(--status-done);
+}
+
+/* An answer card is Markdown: the card's pre-wrap would double the gaps. */
+.day-answer-text .md-text {
+  white-space: normal;
 }

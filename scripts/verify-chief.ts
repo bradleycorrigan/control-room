@@ -395,10 +395,10 @@ const summary = sessionSummaryText([
 ])
 check(
   'the summary has title, project, status, branch, changed files and the first lines of the last reply',
-  summary.includes('1. CDC source (dbt), needs_attention, branch fix/cdc, 3 changed files') &&
+  summary.includes('- CDC source (dbt), needs_attention, branch fix/cdc, 3 changed files') &&
     summary.includes('Last reply: Which of the two tables / is the source? / Second line') &&
     !summary.includes('Fourth') &&
-    summary.includes('2. Idle (app), stopped') &&
+    summary.includes('- Idle (app), stopped') &&
     !summary.includes('Idle (app), stopped,'),
   summary
 )

@@ -25,7 +25,7 @@ export function PillFolder({
     <span className="cr-artifact-chip-wrap" ref={anchor}>
       <button
         type="button"
-        className="cr-pr-chip cr-pr-chip--20 cr-artifact-chip cr-pill-folder"
+        className="cr-pr-chip cr-tag cr-pr-chip--20 cr-artifact-chip cr-pill-folder"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {

@@ -79,7 +79,6 @@
 .orbit-ring-name {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 0 var(--space-4);
   font-family: var(--font-ui);
   font-size: var(--text-micro-size);
   line-height: var(--text-micro-line);
@@ -87,7 +86,11 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-  background: var(--bg);
+  /* Plain text: the ring line runs behind it, and a halo in the page colour keeps it readable. */
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 3px var(--bg),
+    0 0 6px var(--bg);
   pointer-events: none;
 }
 .orbit-ring-name[data-orbit-ring-name='needs'] {

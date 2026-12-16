@@ -247,8 +247,8 @@
 }
 
 .app-titlebar-menu-button {
-  width: 28px;
-  height: 28px;
+  width: var(--control-h);
+  height: var(--control-h);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -317,6 +317,8 @@
 
 /* "N need you": the one accent control on the bar. Quiet when nothing needs you. */
 .app-titlebar-need {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);

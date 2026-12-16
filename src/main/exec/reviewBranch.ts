@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { run } from './run'
 import { isSecretPath } from './reviewFilter'
+import { discardPaths } from './gitActions'
 import type { ShipResult } from './ship'
 import { pushAndCreatePr } from './ship'
 
@@ -77,23 +78,8 @@ export async function moveChangesToNewBranch(
   return { ...shipped, branch }
 }
 
-/** Throws away uncommitted changes to the given paths: tracked files restored, untracked ones deleted. */
+/** Throws away uncommitted changes to the given paths: tracked files restored, untracked ones deleted, key files left alone. */
 export async function discardChanges(worktreePath: string, paths: string[]): Promise<ShipResult> {
-  const safe = paths.filter((p) => !isSecretPath(p))
-  for (const path of safe) {
-    const tracked = await git(worktreePath, ['ls-files', '--error-unmatch', '--', path])
-    const res =
-      tracked.code === 0
-        ? await git(worktreePath, [
-            'restore',
-            '--source=HEAD',
-            '--staged',
-            '--worktree',
-            '--',
-            path
-          ])
-        : await git(worktreePath, ['clean', '-fd', '--', path])
-    if (res.code !== 0) return { ok: false, error: res.stderr.trim() || 'Could not discard.' }
-  }
-  return { ok: true }
+  const r = await discardPaths(worktreePath, paths)
+  return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'Could not discard.' }
 }

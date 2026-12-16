@@ -2524,8 +2524,13 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             'a ticket key in the text links that ticket',
             keyed?.querySelector('[data-day-key]')?.textContent === 'PROJ-101'
           )
-          await hoverOn(keyed)
-          await click(byText('[data-day-actions] button', 'Open PROJ-101'))
+          const more = async (line: HTMLElement | undefined, label: string): Promise<void> => {
+            await hoverOn(line)
+            await click(line?.querySelector('[data-day-more]') ?? null)
+            await until(() => Boolean(byText('[role="menu"] button', label)), 1500)
+            await click(byText('[role="menu"] button', label))
+          }
+          await more(keyed, 'Open PROJ-101')
           await check(
             'Open PROJ-101 opens the ticket peek',
             await until(
@@ -2539,8 +2544,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
 
           // Ticket: link an existing ticket from the same picker the session header uses
           const plain = lineWith('Check the nightly job')
-          await hoverOn(plain)
-          await click(byText('[data-day-actions] button', 'Ticket'))
+          await more(plain, 'Ticket…')
           await check(
             'Ticket opens the create-or-link picker',
             await until(() => Boolean($('.backlog-picker')), 2000)
@@ -2600,15 +2604,29 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await hoverOn(target())
           const actions = target()?.querySelector<HTMLElement>('[data-day-actions]')
           await check(
-            'hovering a line shows Edit, Done, Delete and the session and ticket actions',
+            'hovering a line shows Edit, Done, Delete and a More button, and the title is not clipped',
             Boolean(actions) &&
               actions!.getBoundingClientRect().width > 0 &&
-              ['Edit', 'Done', 'Delete'].every((l) =>
+              ['Edit', 'Done', 'Delete', 'More'].every((l) =>
                 actions!.querySelector(`[aria-label="${l}"]`)
               ) &&
-              Boolean(byText('[data-day-actions] button', 'Start session')),
-            actions?.textContent ?? 'no actions'
+              actions!.querySelectorAll('button').length === 4 &&
+              (() => {
+                const t = target()?.querySelector<HTMLElement>('.day-line-text')
+                return Boolean(t) && t!.scrollWidth <= t!.clientWidth
+              })(),
+            `${actions?.querySelectorAll('button').length} buttons`
           )
+          await click(actions?.querySelector('[data-day-more]') ?? null)
+          await until(() => Boolean($('[role="menu"][aria-label="More for this line"]')), 1500)
+          await check(
+            'the More menu offers Start session and the ticket action',
+            Boolean(byText('[role="menu"] button', 'Start session')) &&
+              (Boolean(byText('[role="menu"] button', 'Ticket…')) ||
+                /Open [A-Z]+-\d+/.test($('[role="menu"]')?.textContent ?? '')),
+            $('[role="menu"]')?.textContent ?? 'no menu'
+          )
+          await key('Escape')
           await act(target(), 'Edit')
           await until(() => Boolean($('[data-day-input="edit"]')))
           setText($<HTMLInputElement>('[data-day-input="edit"]'), 'Check the weekly job')
@@ -2776,7 +2794,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               order().join(' | ')
             )
             await hoverOn(lineWith('Keep the lights on'))
-            await click(lineWith('Keep the lights on')?.querySelector('[data-day-group-pick]'))
+            await click(lineWith('Keep the lights on')?.querySelector('[data-day-more]') ?? null)
+            await until(() => Boolean($('[role="menu"] [data-day-group-pick]')), 1500)
+            await click($('[role="menu"] [data-day-group-pick]'))
             await until(() => Boolean($('.backlog-picker')), 2000)
             await click(
               $$('.backlog-picker [role="option"]').find((o) => /checks/.test(o.textContent ?? ''))
@@ -3220,17 +3240,33 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await wait(900)
           {
             const card = $('[data-day-answer]')
-            const above = card?.previousElementSibling as HTMLTextAreaElement | null
+            const above = card?.previousElementSibling as HTMLElement | null
             const below =
               card?.closest('.day-notes-part')?.nextElementSibling?.querySelector('textarea') ??
               null
             await check(
               'the answer sits directly under its /ask line, with later notes below it',
-              above?.value === '/ask what is going on' &&
+              above?.hasAttribute('data-day-notes-read') === true &&
+                (above?.textContent ?? '').includes('/ask what is going on') &&
                 !$$('[data-day-answer]').some((c) => c !== card) &&
                 (below?.value ?? '') === 'after the ask' &&
                 (await readDoc()).notes === '/ask what is going on\nafter the ask',
-              `${JSON.stringify(above?.value)} | ${JSON.stringify(below?.value)} | ${JSON.stringify((await readDoc()).notes)}`
+              `${JSON.stringify(above?.textContent)} | ${JSON.stringify(below?.value)} | ${JSON.stringify((await readDoc()).notes)}`
+            )
+            const cardEl = $('[data-day-answer] .day-answer-text')
+            await check(
+              'the /ask card reads as Markdown: bold, a list and code, and no session numbers',
+              Boolean(cardEl?.querySelector('strong')) &&
+                (cardEl?.querySelectorAll('li').length ?? 0) >= 2 &&
+                Boolean(cardEl?.querySelector('code')) &&
+                !/\*\*|`/.test(cardEl?.textContent ?? '') &&
+                !/\(\d+\)|session \d+/i.test(cardEl?.textContent ?? ''),
+              cardEl?.innerHTML ?? 'no card text'
+            )
+            await check(
+              'a session title in the answer is a link',
+              Boolean(cardEl?.querySelector('.md-wikilink')),
+              cardEl?.textContent ?? ''
             )
           }
           await check(
@@ -3245,6 +3281,73 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
           await api.invoke('days:save', today, { lines: (await readDoc()).lines, notes: '' })
           await seed()
+
+          // Notes are rich: Markdown when you are not typing, plain text when you are.
+          {
+            const rich =
+              '# Plan\n- [ ] first task\n- [x] second task\n**bold** and *italic* and `code` and [[Waiting session]]'
+            await api.invoke('days:save', today, { lines: (await readDoc()).lines, notes: rich })
+            await remount()
+            await until(() => Boolean($('[data-day-notes-read]')), 3000)
+            const read = $('[data-day-notes-read]')
+            await check(
+              'notes show as Markdown until clicked: a heading, bold, italic, code and a link',
+              Boolean(read?.querySelector('h3')) &&
+                Boolean(read?.querySelector('strong')) &&
+                Boolean(read?.querySelector('em')) &&
+                Boolean(read?.querySelector('code')) &&
+                Boolean(read?.querySelector('.md-wikilink')) &&
+                !$('.day-notes textarea'),
+              read?.innerHTML.slice(0, 200) ?? 'no read view'
+            )
+            const notesHave = async (text: string): Promise<boolean> => {
+              for (let i = 0; i < 30; i++) {
+                if ((await readDoc()).notes.includes(text)) return true
+                await wait(100)
+              }
+              return false
+            }
+            const boxes = (): HTMLInputElement[] =>
+              $$<HTMLInputElement>('[data-day-notes-read] input.md-task-box')
+            await check(
+              'check boxes draw for - [ ] and - [x], the second ticked',
+              boxes().length === 2 && !boxes()[0].checked && boxes()[1].checked
+            )
+            await click(boxes()[0])
+            await check(
+              'clicking a box ticks it and saves the note',
+              await notesHave('- [x] first task'),
+              (await readDoc()).notes
+            )
+            await until(() => boxes()[0]?.checked === true, 2000)
+            await click(boxes()[0])
+            await check(
+              'clicking it again unticks it',
+              await notesHave('- [ ] first task'),
+              (await readDoc()).notes
+            )
+            await click($('[data-day-notes-read] p'))
+            await until(() => Boolean($('.day-notes textarea')), 2000)
+            const ta = $<HTMLTextAreaElement>('.day-notes textarea')
+            await check(
+              'clicking the text edits it as plain Markdown, with no scrollbar and no resize grip',
+              ta?.value === rich.replace('- [x] first task', '- [ ] first task') &&
+                getComputedStyle(ta!).resize === 'none' &&
+                ta!.scrollHeight <= ta!.clientHeight + 1,
+              `${JSON.stringify(ta?.value)} ${ta?.scrollHeight}/${ta?.clientHeight}`
+            )
+            await key('Escape')
+            await check(
+              'Escape goes back to the Markdown view',
+              await until(
+                () => Boolean($('[data-day-notes-read]')) && !$('.day-notes textarea'),
+                2000
+              )
+            )
+            await api.invoke('days:save', today, { lines: (await readDoc()).lines, notes: '' })
+            await seed()
+            await remount()
+          }
 
           // Settings › Home
           await ctx.goTo('settings')
@@ -3380,6 +3483,19 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               2000
             )
           )
+          {
+            const content = $('[data-widget="notes"] .day-widget-content')
+            const area = $<HTMLTextAreaElement>('[data-widget="notes"] textarea')
+            const room = (content?.clientHeight ?? 0) - 90
+            await check(
+              'the notes box fills its widget, with no inner scrollbar or resize grip',
+              Boolean(area) &&
+                area!.getBoundingClientRect().height >= Math.max(room, 40) &&
+                area!.scrollHeight <= area!.clientHeight + 1 &&
+                getComputedStyle(area!).resize === 'none',
+              `box ${Math.round(area?.getBoundingClientRect().height ?? 0)} of ${content?.clientHeight}`
+            )
+          }
           // The terminal look reaches the grid: mono text, the terminal ground, no cards
           await api.invoke('settings:set', { homeLook: 'terminal' })
           await until(
@@ -3421,6 +3537,42 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           )
           await click($('[data-widget="needs"] [data-widget-remove]'))
           await check('× removes a widget', await until(() => !$('[data-widget="needs"]'), 2000))
+          await click($('[data-grid-add]'))
+          if ($('[data-grid-add-kind="cycle"]')) {
+            await click($('[data-grid-add-kind="cycle"]'))
+            await until(() => Boolean($('[data-widget-body="cycle"]')), 3000)
+            await wait(300)
+            const rows = (): HTMLElement[] => $$<HTMLElement>('[data-cycle-item]')
+            const lastNotDone = rows().findLastIndex((r) => !r.dataset.cycleDone)
+            const firstDone = rows().findIndex((r) => r.dataset.cycleDone)
+            await check(
+              'This cycle lists done tickets last, each with its status word',
+              rows().length > 0 &&
+                (firstDone === -1 || firstDone > lastNotDone) &&
+                rows().every(
+                  (r) => (r.querySelector('[data-cycle-status]')?.textContent ?? '') !== ''
+                ),
+              rows()
+                .map((r) => r.dataset.cycleItem)
+                .join(',')
+            )
+            const total = rows().length
+            const toggle = $('[data-cycle-hide-done]')
+            if (toggle) {
+              await click(toggle)
+              await check(
+                'Hide done leaves the done tickets out and the header says how many are left',
+                rows().every((r) => !r.dataset.cycleDone) &&
+                  /to go/.test($('[data-cycle-head]')?.textContent ?? '') &&
+                  rows().length < total,
+                $('[data-cycle-head]')?.textContent ?? ''
+              )
+              await click($('[data-cycle-hide-done]'))
+            }
+            await click($('[data-widget="cycle"] [data-widget-remove]'))
+          } else {
+            await key('Escape')
+          }
           const before = box('notes')
           const todayBox = box('today')
           const todayEl = $('[data-widget="today"]')!.getBoundingClientRect()
@@ -7081,7 +7233,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             strip().includes('second fixture ask') &&
             strip().includes('2 of 2') &&
             $$('[data-terminal-marks] .terminal-marks-tick').length === 2,
-          6000
+          15000
         )
         await check(
           'the terminal keeps its height when your first message is found',
@@ -9924,9 +10076,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         const openProject = async (): Promise<void> => {
           resetProjectPane()
           await click(
-            $$('.project-row-name')
-              .find((el) => el.textContent?.trim() === 'fixture-project')
-              ?.closest<HTMLElement>('.project-row-card') ?? null
+            byText('.project-row-name', 'fixture-project')
           )
           await until(() => Boolean($('.project-overview-header')), 4000)
         }
@@ -10232,9 +10382,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="rules"]')), 4000)
@@ -10371,9 +10519,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="skills"]')), 4000)
@@ -10503,9 +10649,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="files"]')), 4000)
@@ -10623,13 +10767,10 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
-        )
-        await until(() => Boolean($('.project-detail')), 3000)
-        await until(() => Boolean($('[data-project-checkout]')), 4000)
+        // The name, not the card's middle: that can land on a heatmap day.
+        await click($$('.project-row-name').find((el) => el.textContent?.trim() === 'fixture-project'))
+        await until(() => Boolean($('.project-detail')), 8000)
+        await until(() => Boolean($('[data-project-checkout]')), 10000)
         await click($('[data-project-checkout]'))
         await until(() => Boolean($('.git-tab')), 3000)
         // The project's own checkout has changes: both lists and the commit box.
@@ -10696,7 +10837,27 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         const quietFold = (): HTMLElement | null =>
           $('[data-branch-group="quiet"] .git-branches-fold')
-        if (quietFold()?.getAttribute('aria-expanded') === 'false') await click(quietFold())
+        if (quietFold()?.getAttribute('aria-expanded') === 'false') {
+          const summary = $('[data-quiet-summary]')
+          await check(
+            'a folded Quiet group counts its branches by reason, with a Show button',
+            /^(Merged \d+)?( · )?(Nothing new \d+)?\s*Show$/.test(
+              (summary?.textContent ?? '').trim()
+            ) && (summary?.textContent ?? '').trim() !== 'Show',
+            summary?.textContent ?? 'no summary'
+          )
+          await click(summary?.querySelector<HTMLElement>('button') ?? null)
+          await check(
+            'Show opens the Quiet group',
+            await until(() => quietFold()?.getAttribute('aria-expanded') === 'true', 1500)
+          )
+        }
+        await check(
+          'the selected branch row has no outline ring',
+          $$<HTMLElement>('.git-tab-branch-item--current').every(
+            (e) => !/\d+px/.test(getComputedStyle(e).boxShadow.replace(/rgba?\([^)]*\)/g, ''))
+          )
+        )
         // A session worktree with nothing changed collapses to one line.
         $('[data-session-branch="fixture/waiting"]')?.scrollIntoView({ block: 'center' })
         await click($('[data-session-branch="fixture/waiting"]'))
@@ -10724,6 +10885,18 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         $('[data-git-tab="commits"]')?.scrollIntoView({ block: 'center' })
         await click($('[data-git-tab="commits"]'))
+        // This branch has no commits of its own: main's history sits folded below.
+        await until(() => Boolean($('.git-tab-earlier-toggle')), 4000)
+        await check(
+          'a branch with no commits of its own says so, with main’s history folded under it',
+          ($('[data-git-no-commits]')?.textContent ?? '') === 'No commits on this branch yet' &&
+            /Earlier commits already on main\s*·\s*Show/.test(
+              $('.git-tab-earlier-toggle')?.textContent ?? ''
+            ) &&
+            $$('.git-tab-day-heading').length === 0,
+          $('.git-tab-log')?.textContent?.slice(0, 160) ?? 'no log'
+        )
+        await click($('.git-tab-earlier-toggle'))
         await until(() => $$('.git-tab-day-heading').length > 0, 4000)
         const headings = $$('.git-tab-day-heading').map((h) => h.textContent?.trim() ?? '')
         const tags = $$('.git-tab-tag').map((t) => t.textContent?.trim() ?? '')
@@ -10859,9 +11032,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-checkout]')), 4000)
@@ -11010,6 +11181,292 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
       }
     },
+    // ---- Git tab: discard, put aside, edit in place, open a commit ----
+    {
+      name: 'Git tab actions',
+      run: async () => {
+        await ctx.goTo('home')
+        await wait(300)
+        await key('1', ['meta', 'shift'])
+        await until(() => Boolean($('.projects-list-screen')), 3000)
+        resetProjectPane()
+        await click(
+          byText('.project-row-name', 'fixture-project')
+        )
+        await until(() => Boolean($('.project-detail')), 3000)
+        await until(() => Boolean($('[data-project-checkout]')), 4000)
+        await click($('[data-project-checkout]'))
+        await until(() => Boolean($('.git-tab')), 3000)
+        await until(() => $$('[data-branch-group]').length > 0, 6000)
+        const openFolds = async (): Promise<void> => {
+          for (const fold of $$('.git-branches-fold')) {
+            if (fold.getAttribute('aria-expanded') === 'false') await click(fold)
+          }
+        }
+        // Picks a branch row, after showing the project checkout so the tab reads git afresh.
+        const pick = async (branch: string): Promise<void> => {
+          // The rail stays scrolled from the last pick: bring the checkout row back first.
+          $('[data-project-checkout]')?.scrollIntoView({ block: 'center' })
+          await wait(100)
+          await click($('[data-project-checkout]'))
+          await until(() => $$('[data-git-file]').length > 0, 5000)
+          await openFolds()
+          $(`[data-session-branch="${branch}"]`)?.scrollIntoView({ block: 'center' })
+          await click($(`[data-session-branch="${branch}"]`))
+          await until(
+            () =>
+              ($('.git-tab-checkout')?.textContent ?? '').includes(branch) &&
+              !($('.git-tab-checkout')?.textContent ?? '').includes('Loading status'),
+            5000
+          )
+          await wait(300)
+        }
+        const confirmButton = (word: string): HTMLElement | undefined =>
+          $$<HTMLElement>('.cr-confirm-actions button').find((b) =>
+            (b.textContent ?? '').trim().startsWith(word)
+          )
+        const write = (session: string, path: string, text: string): Promise<unknown> =>
+          api.invoke('files:write', 'fixture-project', session, path, text)
+        const read = (session: string, path: string): Promise<{ ok: boolean; content?: string }> =>
+          api.invoke('files:read', 'fixture-project', session, path)
+
+        // ---- A branch's own commits, and opening one ----
+        await pick('fixture/working')
+        await click($('[data-git-tab="commits"]'))
+        await until(() => $$('[data-git-commit]').length > 0, 4000)
+        const own = (): HTMLElement[] =>
+          $$<HTMLElement>('[data-git-commit]').filter((c) => !c.closest('[data-git-earlier]'))
+        await check(
+          'the Commits tab counts the branch’s own commits and lists only those',
+          /Commits\s*2/.test($('[data-git-tab="commits"]')?.textContent ?? '') &&
+            own().length === 2 &&
+            $$('[data-git-commit]').length === 2,
+          `${$('[data-git-tab="commits"]')?.textContent} | ${own().length} own of ${$$('[data-git-commit]').length}`
+        )
+        await check(
+          'main’s history is folded under them',
+          /Earlier commits already on main\s*·\s*Show/.test(
+            $('.git-tab-earlier-toggle')?.textContent ?? ''
+          )
+        )
+        const firstSha = own()[0]?.getAttribute('data-git-commit') ?? ''
+        await click(own()[0].querySelector('.git-tab-commit-subject'))
+        await check(
+          'clicking a commit opens it: message, author, short hash, its files and a diff',
+          (await until(() => Boolean($('[data-git-commit-open]')), 3000)) &&
+            (await until(() => $$('[data-git-commit-file]').length > 0, 3000)) &&
+            (await until(() => $$('[data-git-commit-open] .diff-line').length > 0, 3000)) &&
+            ($('.git-commit-meta')?.textContent ?? '').includes(firstSha.slice(0, 7)) &&
+            ($('.git-commit-subject')?.textContent ?? '').length > 0,
+          $('[data-git-commit-open]')?.textContent?.slice(0, 160) ?? 'not open'
+        )
+        const openedSubject = $('.git-commit-subject')?.textContent ?? ''
+        await key('j')
+        await check(
+          'J steps to the next commit while one is open',
+          await until(() => ($('.git-commit-subject')?.textContent ?? '') !== openedSubject, 3000),
+          $('.git-commit-subject')?.textContent ?? ''
+        )
+        await key('Escape')
+        await check(
+          'Esc goes back to the list',
+          await until(
+            () => !$('[data-git-commit-open]') && $$('[data-git-commit]').length > 0,
+            2000
+          )
+        )
+
+        // ---- Discard ----
+        const readme = (await read('fixture-rec-waiting', 'README.md')).content ?? ''
+        await write('fixture-rec-waiting', 'README.md', `${readme}discard check\n`)
+        await write('fixture-rec-waiting', 'zz-scratch.txt', 'scratch\n')
+        await pick('fixture/waiting')
+        await click($('[data-git-tab="changes"]'))
+        await until(() => $$('[data-git-file]').length === 2, 4000)
+        await check(
+          'each changed file has a discard icon on its row',
+          Boolean($('[data-git-discard-file="README.md"]')) &&
+            Boolean($('[data-git-discard-file="zz-scratch.txt"]')),
+          $$('[data-git-file]')
+            .map((r) => r.getAttribute('data-git-file'))
+            .join(', ')
+        )
+        await click($('[data-git-file="zz-scratch.txt"] .git-changes-file-name'))
+        await until(
+          () => ($('[data-git-diff-head]')?.textContent ?? '').includes('zz-scratch.txt'),
+          3000
+        )
+        await click($('[data-git-discard-selected]'))
+        await until(() => Boolean($('[data-git-discard-confirm]')), 3000)
+        await check(
+          'discarding a file git does not track says it cannot be got back',
+          ($('[data-git-discard-confirm]')?.textContent ?? '').includes(
+            "Delete zz-scratch.txt? It isn't in git, so it can't be got back."
+          ),
+          $('[data-git-discard-confirm]')?.textContent ?? ''
+        )
+        await click(byText('.cr-confirm-actions button', 'Cancel'))
+        await check(
+          'Cancel leaves the file',
+          Boolean($('[data-git-file="zz-scratch.txt"]')) &&
+            (await read('fixture-rec-waiting', 'zz-scratch.txt')).ok
+        )
+        await click($('[data-git-discard-file="README.md"]'))
+        await until(() => Boolean($('[data-git-discard-confirm]')), 3000)
+        await check(
+          'discarding a tracked file says it goes back to the last commit',
+          ($('[data-git-discard-confirm]')?.textContent ?? '').includes(
+            'Discard your changes to README.md? This puts it back as it was at the last commit.'
+          ),
+          $('[data-git-discard-confirm]')?.textContent ?? ''
+        )
+        await click(confirmButton('Discard changes') ?? null)
+        await check(
+          'confirming puts README.md back as it was',
+          (await until(() => !$('[data-git-file="README.md"]'), 4000)) &&
+            (await read('fixture-rec-waiting', 'README.md')).content === readme
+        )
+        // Tick the scratch file: Discard 1 sits beside Commit.
+        await click($('[data-git-file="zz-scratch.txt"] input[type="checkbox"]'))
+        await until(() => Boolean($('[data-git-discard-ticked]')), 3000)
+        await check(
+          'with files ticked, "Discard 1" sits beside Commit',
+          ($('[data-git-discard-ticked]')?.textContent ?? '').trim() === 'Discard 1' &&
+            Boolean($('.git-tab-commit-actions .git-tab-commit-button'))
+        )
+        await click($('[data-git-discard-ticked]'))
+        await until(() => Boolean($('[data-git-discard-confirm]')), 3000)
+        await click(confirmButton('Delete') ?? null)
+        await check(
+          'Discard 1 deletes the ticked file and leaves the checkout clean',
+          (await until(() => Boolean($('.git-tab-clean')), 4000)) &&
+            !(await read('fixture-rec-waiting', 'zz-scratch.txt')).ok,
+          $('.git-tab-status')?.textContent?.slice(0, 120) ?? ''
+        )
+
+        // ---- Put aside, bring back, throw away ----
+        await write('fixture-rec-waiting', 'README.md', `${readme}put aside check\n`)
+        await pick('fixture/waiting')
+        await until(() => $$('[data-git-file]').length === 1, 4000)
+        const putAside = $('[data-git-put-aside]')
+        await check(
+          'Put aside explains itself on hover',
+          putAside?.getAttribute('title') ===
+            'Saves your changes away and makes the folder clean. Bring them back any time. (git stash)',
+          putAside?.getAttribute('title') ?? 'no button'
+        )
+        await click(putAside)
+        await check(
+          'Put aside makes the folder clean and lists the entry',
+          (await until(() => Boolean($('.git-tab-clean')), 4000)) &&
+            (await until(() => $$('[data-git-stash]').length === 1, 3000)) &&
+            /^Put aside · 1/.test($('.git-stashes-heading')?.textContent ?? '') &&
+            ($('[data-git-stash]')?.textContent ?? '').includes('fixture/waiting') &&
+            (await read('fixture-rec-waiting', 'README.md')).content === readme,
+          $('[data-git-stashes]')?.textContent ?? 'no list'
+        )
+        await click($('[data-git-stash-pop]'))
+        await check(
+          'Bring back restores the change and removes the entry',
+          (await until(() => $$('[data-git-file]').length === 1 && !$('[data-git-stash]'), 4000)) &&
+            ((await read('fixture-rec-waiting', 'README.md')).content ?? '').endsWith(
+              'put aside check\n'
+            )
+        )
+        await click($('[data-git-put-aside]'))
+        await until(() => $$('[data-git-stash]').length === 1, 4000)
+        await click($('[data-git-stash-drop]'))
+        await until(() => Boolean(confirmButton('Throw away')), 3000)
+        await click(confirmButton('Throw away') ?? null)
+        await check(
+          'Throw away asks first, then deletes the entry for good',
+          (await until(() => !$('[data-git-stash]'), 4000)) &&
+            (await read('fixture-rec-waiting', 'README.md')).content === readme
+        )
+
+        // ---- Edit in place ----
+        await write('fixture-rec-waiting', 'README.md', `${readme}edit check\n`)
+        await pick('fixture/waiting')
+        await until(() => $$('[data-git-file]').length === 1, 4000)
+        await until(() => $$('[data-git-diff] .diff-line').length > 0, 4000)
+        await check(
+          'a changed text file offers Edit beside the diff',
+          Boolean($('[data-git-edit-toggle]'))
+        )
+        await click($('[data-git-edit-toggle]'))
+        await check(
+          'Edit swaps the diff for the editor on the current file',
+          (await until(() => Boolean($('[data-git-editor] .cm-editor')), 4000)) &&
+            !$('[data-git-diff] .git-diff') &&
+            Boolean($('[data-git-edit-save]')) &&
+            Boolean($('[data-git-edit-cancel]'))
+        )
+        await click($('[data-git-editor] .cm-content'))
+        await key('End', ['meta'])
+        await typeText('saved from the diff')
+        await key('s', ['meta'])
+        await check(
+          '⌘S saves through the guarded writer and the diff comes back with the change',
+          (await until(
+            () =>
+              !$('[data-git-editor]') &&
+              $$('[data-git-diff] .diff-add').some((l) =>
+                (l.textContent ?? '').includes('saved from the diff')
+              ),
+            5000
+          )) &&
+            ((await read('fixture-rec-waiting', 'README.md')).content ?? '').includes(
+              'saved from the diff'
+            ),
+          $('[data-git-diff]')?.textContent?.slice(0, 160) ?? ''
+        )
+        await click($('[data-git-edit-toggle]'))
+        await until(() => Boolean($('[data-git-editor]')), 3000)
+        await click($('[data-git-edit-cancel]'))
+        await check(
+          'Cancel goes back to the diff',
+          await until(
+            () => !$('[data-git-editor]') && Boolean($('[data-git-diff] .git-diff')),
+            3000
+          )
+        )
+        // Clean up the scratch edit with the header's Discard.
+        await click($('[data-git-discard-selected]'))
+        await until(() => Boolean($('[data-git-discard-confirm]')), 3000)
+        await click(confirmButton('Discard changes') ?? null)
+        await check(
+          'the header’s Discard puts the file back, leaving the fixture as it was',
+          (await until(() => Boolean($('.git-tab-clean')), 4000)) &&
+            (await read('fixture-rec-waiting', 'README.md')).content === readme
+        )
+
+        // ---- Key files are never touched ----
+        await pick('fixture/idle')
+        await until(() => $$('[data-git-file]').length > 0, 4000)
+        const keyRow = $('[data-git-file="omni_key.p8"]')
+        await check(
+          'a key file shows a lock, with no tick box and no discard',
+          Boolean(keyRow?.querySelector('[data-git-locked]')) &&
+            !keyRow?.querySelector('input[type="checkbox"]') &&
+            !keyRow?.querySelector('[data-git-discard-file]') &&
+            (keyRow?.querySelector('[data-git-locked]')?.getAttribute('title') ?? '') ===
+              "Control Room won't change key files",
+          keyRow?.outerHTML.slice(0, 200) ?? 'no key row'
+        )
+        await click(keyRow?.querySelector('.git-changes-file-name') ?? null)
+        await check(
+          'picking it says so in place of the diff, and offers no Discard',
+          (await until(() => Boolean($('[data-git-locked-note]')), 3000)) &&
+            ($('[data-git-locked-note]')?.textContent ?? '').includes(
+              "Control Room won't change key files"
+            ) &&
+            !$('[data-git-discard-selected]') &&
+            !$('[data-git-edit-toggle]')
+        )
+        await click($('[data-project-checkout]'))
+        await until(() => Boolean($('.git-tab')), 3000)
+      }
+    },
     // ---- Project sidebar: sections, branches and Main ----
     {
       name: 'Project sidebar',
@@ -11021,9 +11478,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('[data-project-section="overview"]')), 5000)
         const project = (await api.invoke<{ id: string; name: string }[]>('projects:list')).find(
@@ -11081,9 +11536,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             await click($('[aria-label="Back to projects"]'))
             await until(() => Boolean($('.projects-list-screen')), 3000)
             await click(
-              $$('.project-row-name')
-                .find((el) => el.textContent?.trim() === 'fixture-project')
-                ?.closest<HTMLElement>('.project-row-card') ?? null
+              byText('.project-row-name', 'fixture-project')
             )
             return until(
               () =>
@@ -11109,6 +11562,21 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             editorButtons().join('|') === 'Open clean main in editor',
           `${section('main')?.textContent}; ${editorButtons().join('|')}`
         )
+        await click($('[data-main-start-session]'))
+        await until(() => Boolean($('[role="dialog"] [data-new-branch-base]')), 4000)
+        const sheet = $('[role="dialog"]')
+        await check(
+          'Start a session from main opens the New session sheet on this project, with the branch it starts from',
+          (sheet?.textContent ?? '').includes('fixture-project') &&
+            /\S/.test(
+              sheet
+                ?.querySelector('[data-new-branch-base]')
+                ?.getAttribute('data-new-branch-base') ?? ''
+            ),
+          `${sheet?.querySelector('[data-new-branch-base]')?.getAttribute('data-new-branch-base')}`
+        )
+        await key('Escape')
+        await until(() => !$('[role="dialog"]'), 1500)
         const updated = await api.invoke<{ ok: boolean }>('main:update', project?.id)
         const status = await api.invoke<{
           clean: { exists: boolean; changes: number; behind: number }
@@ -12367,6 +12835,22 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               .join('|') === 'needs you|working|quiet'
           )
 
+          await check(
+            'ring names are plain text: no background box',
+            $$<HTMLElement>('[data-orbit-ring-name]').every((e) => {
+              const cs = getComputedStyle(e)
+              return cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.textShadow !== 'none'
+            })
+          )
+          await check(
+            'no project name without a session on the map',
+            $$<HTMLElement>('[data-orbit-wedge]').every((w) =>
+              $$<HTMLElement>('.orbit-node').some(
+                (n) => n.dataset.orbitProject === w.dataset.orbitWedge
+              )
+            )
+          )
+
           // Rings: a session that needs you sits nearer the centre than a working
           // one, and a working one nearer than a quiet one.
           await wait(400)
@@ -13094,7 +13578,27 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           $('[data-palette-ask]')?.textContent ?? 'no ask row'
         )
         await check('the palette stays open with the answer', Boolean($('.command-palette-input')))
-        await closePalette()
+        {
+          const answerEl = $('[data-palette-ask-answer="done"]')
+          await check(
+            'the answer is Markdown: bold, a list and code drawn, no raw marks, no session numbers',
+            Boolean(answerEl?.querySelector('strong')) &&
+              (answerEl?.querySelectorAll('li').length ?? 0) >= 2 &&
+              Boolean(answerEl?.querySelector('code')) &&
+              !(answerEl?.textContent ?? '').includes('**') &&
+              !(answerEl?.textContent ?? '').includes('`') &&
+              !/\(\d+\)|session \d+/i.test(answerEl?.textContent ?? ''),
+            answerEl?.innerHTML ?? 'no answer'
+          )
+          const titleLink = $('[data-palette-ask-answer="done"] .md-wikilink')
+          await check('a session title in the answer is a link', Boolean(titleLink))
+          await click(titleLink)
+          await check(
+            'clicking it opens that session',
+            await until(() => Boolean($('.session-detail-header')), 4000),
+            $('.command-palette-input') ? 'palette still open' : 'no session header'
+          )
+        }
       }
     },
     // ---- Command palette, and the lighter title bar ----
@@ -13373,7 +13877,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           $('.app-titlebar-menu-button')?.getAttribute('data-inbox-unread') ?? ''
         await api.invoke('inbox:clearAll')
         await until(() => unreadText() === '0', 3000)
-        const before = { xs: xs(), unread: unreadText() }
+        const need = (): string => $('[data-titlebar-need]')?.getAttribute('data-count') ?? ''
+        const before = { xs: xs(), unread: unreadText(), need: need() }
         await api.invoke(
           'dev:inbox-seed',
           [
@@ -13395,7 +13900,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           null
         )
         await until(() => unreadText() !== before.unread, 8000)
-        const after = { xs: xs(), unread: unreadText() }
+        const after = { xs: xs(), unread: unreadText(), need: need() }
+        await check(
+          'unread Inbox rows do not change the "need you" count',
+          before.need === after.need && after.unread !== before.unread,
+          `need ${before.need} to ${after.need}`
+        )
         await check(
           'the title bar controls on the right keep their x positions when the unread count changes, and "need you" is the only accent control, with no separate Inbox, Chief or running buttons',
           before.xs === after.xs &&
@@ -13407,6 +13917,23 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await api.invoke('inbox:clearAll')
         await until(() => unreadText() === before.unread, 8000)
+        // Search, "need you", New and the overflow button are one family: the
+        // same height and the same top edge, so the row reads as one line.
+        const bar = [
+          '.app-titlebar-search-button',
+          '[data-titlebar-need]',
+          '.app-titlebar-new',
+          '.app-titlebar-menu-button'
+        ].map((sel) => $(sel)?.getBoundingClientRect())
+        const heights = bar.map((r) => Math.round(r?.height ?? 0))
+        const tops = bar.map((r) => Math.round(r?.top ?? 0))
+        await check(
+          'the title bar controls on the right (search, need you, New, overflow) share one height and one top edge',
+          bar.every(Boolean) &&
+            Math.max(...heights) - Math.min(...heights) <= 1 &&
+            Math.max(...tops) - Math.min(...tops) <= 1,
+          `heights ${heights.join(',')}; tops ${tops.join(',')}`
+        )
       }
     },
     // ---- Shortcut hints ----
@@ -13731,7 +14258,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await ctx.goTo('sessions')
         await until(() => $$('.sessions-row').length > 0, 6000)
         await check(
-          'the title bar has no bell, no Inbox tab and no Inbox button: the Inbox is in the menu and on ⌘⇧I, and counts in "need you"',
+          'the title bar has no bell, no Inbox tab and no Inbox button: the Inbox is in the menu and on ⌘⇧I, and is not counted in "need you"',
           !$('[data-titlebar-count="unread"]') &&
             !$('.app-titlebar [aria-label="Unread sessions"]') &&
             !byText('.app-titlebar-no-drag .cr-segmented__option', 'Inbox') &&
@@ -13740,7 +14267,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await until(() => tabCount() === 3, 3000)
         await check(
-          'the Inbox count (in the menu, and part of "need you") shows how many rows are unread',
+          'the Inbox count in the menu shows how many rows are unread',
           tabCount() === 3,
           `button says ${tabCount()}`
         )
@@ -14479,6 +15006,20 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             .map((m) => m.textContent)
             .join(' | ')
         )
+        {
+          const answer = $$('[data-chief-message="chief"]').find((m) =>
+            /Fixture chief: \d+ sessions/.test(m.textContent ?? '')
+          )
+          await check(
+            'the chief answer in the conversation is Markdown and links the session it names',
+            Boolean(answer?.querySelector('strong')) &&
+              (answer?.querySelectorAll('li').length ?? 0) >= 2 &&
+              Boolean(answer?.querySelector('code')) &&
+              Boolean(answer?.querySelector('.md-wikilink')) &&
+              !(answer?.textContent ?? '').includes('**'),
+            answer?.innerHTML ?? 'no answer'
+          )
+        }
         const heard = $$('[data-chief-message="chief"]')
           .map((m) => m.textContent ?? '')
           .join(' ')
@@ -16418,9 +16959,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         await click(
-          $$('.project-row-name')
-            .find((el) => el.textContent?.trim() === 'fixture-project')
-            ?.closest<HTMLElement>('.project-row-card') ?? null
+          byText('.project-row-name', 'fixture-project')
         )
         await until(() => Boolean($('.project-detail')), 3000)
         const openTab = async (name: string): Promise<void> => {

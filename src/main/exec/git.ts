@@ -871,7 +871,7 @@ const GIT_LOG_FORMAT = '%H\x1f%P\x1f%an\x1f%at\x1f%s'
 
 export async function gitLog(
   worktreePath: string,
-  opts: { skip?: number; limit?: number } = {}
+  opts: { skip?: number; limit?: number; rev?: string } = {}
 ): Promise<GitLogResult> {
   const limit = opts.limit ?? 100
   const skip = opts.skip ?? 0
@@ -881,7 +881,8 @@ export async function gitLog(
     'log',
     `--format=${GIT_LOG_FORMAT}`,
     `--skip=${skip}`,
-    `--max-count=${limit + 1}`
+    `--max-count=${limit + 1}`,
+    ...(opts.rev ? [opts.rev] : [])
   ])
   if (res.code !== 0) return { commits: [], hasMore: false, repoUrl: null }
 

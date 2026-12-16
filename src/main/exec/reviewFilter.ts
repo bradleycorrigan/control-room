@@ -53,3 +53,29 @@ export function reviewKind(path: string, untracked: boolean): ReviewKind {
   if (!untracked) return 'change'
   return isJunkPath(path) ? 'junk' : 'new'
 }
+
+export interface ReviewStatusFile {
+  path: string
+  /** git's worktree code; "?" is untracked. */
+  worktree: string
+}
+
+/**
+ * Sorts a checkout's changed files for the Review tab. `hasWork` is false when
+ * nothing is left but key files and junk: such a folder has nothing the review
+ * could show, commit or discard, so it is not listed.
+ */
+export function splitReviewFiles<T extends ReviewStatusFile>(
+  files: T[]
+): { changes: T[]; fresh: T[]; keyFiles: string[]; hasWork: boolean } {
+  const changes: T[] = []
+  const fresh: T[] = []
+  const keyFiles: string[] = []
+  for (const f of files) {
+    const kind = reviewKind(f.path, f.worktree === '?')
+    if (kind === 'key') keyFiles.push(f.path.replace(/\/+$/, ''))
+    else if (kind === 'change') changes.push(f)
+    else if (kind === 'new') fresh.push(f)
+  }
+  return { changes, fresh, keyFiles, hasWork: changes.length + fresh.length > 0 }
+}

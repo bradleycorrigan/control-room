@@ -58,11 +58,11 @@
      Controls used to sit at 6px next to icon tiles at 10px, so a button and
      the tile beside it were visibly different shapes for no reason. */
   --radius-sm: 6px; /* a row inside a menu, a segment inside a control */
-  --radius-md: 10px; /* buttons, inputs, icon buttons, segmented controls */
-  --radius-row: 10px; /* a list row — same family as the controls on it */
-  --radius-lg: 10px; /* cards, popovers */
-  --radius-icon-tile: 10px;
-  --radius-xl: 12px; /* large panels */
+  --radius-md: 6px; /* buttons, inputs, icon buttons, segmented controls */
+  --radius-row: 8px; /* a list row */
+  --radius-lg: 8px; /* cards, popovers */
+  --radius-icon-tile: 8px;
+  --radius-xl: 10px; /* large panels */
   --radius-2xl: 16px; /* modals and sheets */
   --radius-pill: 999px;
 
@@ -103,6 +103,8 @@
      text, menus or anything dense. */
   --font-ui: -apple-system, 'SF Pro Text', system-ui, sans-serif;
   --font-display: 'Funnel Display Variable', var(--font-ui);
+  /* The big headline on Home: a serif, bundled with the app. */
+  --font-headline: 'Source Serif 4 Variable', Georgia, serif;
   /* A pixel face for the status words only ("needs an answer"). Drawn on an
      11px grid, so it is used at 11px and nowhere dense. */
   --font-pixel: 'Departure Mono', var(--font-mono);
@@ -139,8 +141,22 @@
 
   /* Section 1.7 — page composition. */
   --content-max-width: 1100px;
-  --card-padding: 24px;
+  --card-padding: 14px;
   --card-gap: 16px;
+
+  /* Shared control sizes (core parts restyle). A button, input and segmented
+     option all take these, so they stay one family. */
+  --control-h: 30px; /* button, input */
+  --control-h-sm: 26px; /* small button, segment, small switch */
+  --control-h-icon: 28px; /* icon button */
+  --control-px: 12px; /* button side padding */
+  --input-px: 10px; /* input side padding */
+  --row-h-line: 28px; /* a one-line sidebar or menu row */
+  --row-px: 12px;
+  --row-py: 9px;
+  --tag-h: 20px;
+  /* A selected row: a soft fill and a faint accent edge. */
+  --row-selected-border: color-mix(in srgb, var(--accent) 25%, transparent);
 
   /* Section 1.3 — type roles. Nothing sets a size directly; every piece of
      text picks one of these six. */

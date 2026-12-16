@@ -428,9 +428,9 @@ const firstLines = (text: string | null, lines = 3, max = 240): string => {
 export function sessionSummaryText(sessions: SessionDigest[]): string {
   if (sessions.length === 0) return 'No sessions.'
   return sessions
-    .map((s, i) => {
+    .map((s) => {
       const parts = [
-        `${i + 1}. ${s.title} (${s.project}), ${s.status}`,
+        `- ${s.title} (${s.project}), ${s.status}`,
         s.branch ? `branch ${s.branch}` : null,
         s.changedFiles !== null ? plural(s.changedFiles, 'changed file', 'changed files') : null
       ].filter(Boolean)

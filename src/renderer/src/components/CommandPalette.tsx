@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import ChiefText from './ChiefText'
 import { attentionRank, type LiveSession, type Project } from '../../../main/store/types'
 import { allThemes } from '../theme/themes'
 import {
@@ -1316,7 +1317,7 @@ export default function CommandPalette({
               return (
                 <div key={id} role="group" aria-label={TITLES[id]} data-palette-section={id}>
                   {id !== 'ask' && (
-                    <div className="command-palette-heading">
+                    <div className="command-palette-heading cr-caption">
                       <span>{TITLES[id]}</span>
                       {loading[id] && (
                         <Icon
@@ -1349,6 +1350,7 @@ export default function CommandPalette({
                             key={item.id}
                             item={item}
                             ask={ask}
+                            sessions={sessions}
                             selected={selected}
                             onMouseMove={onMouseMove}
                             onRun={() => runItem(item)}
@@ -1475,7 +1477,7 @@ function PaletteRow({
   onMouseMove: (e: React.MouseEvent) => void
   onRun: () => void
 }): React.JSX.Element {
-  const className = `command-palette-item${item.message ? ' command-palette-message' : ''}${item.card ? ' command-palette-card' : ''}${selected ? ' command-palette-item-highlighted' : ''}`
+  const className = `command-palette-item cr-list-row${item.message ? ' command-palette-message' : ''}${item.card ? ' command-palette-card' : ''}${selected ? ' command-palette-item-highlighted' : ''}`
   const status = item.session && (
     <span className="command-palette-status">
       <StatusDot status={item.session.status} size={8} read />
@@ -1545,11 +1547,13 @@ function AskRow({
   ask,
   selected,
   onMouseMove,
+  sessions,
   onRun,
   onOpen
 }: {
   item: PaletteItem
   ask: AskState | null
+  sessions: LiveSession[]
   selected: boolean
   onMouseMove: (e: React.MouseEvent) => void
   onRun: () => void
@@ -1562,7 +1566,7 @@ function AskRow({
       aria-selected={selected}
       tabIndex={-1}
       data-palette-ask
-      className={`command-palette-item command-palette-ask${selected ? ' command-palette-item-highlighted' : ''}`}
+      className={`command-palette-item cr-list-row command-palette-ask${selected ? ' command-palette-item-highlighted' : ''}`}
       onMouseMove={onMouseMove}
       onClick={() => {
         if (!mine) onRun()
@@ -1585,7 +1589,7 @@ function AskRow({
             className={`command-palette-ask-answer${mine.failed ? ' command-palette-ask-failed' : ''}`}
             data-palette-ask-answer="done"
           >
-            {mine.text}
+            <ChiefText text={mine.text} sessions={sessions} onOpenSession={onOpen} />
           </span>
         )}
         {mine?.phase === 'done' && mine.links.length > 0 && (

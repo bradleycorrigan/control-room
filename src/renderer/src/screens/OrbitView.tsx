@@ -391,29 +391,31 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
           </div>
         ))}
 
-        {layout.wedges.map((w) => {
-          const mid = (((w.start + w.end) / 2 - 90) * Math.PI) / 180
-          const x = LABEL_RADIUS * Math.cos(mid)
-          const y = LABEL_RADIUS * Math.sin(mid)
-          const align = x > 90 ? 'start' : x < -90 ? 'end' : 'middle'
-          return (
-            <div
-              key={w.projectId}
-              className="orbit-wedge-label"
-              data-orbit-wedge={w.projectId}
-              data-align={align}
-              style={{
-                left: pct(x),
-                top: pct(y),
-                // As wide as the room to the edge allows; a middle label may use 24% of the map.
-                maxWidth: align === 'middle' ? cq(320) : cq(Math.max(120, VIEW - Math.abs(x) - 4))
-              }}
-              title={projectLabel(projects, w.projectId)}
-            >
-              {projectLabel(projects, w.projectId)}
-            </div>
-          )
-        })}
+        {layout.wedges
+          .filter((w) => layout.placed.some((p) => p.projectId === w.projectId))
+          .map((w) => {
+            const mid = (((w.start + w.end) / 2 - 90) * Math.PI) / 180
+            const x = LABEL_RADIUS * Math.cos(mid)
+            const y = LABEL_RADIUS * Math.sin(mid)
+            const align = x > 90 ? 'start' : x < -90 ? 'end' : 'middle'
+            return (
+              <div
+                key={w.projectId}
+                className="orbit-wedge-label"
+                data-orbit-wedge={w.projectId}
+                data-align={align}
+                style={{
+                  left: pct(x),
+                  top: pct(y),
+                  // As wide as the room to the edge allows; a middle label may use 24% of the map.
+                  maxWidth: align === 'middle' ? cq(320) : cq(Math.max(120, VIEW - Math.abs(x) - 4))
+                }}
+                title={projectLabel(projects, w.projectId)}
+              >
+                {projectLabel(projects, w.projectId)}
+              </div>
+            )
+          })}
 
         {layout.placed.map((p) => (
           <OrbitNode

@@ -258,7 +258,7 @@ export default function InboxTray({
                   key={item.id}
                   role="listitem"
                   tabIndex={0}
-                  className="inbox-row"
+                  className="inbox-row cr-list-row"
                   data-inbox-row={item.id}
                   data-inbox-kind={item.kind}
                   data-nav-item

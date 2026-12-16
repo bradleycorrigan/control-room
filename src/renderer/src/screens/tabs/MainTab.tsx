@@ -19,6 +19,8 @@ interface Props {
   onOpenSession: (sessionId: string) => void
   /** Called after the clean copy moves, so the sidebar row re-reads its words. */
   onChanged: () => void
+  /** Opens the New session sheet with this project chosen. */
+  onStartSession?: () => void
 }
 
 /**
@@ -30,7 +32,8 @@ export default function MainTab({
   projectId,
   pushToast,
   onOpenSession,
-  onChanged
+  onChanged,
+  onStartSession
 }: Props): React.JSX.Element {
   const [status, setStatus] = useState<MainStatus | null>(null)
   const [busy, setBusy] = useState<'open' | 'update' | null>(null)
@@ -98,6 +101,17 @@ export default function MainTab({
           </span>
         </div>
         <div className="main-tab-actions">
+          {onStartSession && (
+            <Button
+              variant="outlined"
+              size="compact"
+              data-main-start-session
+              title="Opens New session with this project chosen. The sheet shows the branch it starts from."
+              onClick={onStartSession}
+            >
+              Start a session from {status.branch}
+            </Button>
+          )}
           {!dirty && (
             <>
               <Button

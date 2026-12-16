@@ -84,6 +84,7 @@ type ComposerProps = Pick<
   | 'initialTitle'
   | 'ticketKey'
   | 'initialRunBranch'
+  | 'initialNewBranch'
   | 'lockProject'
 >
 
@@ -121,6 +122,11 @@ export interface HomeScreenProps {
    * `initialProjectId`.
    */
   initialRunBranch?: string
+  /**
+   * Opens the sheet on "New worktree" (a fresh branch from the project's
+   * base), for this sheet only. Used by "Start a session from main".
+   */
+  initialNewBranch?: boolean
   /**
    * Fixes the composer to `initialProjectId`: the chip cannot be cleared and
    * the picker is gone. Used on a project's own page, where "which project"
@@ -164,6 +170,7 @@ function Composer({
   initialTitle,
   ticketKey,
   initialRunBranch,
+  initialNewBranch,
   lockProject = false
 }: ComposerProps): React.JSX.Element {
   const { projects } = useProjects()
@@ -220,7 +227,8 @@ function Composer({
   const [checkoutOverride, setCheckoutOverride] = useState(
     () => !!(initialProjectId && initialRunBranch)
   )
-  const effectiveWorktreeMode = checkoutOverride ? false : worktreeMode
+  const [newBranchOverride, setNewBranchOverride] = useState(!!initialNewBranch)
+  const effectiveWorktreeMode = checkoutOverride ? false : newBranchOverride ? true : worktreeMode
   const [branch, setBranch] = useState(initialBranch)
   // Existing branches to start on (open PRs first), fetched when the picker
   // first opens for a project.
@@ -388,6 +396,13 @@ function Composer({
       live = false
     }
   }, [projectId])
+  // Where a new branch is cut from: the project's own base setting, else
+  // origin's default branch. The same rule the session start uses.
+  const baseRef =
+    selectedProject?.worktreeBaseBranch ||
+    (defaultBranch?.projectId === projectId && defaultBranch?.name
+      ? `origin/${defaultBranch.name}`
+      : null)
   const pickBranch = (id: string, name: string): void => {
     setRunBranch({ projectId: id, name })
     setBranchCheck({ name, state: 'checking' })
@@ -730,7 +745,7 @@ function Composer({
         <div className="home-composer-chips">
           <div className="home-composer-menu" ref={projectMenuAnchor}>
             {selectedProject ? (
-              <div className="home-project-chip">
+              <div className="home-project-chip cr-tag">
                 <IconTile icon="Folder" size={28} />
                 <span className="home-project-chip-name">{selectedProject.name}</span>
                 {!lockProject && (
@@ -789,6 +804,7 @@ function Composer({
                 value={effectiveWorktreeMode ? 'worktree' : 'checkout'}
                 onChange={(v) => {
                   setCheckoutOverride(false)
+                  setNewBranchOverride(false)
                   setWorktreeMode(v === 'worktree')
                 }}
                 aria-label="Where this session runs"
@@ -809,8 +825,13 @@ function Composer({
                 <div className="home-branch-field">
                   <Input
                     className="home-branch-input"
-                    placeholder="New branch name (optional)"
-                    aria-label="New branch name"
+                    placeholder={
+                      baseRef ? `New branch from ${baseRef}` : 'New branch name (optional)'
+                    }
+                    aria-label={
+                      baseRef ? `New branch name (optional), from ${baseRef}` : 'New branch name'
+                    }
+                    data-new-branch-base={baseRef ?? undefined}
                     value={branch}
                     onChange={(e) => setBranch(e.target.value)}
                     disabled={busy}

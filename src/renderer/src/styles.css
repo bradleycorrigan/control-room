@@ -601,12 +601,8 @@
   align-items: center;
   gap: 5px;
   max-width: 160px;
-  height: 20px;
   padding: 0 var(--space-8);
-  border-radius: var(--radius-pill);
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text);
+  border-radius: var(--radius-sm);
   font-family: var(--font-ui);
   font-size: var(--text-meta-size);
   line-height: 1;
@@ -815,4 +811,10 @@
   .chief-resize-handle {
     transition: none;
   }
+}
+
+/* After a mouse click, buttons and tabs show no focus ring; the keyboard still does. */
+html[data-input='mouse'] button:focus-visible,
+html[data-input='mouse'] [role='tab']:focus-visible {
+  outline: none;
 }

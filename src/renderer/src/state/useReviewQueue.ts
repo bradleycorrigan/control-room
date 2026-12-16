@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession, Project, SessionStatus } from '../../../main/store/types'
-import { reviewKind } from '../../../main/exec/reviewFilter'
+import { reviewKind, splitReviewFiles } from '../../../main/exec/reviewFilter'
 import { getGitFileDiff, getGitStatus, getLastReply, getSessionBranches } from '../api'
 import { getReviewBranchStates, getSessionsWithOpenPr } from '../api-sessions'
 import { useStoredState } from './useStoredState'
@@ -140,16 +140,9 @@ async function readGroups(projects: Project[], sessions: LiveSession[]): Promise
         finished.map(async (b): Promise<ReviewGroup | null> => {
           const status = await getGitStatus(project.id, b.sessionId).catch(() => null)
           if (!status) return null
-          const changes: typeof status.files = []
-          const fresh: typeof status.files = []
-          const keyFiles: string[] = []
-          for (const f of status.files) {
-            const kind = reviewKind(f.path, f.worktree === '?')
-            if (kind === 'key') keyFiles.push(f.path.replace(/\/+$/, ''))
-            else if (kind === 'change') changes.push(f)
-            else if (kind === 'new') fresh.push(f)
-          }
-          if (changes.length === 0 && fresh.length === 0 && keyFiles.length === 0) return null
+          const { changes, fresh, keyFiles, hasWork } = splitReviewFiles(status.files)
+          // A folder holding only key files has nothing the review could act on.
+          if (!hasWork) return null
           const read = async (f: (typeof changes)[number]): Promise<ReviewFile> => {
             // An untracked folder is listed as "dir/": git has no one diff for it.
             const diff = f.path.endsWith('/')
@@ -172,7 +165,7 @@ async function readGroups(projects: Project[], sessions: LiveSession[]): Promise
             Promise.all(fresh.map(read)),
             getLastReply(b.sessionId).catch(() => null)
           ])
-          if (files.length === 0 && newFiles.length === 0 && keyFiles.length === 0) return null
+          if (files.length === 0 && newFiles.length === 0) return null
           changed[b.sessionId] = files.length + newFiles.length
           let added = 0
           let removed = 0

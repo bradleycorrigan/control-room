@@ -114,7 +114,7 @@ export default function HomeTickets({
                     <span
                       role="button"
                       tabIndex={0}
-                      className={`cr-ticket-card-pr cr-ticket-card-pr--${issue.pullRequests}`}
+                      className={`cr-ticket-card-pr cr-tag cr-ticket-card-pr--${issue.pullRequests}`}
                       aria-label={`${PR_WORDS[issue.pullRequests]} for ${issue.key}: open it on GitHub`}
                       title="Open the pull request"
                       onClick={(e) => {

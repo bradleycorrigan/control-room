@@ -259,7 +259,7 @@ function TicketPill({
   return (
     <button
       type="button"
-      className="sessions-ticket-pill"
+      className="sessions-ticket-pill cr-tag"
       title={`Open ${key} in Tickets`}
       onClick={(e) => {
         e.stopPropagation()
@@ -1307,7 +1307,7 @@ export function SessionCard({
             never takes the ticket's place on the left. */}
           <div className="session-card-bottom-end">
             <PrChips prs={prs ?? []} onOpen={openPr ? (pr) => openPr(session, pr) : undefined} />
-            {projectName && <span className="cr-project-pill">{projectName}</span>}
+            {projectName && <span className="cr-project-pill cr-tag">{projectName}</span>}
             {onAdopt && (
               <button
                 type="button"
@@ -1374,7 +1374,10 @@ function StatusTabs({
     <>
       <StatusDot status={f.statuses[0]} size={8} />
       {sentenceCase(STATUS_WORDS[f.statuses[0]])}
-      <Count className="sessions-filter-count" value={statusCounts.get(f.id) ?? 0} />
+      <Count
+        className={`sessions-filter-count${f.id === 'needs_attention' ? ' sessions-filter-count--needs' : ''}`}
+        value={statusCounts.get(f.id) ?? 0}
+      />
     </>
   )
   const tabClass = (on: boolean): string =>

@@ -69,7 +69,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-8);
+  gap: 6px;
   border-radius: var(--radius-md);
   font-family: var(--font-ui);
   font-size: var(--text-label-size);
@@ -95,16 +95,16 @@
   cursor: default;
 }
 .cr-button--compact {
-  height: 28px;
-  padding: 0 var(--space-16);
+  height: var(--control-h-sm);
+  padding: 0 var(--control-px);
 }
 .cr-button--default {
-  height: 36px;
-  padding: 0 var(--space-16);
+  height: var(--control-h);
+  padding: 0 var(--control-px);
 }
 .cr-button--primary-size {
-  height: 44px;
-  padding: 0 var(--space-24);
+  height: 36px;
+  padding: 0 var(--space-16);
 }
 .cr-button--filled {
   background: var(--accent);
@@ -115,12 +115,12 @@
   filter: brightness(1.05);
 }
 .cr-button--outlined {
-  background: var(--bg);
+  background: var(--surface);
   border-color: var(--border);
   color: var(--text);
 }
 .cr-button--outlined:not(:disabled):hover {
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 .cr-button--ghost {
   background: transparent;
@@ -130,28 +130,198 @@
   background: var(--surface);
   color: var(--text);
 }
+.cr-button--filled {
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* ---- Page tabs: an underline nav, the accent only on the line ---------------- */
+.cr-page-tabs {
+  display: flex;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+.cr-page-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-8) 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  cursor: pointer;
+}
+.cr-page-tab:hover {
+  color: var(--text);
+}
+.cr-page-tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.cr-page-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cr-page-tab-count {
+  color: var(--text-faint);
+  font-size: var(--text-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- List row (P4): the one row shape for every list ------------------------ */
+.cr-list-row {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--radius-row);
+  padding: var(--row-py) var(--row-px);
+  background: transparent;
+  color: var(--text);
+}
+.cr-list-row:hover {
+  background: var(--surface);
+}
+.cr-list-row--selected,
+.cr-list-row[aria-selected='true'],
+.cr-list-row[data-selected] {
+  background: var(--surface-raised);
+  border-color: var(--row-selected-border);
+}
+/* A one-line sidebar or menu row. */
+.cr-list-row--line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--row-h-line);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.cr-list-row__title {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  font-weight: var(--text-label-weight);
+  color: var(--text);
+}
+.cr-list-row__sub {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+.cr-list-row__fact {
+  flex: none;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- Tag (P6): the colour at 15% behind text in the colour, 20px --------------- */
+.cr-tag {
+  --tag-tone: var(--text-muted);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--tag-h);
+  padding: 0 7px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tag-tone) 15%, transparent);
+  box-shadow: none;
+  color: var(--tag-tone);
+  font-size: var(--text-meta-size);
+  font-weight: var(--text-label-weight);
+  white-space: nowrap;
+}
+
+/* ---- Group caption (P4): 11px small caps, faint ---------------------------- */
+.cr-caption {
+  margin: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* ---- Panel header strip (P5): 40px, hairline under, actions on the right ---- */
+.cr-panel-header {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: 40px;
+  padding: var(--space-4) var(--card-padding);
+  border-bottom: 1px solid var(--border);
+}
+.cr-panel-header__heading {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.cr-panel-header__title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+}
+.cr-panel-header__sub {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+.cr-panel-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/* ---- Count: faint; accent only when it means "needs you" ------------------- */
+.cr-count-faint {
+  font-size: var(--text-caption-size);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.cr-count-faint--needs {
+  color: var(--accent);
+  font-weight: 600;
+}
 
 /* ---- Input (1.6) --------------------------------------------------------- */
 .cr-input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--control-h);
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 0 var(--space-16);
+  padding: 0 var(--input-px);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   transition: border-color var(--motion-fast) var(--motion-easing);
 }
 .cr-input::placeholder {
   color: var(--text-faint);
 }
+/* A search or filter field: a filled place to type, no outline until focus. */
+.cr-input--filled {
+  background: var(--surface);
+  border-color: transparent;
+}
 .cr-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
   border-color: var(--accent);
 }
 
@@ -162,9 +332,9 @@
   flex: none;
   gap: 2px;
   padding: 2px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: none;
+  border-radius: var(--radius-row);
 }
 /* A two-word label never breaks across lines. Without this "This checkout"
    and "New worktree" stacked into two lines the moment the control was in a
@@ -176,10 +346,10 @@
   justify-content: center;
   flex: none;
   white-space: nowrap;
-  height: 28px;
-  padding: 0 var(--space-16);
+  height: var(--control-h-sm);
+  padding: 0 var(--input-px);
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
@@ -205,13 +375,14 @@
   margin-left: var(--space-8);
   font-size: var(--text-caption-size);
   font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
 }
 .cr-segmented__option--selected {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--surface-raised);
+  color: var(--text);
 }
 .cr-segmented__option:not(.cr-segmented__option--selected):hover {
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
@@ -223,6 +394,7 @@
   border: none;
 }
 .cr-segmented--quiet .cr-segmented__option {
+  height: var(--control-h);
   padding: 0 var(--space-12);
   border-radius: var(--radius-md);
 }
@@ -243,7 +415,7 @@
   justify-content: center;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--text-faint);
   cursor: pointer;
   flex-shrink: 0;
   transition:
@@ -259,32 +431,28 @@
   opacity: 0.5;
   cursor: default;
 }
-.cr-icon-button--28 {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-md);
-}
+.cr-icon-button--28,
 .cr-icon-button--36 {
-  width: 36px;
-  height: 36px;
+  width: var(--control-h-icon);
+  height: var(--control-h-icon);
   border-radius: var(--radius-md);
 }
 .cr-icon-button--ghost {
   background: transparent;
 }
-.cr-icon-button--ghost:not(:disabled):hover {
-  background: var(--surface);
+.cr-icon-button--ghost:not(:disabled):hover,
+.cr-icon-button--filled:not(:disabled):hover {
+  background: var(--surface-raised);
+  color: var(--text);
 }
 .cr-icon-button[data-pressed] {
-  color: var(--accent);
+  background: var(--surface-raised);
+  color: var(--text);
 }
+/* "filled" is kept so callers keep compiling, but an icon button is never
+   accent-filled: it draws as a plain one. */
 .cr-icon-button--filled {
-  background: var(--accent);
-  color: var(--accent-fg);
-}
-.cr-icon-button--filled:not(:disabled):hover {
-  background: var(--accent);
-  filter: brightness(1.05);
+  background: transparent;
 }
 
 /* ---- Icon Tile (plan 7, A2) ------------------------------------------------ */
@@ -567,13 +735,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--space-16);
-  border: 1px solid var(--pill-tone);
-  border-radius: var(--radius-pill);
-  background: transparent;
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--pill-tone) 15%, transparent);
   color: var(--pill-tone);
   font-family: var(--font-ui);
-  font-size: var(--text-label-size);
+  font-size: var(--text-meta-size);
   line-height: var(--text-label-line);
   font-weight: var(--text-label-weight);
   cursor: pointer;
@@ -584,11 +752,11 @@
 }
 
 .cr-pill--28 {
-  height: 28px;
+  height: var(--tag-h);
 }
 
 .cr-pill--36 {
-  height: 36px;
+  height: 24px;
 }
 
 .cr-pill:focus-visible {
@@ -597,11 +765,11 @@
 }
 
 .cr-pill:not(:disabled):hover {
-  background: color-mix(in srgb, var(--pill-tone) 8%, var(--bg));
+  background: color-mix(in srgb, var(--pill-tone) 24%, transparent);
 }
 
 .cr-pill--active {
-  background: color-mix(in srgb, var(--pill-tone) 15%, var(--bg));
+  background: color-mix(in srgb, var(--pill-tone) 28%, transparent);
   color: var(--pill-tone);
 }
 
@@ -738,11 +906,11 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: var(--space-16);
+  padding: var(--space-8) var(--input-px);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   resize: vertical;
   transition: border-color var(--motion-fast) var(--motion-easing);
 }
@@ -752,8 +920,7 @@
 }
 
 .cr-textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
   border-color: var(--accent);
 }
 
@@ -828,7 +995,7 @@
   overflow-y: auto;
   background: var(--surface-raised);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   padding: var(--space-4);
   transform-origin: top center;
@@ -887,8 +1054,8 @@
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-8);
-  min-height: 32px;
-  padding: var(--space-8);
+  min-height: var(--row-h-line);
+  padding: var(--space-4) var(--space-8);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -902,6 +1069,20 @@
 
 .cr-popover-item:hover:not(:disabled) {
   background: var(--surface);
+}
+/* A hairline before a destructive item. */
+.cr-popover-item--danger:not(:first-child) {
+  margin-top: var(--space-4);
+  position: relative;
+}
+.cr-popover-item--danger:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-4) / 2 - 0.5px);
+  left: calc(-1 * var(--space-4));
+  right: calc(-1 * var(--space-4));
+  height: 1px;
+  background: var(--border);
 }
 
 .cr-popover-item:disabled {

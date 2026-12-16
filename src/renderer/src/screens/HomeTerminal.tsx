@@ -95,6 +95,7 @@ interface TermDayProps {
   renderEditor: (line: DayLine) => React.ReactNode
   newLine: React.ReactNode
   onNotes: (notes: string) => void
+  onNoteLink?: (target: string) => void
   onKeepCarried: (id: string | null) => void
   onDropCarried: (id: string) => void
   /** Whether single keys belong to the list: false while the chief side has them. */
@@ -345,7 +346,7 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
 
       <div className="term-section term-notes">
         <div className="term-rule">{termRule('NOTES', cols)}</div>
-        <HomeNotes value={props.day.notes} onChange={props.onNotes} />
+        <HomeNotes value={props.day.notes} onChange={props.onNotes} onLink={props.onNoteLink} />
       </div>
 
       <p className="term-footer">

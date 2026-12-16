@@ -47,7 +47,7 @@ export interface IconButtonProps extends Omit<
 /**
  * Icon button (plan 7, stage A2).
  *
- * Icon buttons are circular, with size 28 or 36. The icon is always 16px.
+ * Icon buttons are circular, with size 28 or 36. The icon is always 15px.
  * Every one of them carries a tooltip: an icon with no words is a guess, and
  * the label is the accessible name anyway, so there is no excuse for both.
  */
@@ -78,7 +78,7 @@ export default function IconButton({
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
         {...rest}
       >
-        <Icon name={icon} size={16} filled={pressed} />
+        <Icon name={icon} size={15} filled={pressed} />
         {keys && <HintChip keys={keys} />}
       </button>
     </Tooltip>

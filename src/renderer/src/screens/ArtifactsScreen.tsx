@@ -1016,7 +1016,7 @@ function Facts({
         <button
           key={k}
           type="button"
-          className="sessions-ticket-pill"
+          className="sessions-ticket-pill cr-tag"
           title={`Open ${k} in Tickets`}
           onClick={(e) => {
             e.stopPropagation()
@@ -1455,7 +1455,7 @@ function ArtifactPreview({
                   <button
                     key={k}
                     type="button"
-                    className="sessions-ticket-pill"
+                    className="sessions-ticket-pill cr-tag"
                     onClick={() => onOpenTicket(k)}
                   >
                     {k}

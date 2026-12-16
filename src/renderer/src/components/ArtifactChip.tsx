@@ -67,7 +67,7 @@ export function ArtifactChip({
     <span className="cr-artifact-chip-wrap" ref={anchor}>
       <button
         type="button"
-        className="cr-pr-chip cr-pr-chip--20 cr-artifact-chip"
+        className="cr-pr-chip cr-tag cr-pr-chip--20 cr-artifact-chip"
         title={artifact.title}
         aria-haspopup="menu"
         aria-expanded={open}

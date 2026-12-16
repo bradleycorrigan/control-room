@@ -5,6 +5,7 @@ import { loadJiraBoard, getJiraStatus, openExternal, type JiraBoardData } from '
 import { CreateTicket } from './backlog/CreateTicket'
 import { relativeTime } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
+import ChiefText from '../components/ChiefText'
 import {
   buildThread,
   isToday,
@@ -62,7 +63,7 @@ function ChiefSays({
   children: React.ReactNode
 } & React.HTMLAttributes<HTMLDivElement>): React.JSX.Element {
   return (
-    <div className="chief-message chief-card" {...rest}>
+    <div className="chief-message chief-card cr-list-row" {...rest}>
       <span className="chief-card-head">
         <StatusDot status={dot} size={8} aria-label={what} />
         <b className="chief-card-title">{title}</b>
@@ -198,7 +199,9 @@ function ItemMessage({
         if (canTarget) chief.select(selected ? null : item.id)
       }}
     >
-      <div className="chief-message-text">{text}</div>
+      <div className="chief-message-text">
+        {typeof text === 'string' ? <ChiefText text={text} /> : text}
+      </div>
       {showError && <pre className="chief-item-error">{errorText}</pre>}
       <div className="chief-item-actions">
         {primary}
@@ -431,7 +434,13 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
           : ''}
         <span className="chief-message-time">{relativeTime(message.at)}</span>
       </span>
-      <p className="chief-message-text">{message.text}</p>
+      {mine ? (
+        <p className="chief-message-text">{message.text}</p>
+      ) : (
+        <div className="chief-message-text">
+          <ChiefText text={message.text} />
+        </div>
+      )}
       {sug && (
         <div className="chief-item-actions">
           <Button
@@ -738,10 +747,13 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   )
 
   const header = (
-    <div className="chief-header">
-      <div className="chief-heading">
-        <h2 className="chief-title">Chief</h2>
-        <p className="chief-caption">
+    <div className="chief-header cr-panel-header">
+      <div className="chief-heading cr-panel-header__heading">
+        <h2 className="chief-title cr-panel-header__title">Chief</h2>
+        <p
+          className="chief-caption cr-panel-header__sub"
+          data-needs={chief.waiting > 0 || undefined}
+        >
           {chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`}
           {ui.inboxUnread > 0 && (
             <>
@@ -758,7 +770,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
           )}
         </p>
       </div>
-      <div className="chief-controls">
+      <div className="chief-controls cr-panel-header__actions">
         <IconButton
           icon={max ? 'Minimize2' : 'Maximize2'}
           label={max ? 'Back to the panel' : 'Maximise'}

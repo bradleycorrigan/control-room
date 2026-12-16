@@ -29,7 +29,7 @@
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow:
     var(--shadow-popover),
     0 0 120px color-mix(in srgb, var(--accent) 8%, transparent);
@@ -155,11 +155,6 @@
   align-items: center;
   gap: var(--space-4);
   padding: 10px 10px 4px;
-  font-size: var(--text-meta-size);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 
 .command-palette-heading > span:first-child {
@@ -191,11 +186,9 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 40px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
   color: var(--text);
   font-family: var(--font-ui);
   text-align: left;
@@ -205,6 +198,7 @@
 /* The selected row: a soft fill, no solid bar. */
 .command-palette-item-highlighted {
   background: var(--surface-raised);
+  border-color: var(--row-selected-border);
 }
 
 .command-palette-item .cr-icon-tile {
@@ -368,8 +362,8 @@
 }
 
 .command-palette-card.command-palette-item-highlighted {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--row-selected-border);
+  background: var(--surface-raised);
 }
 
 .command-palette-card-title {
@@ -618,4 +612,17 @@
 
 .command-palette-footer-gap {
   flex: 1;
+}
+
+/* The chief's answer is Markdown, at the row's own type size. */
+.command-palette-ask-answer {
+  display: block;
+  white-space: normal;
+}
+.command-palette-ask-answer .md-text {
+  font-size: inherit;
+  line-height: inherit;
+}
+.command-palette-ask-answer .md-text > * {
+  margin-bottom: var(--space-8);
 }

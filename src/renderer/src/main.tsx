@@ -24,6 +24,20 @@ import { createRoot } from 'react-dom/client'
 import HoverHelp from './components/HoverHelp'
 import App from './App'
 
+// A focus ring is for keyboard users. After a mouse click on a button, Chromium
+// can still match :focus-visible once the page moved focus on its own, so the
+// last input kind goes on <html> and styles.css hides button rings after a click.
+window.addEventListener(
+  'pointerdown',
+  () => (document.documentElement.dataset.input = 'mouse'),
+  true
+)
+window.addEventListener(
+  'keydown',
+  () => (document.documentElement.dataset.input = 'keyboard'),
+  true
+)
+
 // Anything that slips past a screen's own catch still reaches the app's log,
 // with what it was, instead of vanishing into a devtools nobody has open.
 window.addEventListener('error', (e) => {

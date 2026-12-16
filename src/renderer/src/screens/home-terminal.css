@@ -195,11 +195,21 @@
 .term-notes .day-section-title {
   display: none;
 }
-.home-screen--term .day-notes-input.cr-textarea {
+.home-screen--term .day-notes-input.cr-textarea,
+.home-screen--term .day-notes-mirror.cr-textarea {
   font-family: var(--font-mono);
   font-size: var(--text-mono-size);
   color: var(--term-fg);
   padding: 0;
+}
+.home-screen--term .day-notes-read {
+  font-family: var(--font-mono);
+  color: var(--term-fg);
+}
+.home-screen--term .day-notes-read .md-text,
+.home-screen--term .day-notes-read .md-text * {
+  font-family: var(--font-mono);
+  color: var(--term-fg);
 }
 .home-screen--term .day-notes-input.cr-textarea:focus {
   background: var(--term-selection);

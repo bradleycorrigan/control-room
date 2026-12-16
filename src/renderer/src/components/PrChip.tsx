@@ -72,7 +72,7 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
   return (
     <button
       type="button"
-      className={`cr-pr-chip cr-pr-chip--${state}${size === 20 ? ' cr-pr-chip--20' : ''}`}
+      className={`cr-pr-chip cr-tag cr-pr-chip--${state}${size === 20 ? ' cr-pr-chip--20' : ''}`}
       title={`${onOpen ? `Pull request ${name}` : `Open pull request ${name} on GitHub`}${
         pr.checks && pr.state === 'OPEN' ? `, ${CHECK_WORDS[pr.checks]}` : ''
       }`}

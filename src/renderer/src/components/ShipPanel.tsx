@@ -455,7 +455,7 @@ export default function ShipPanel({
                     <span className="ship-panel-pr-number">#{existingPr.number}</span>
                     {existingPr.title}
                   </a>
-                  <span className="ship-panel-pr-state">
+                  <span className="ship-panel-pr-state cr-tag">
                     {existingPr.isDraft
                       ? 'Draft'
                       : existingPr.state === 'OPEN'

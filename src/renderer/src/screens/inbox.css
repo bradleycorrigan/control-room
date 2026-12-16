@@ -180,8 +180,8 @@
   align-items: center;
   gap: var(--space-12);
   min-height: 44px;
-  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
-  border-radius: var(--radius-md);
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-4);
   cursor: pointer;
 }
 
@@ -229,8 +229,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-card-size);
-  line-height: var(--text-card-line);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
   color: var(--text-muted);
 }
 
@@ -245,16 +245,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-meta-size);
+  font-size: var(--text-caption-size);
   line-height: var(--text-meta-line);
-  color: var(--text-meta-color);
+  color: var(--text-faint);
 }
 
 .inbox-row-time {
   flex: none;
-  font-size: var(--text-meta-size);
+  font-size: var(--text-caption-size);
   line-height: var(--text-meta-line);
-  color: var(--text-meta-color);
+  color: var(--text-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

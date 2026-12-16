@@ -310,7 +310,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 32px;
+  height: var(--control-h);
   padding: 0 var(--space-12);
   border: none;
   border-radius: var(--radius-md);
@@ -405,10 +405,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 32px;
+  height: var(--control-h);
   width: 260px;
   max-width: 100%;
-  padding: 0 var(--space-8) 0 var(--space-12);
+  padding: 0 var(--space-8) 0 var(--input-px);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text-muted);
@@ -443,7 +443,7 @@
 }
 
 .sessions-filter-clear {
-  height: 30px;
+  height: var(--control-h);
   padding: 0 var(--space-8);
   border: none;
   background: transparent;
@@ -492,10 +492,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 30px;
-  padding: 0 var(--space-12);
+  height: var(--control-h-sm);
+  padding: 0 var(--input-px);
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
@@ -509,14 +509,19 @@
 }
 
 .sessions-filter-tab--selected {
-  background: var(--surface);
+  background: var(--surface-raised);
   color: var(--text);
 }
 
 .sessions-filter-count {
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-size: var(--text-caption-size);
   font-variant-numeric: tabular-nums;
+}
+
+.sessions-filter-count--needs {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .sessions-project {
@@ -530,7 +535,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: 40px;
+  min-height: var(--space-32);
   margin-bottom: var(--space-8);
 }
 
@@ -542,8 +547,8 @@
 
 .sessions-project-name {
   flex: none;
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
   font-weight: var(--text-title-weight);
   color: var(--text);
   max-width: 40%;
@@ -584,7 +589,7 @@
   display: flex;
   flex-direction: column;
   /* 8px between rows, per plan 5. */
-  gap: var(--space-8);
+  gap: var(--space-4);
 }
 
 /* ---- session row (plan 7 B4) ---- */
@@ -599,8 +604,8 @@
      tile. The status rail went: the chip already carries status in colour
      and words, as it does on the cards. */
   /* 36px on the left: room for the pick check (.sessions-row-pick). */
-  padding: var(--space-12) var(--space-16) var(--space-12) calc(var(--space-24) + var(--space-12));
-  border-radius: var(--radius-lg);
+  padding: var(--row-py) var(--row-px) var(--row-py) calc(var(--space-24) + var(--space-12));
+  border-radius: var(--radius-row);
   background: var(--surface);
 }
 
@@ -642,8 +647,8 @@
 .sessions-row-title {
   flex: 1;
   min-width: 0;
-  font-size: var(--text-card-size);
-  line-height: var(--text-card-line);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
   /* Medium when read; unread goes bold (primitives.css). */
   font-weight: var(--text-label-weight);
   color: var(--text);
@@ -992,13 +997,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  height: 22px;
   padding: 0 var(--space-8);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--text);
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: var(--text-meta-size);
   white-space: nowrap;

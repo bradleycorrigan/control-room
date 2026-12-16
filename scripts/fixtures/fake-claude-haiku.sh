@@ -16,12 +16,12 @@ if [ -z "$schema" ]; then
   # question says "tell", suggests telling the Waiting session something.
   case "$prompt" in
     *'Chief question:'*)
-      count=$(printf '%s\n' "$prompt" | grep -c '^[0-9][0-9]*\. ')
+      count=$(printf '%s\n' "$prompt" | grep -c '^- ')
       question=$(printf '%s\n' "$prompt" | sed -n 's/^Chief question: //p' | head -n 1)
       sleep 1
       extra=""
       case "$question" in *tell*) extra='\nSEND: Waiting session | Use the second table' ;; esac
-      printf '{"type":"result","is_error":false,"result":"Fixture chief: %s sessions. You asked: %s%s"}\n' "$count" "$question" "$extra"
+      printf '{"type":"result","is_error":false,"result":"Fixture chief: **%s sessions**. You asked: %s\\n- Waiting session needs an answer\\n- Run `npm test` next%s"}\n' "$count" "$question" "$extra"
       exit 0
       ;;
   esac

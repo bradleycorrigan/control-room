@@ -385,7 +385,7 @@ export default function ArtifactsRail(): React.JSX.Element {
         )}
 
         <div className="artifacts-rail-heading">
-          <h3 className="artifacts-rail-section">Folders</h3>
+          <h3 className="artifacts-rail-section cr-caption">Folders</h3>
           <button
             type="button"
             className="artifacts-rail-add"
@@ -407,7 +407,7 @@ export default function ArtifactsRail(): React.JSX.Element {
 
         {lib.tags.length > 0 && (
           <>
-            <h3 className="artifacts-rail-section">Tags</h3>
+            <h3 className="artifacts-rail-section cr-caption">Tags</h3>
             {lib.tags.map(({ tag, count }) => (
               <div key={tag} className="projects-rail-row" data-artifact-tag={tag}>
                 <span className="projects-rail-disclosure-slot" />

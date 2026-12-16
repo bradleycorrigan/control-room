@@ -83,7 +83,7 @@
 }
 
 .files-tab-search-input {
-  min-height: 32px;
+  min-height: var(--control-h);
   font-size: var(--text-caption-size);
   padding: 0 var(--space-3);
 }

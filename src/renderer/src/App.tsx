@@ -378,6 +378,7 @@ function App(): React.JSX.Element {
   // preselected on that project rather than always defaulting to the first
   // one. null means "no preference" (the global button / palette entry).
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | null>(null)
+  const [newSessionNewBranch, setNewSessionNewBranch] = useState(false)
   // Backlog → Start session: the Jira issue the composer opens pre-filled
   // with, and which repo each Jira project's issues were last started in.
   const [composerSeed, setComposerSeed] = useState<ComposerSeed | null>(null)
@@ -578,6 +579,11 @@ function App(): React.JSX.Element {
     mode: chiefMode,
     setMode: setChiefMode,
     sessionFor: sessionForFeed,
+    sessions,
+    openSessionKey: (liveKey) => {
+      setChiefMode('closed')
+      openSessionByKey(liveKey)
+    },
     openSession: (item) => {
       chiefFeed.markHandled([item.id])
       setChiefMode('closed')
@@ -916,6 +922,7 @@ function App(): React.JSX.Element {
     registerShotReset(async () => {
       setShowNewSessionForm(false)
       setNewSessionProjectId(null)
+      setNewSessionNewBranch(false)
       setPaletteOpen(false)
       setKeyboardHelpOpen(false)
       setGridView(false)
@@ -3787,6 +3794,11 @@ function App(): React.JSX.Element {
                           initialTab={shotProjectTab}
                           initialHistoryTab={shotHistoryTab}
                           onOpenTicket={openPeek}
+                          onNewSession={(projectId) => {
+                            setNewSessionProjectId(projectId)
+                            setNewSessionNewBranch(true)
+                            setShowNewSessionForm(true)
+                          }}
                         />
                       ) : (
                         <ProjectsListScreen
@@ -4102,6 +4114,7 @@ function App(): React.JSX.Element {
             onClose={() => {
               setShowNewSessionForm(false)
               setNewSessionProjectId(null)
+              setNewSessionNewBranch(false)
               setComposerSeed(null)
               setPaletteBranchSeed(null)
             }}
@@ -4116,6 +4129,7 @@ function App(): React.JSX.Element {
               initialPrompt={composerSeed?.prompt}
               initialBranch={composerSeed?.branch}
               initialRunBranch={paletteBranchSeed?.branch}
+              initialNewBranch={newSessionNewBranch}
               initialTitle={composerSeed?.title}
               ticketKey={composerSeed?.issueKey}
               onSessionCreated={(record, group) => {
@@ -4130,6 +4144,7 @@ function App(): React.JSX.Element {
                 setPaletteBranchSeed(null)
                 setShowNewSessionForm(false)
                 setNewSessionProjectId(null)
+                setNewSessionNewBranch(false)
                 refreshSessions()
                 openSessionInGroup(`record:${record.id}`, group)
                 // The sheet closing and a screen changing underneath is not, on its

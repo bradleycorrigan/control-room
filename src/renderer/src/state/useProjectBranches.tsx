@@ -77,14 +77,20 @@ export function useProjectBranches(
         })
         return
       }
+      const detached = preview.detached === true
       const changed = preview.changed ?? 0
       const unpushed = preview.unpushed ?? 0
-      const openPr = target && prs[target.branch]?.state === 'OPEN' ? prs[target.branch] : undefined
+      const openPr =
+        target && !detached && prs[target.branch]?.state === 'OPEN' ? prs[target.branch] : undefined
       const lost = [
         changed ? `${changed} unsaved change${changed === 1 ? '' : 's'}` : '',
         unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}` : ''
       ].filter(Boolean)
-      const verb = preview.folder ? 'Delete worktree and branch' : 'Delete branch'
+      const verb = detached
+        ? 'Delete worktree'
+        : preview.folder
+          ? 'Delete worktree and branch'
+          : 'Delete branch'
       const label = lost.length ? `Delete with ${lost.join(' and ')}` : verb
       const ok = await confirm({
         title: preview.folder ? 'Clean up this session?' : 'Delete this branch?',
@@ -92,12 +98,19 @@ export function useProjectBranches(
         confirmLabel: preview.inUse ? `Close session and ${label.toLowerCase()}` : label,
         body: (
           <div className="git-cleanup" data-git-cleanup>
-            <p>
-              {preview.folder
-                ? 'This removes the worktree folder and deletes the local branch '
-                : 'This deletes the local branch '}
-              <span className="git-tab-branch">{preview.branch}</span>.
-            </p>
+            {detached ? (
+              <p>
+                This removes the worktree folder. The folder is not on a branch, so no branch is
+                deleted.
+              </p>
+            ) : (
+              <p>
+                {preview.folder
+                  ? 'This removes the worktree folder and deletes the local branch '
+                  : 'This deletes the local branch '}
+                <span className="git-tab-branch">{preview.branch}</span>.
+              </p>
+            )}
             <ul className="git-cleanup-list">
               {preview.folder && (
                 <li>
@@ -106,11 +119,13 @@ export function useProjectBranches(
                     : 'No uncommitted changes'}
                 </li>
               )}
-              <li>
-                {unpushed
-                  ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed`
-                  : 'Every commit is pushed'}
-              </li>
+              {!detached && (
+                <li>
+                  {unpushed
+                    ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed`
+                    : 'Every commit is pushed'}
+                </li>
+              )}
               <li>{openPr ? `Pull request #${openPr.number} is open` : 'No open pull request'}</li>
             </ul>
             {lost.length > 0 && (

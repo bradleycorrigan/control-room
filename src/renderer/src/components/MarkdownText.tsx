@@ -17,7 +17,8 @@ export default function MarkdownText({
   text,
   copyable = false,
   pathActions = false,
-  onNoteLink
+  onNoteLink,
+  onToggleTask
 }: {
   text: string
   /** Makes [[PROJ-101]] and [[session name]] clickable. Without it they read as plain words. */
@@ -26,11 +27,13 @@ export default function MarkdownText({
   copyable?: boolean
   /** `code` that is a path to a file or folder that exists gets Reveal in Finder and Open. */
   pathActions?: boolean
+  /** Makes "- [ ]" boxes clickable: gets the box's number among the boxes in `text`. */
+  onToggleTask?: (index: number) => void
 }): React.JSX.Element {
   return (
     <NoteLinkContext.Provider value={onNoteLink ?? null}>
       <PathActionsContext.Provider value={pathActions}>
-        <div className="md-text">{blocks(stripFrontmatter(text), copyable)}</div>
+        <div className="md-text">{blocks(stripFrontmatter(text), copyable, onToggleTask)}</div>
       </PathActionsContext.Provider>
     </NoteLinkContext.Provider>
   )
@@ -70,7 +73,11 @@ type Block =
   | { kind: 'para'; text: string }
   | { kind: 'code'; text: string; lang?: string }
   | { kind: 'quote'; text: string }
-  | { kind: 'list'; ordered: boolean; items: { depth: number; text: string }[] }
+  | {
+      kind: 'list'
+      ordered: boolean
+      items: { depth: number; text: string; task?: { done: boolean; index: number } }[]
+    }
   | { kind: 'rule' }
   | { kind: 'table'; head: string[]; align: Align[]; rows: string[][] }
 
@@ -87,6 +94,7 @@ const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 function parse(text: string): Block[] {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const out: Block[] = []
+  let tasks = 0
   let para: string[] = []
   const flush = (): void => {
     if (para.length) out.push({ kind: 'para', text: para.join(' ') })
@@ -142,11 +150,16 @@ function parse(text: string): Block[] {
       flush()
       const ordered = /\d/.test(item[2])
       const depth = Math.floor(item[1].replace(/\t/g, '  ').length / 2)
+      // "- [ ] words" and "- [x] words" are check boxes; `index` counts them in the text.
+      const box = /^\[( |x|X)\]\s+(.*)$/.exec(item[3])
+      const entry = box
+        ? { depth, text: box[2], task: { done: box[1] !== ' ', index: tasks++ } }
+        : { depth, text: item[3] }
       const last = out[out.length - 1]
       if (last?.kind === 'list' && last.ordered === ordered) {
-        last.items.push({ depth, text: item[3] })
+        last.items.push(entry)
       } else {
-        out.push({ kind: 'list', ordered, items: [{ depth, text: item[3] }] })
+        out.push({ kind: 'list', ordered, items: [entry] })
       }
       continue
     }
@@ -173,7 +186,11 @@ function parse(text: string): Block[] {
   return out
 }
 
-function blocks(text: string, copyable: boolean): React.ReactNode {
+function blocks(
+  text: string,
+  copyable: boolean,
+  onToggleTask?: (index: number) => void
+): React.ReactNode {
   let headingIndex = 0
   return parse(text).map((b, i) => {
     switch (b.kind) {
@@ -230,7 +247,26 @@ function blocks(text: string, copyable: boolean): React.ReactNode {
         return (
           <Tag key={i}>
             {b.items.map((it, j) => (
-              <li key={j} style={{ marginLeft: `${it.depth * 16}px` }}>
+              <li
+                key={j}
+                style={{ marginLeft: `${it.depth * 16}px` }}
+                className={it.task ? 'md-task' : undefined}
+                data-done={it.task?.done || undefined}
+              >
+                {it.task &&
+                  (onToggleTask ? (
+                    <input
+                      type="checkbox"
+                      className="md-task-box"
+                      checked={it.task.done}
+                      aria-label={it.task.done ? 'Mark not done' : 'Mark done'}
+                      onChange={() => onToggleTask(it.task!.index)}
+                    />
+                  ) : (
+                    <span className="md-task-mark" aria-hidden="true">
+                      {it.task.done ? '☑' : '☐'}
+                    </span>
+                  ))}
                 {inline(it.text)}
               </li>
             ))}

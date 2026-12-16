@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { askChief } from '../api'
+import ChiefText from '../components/ChiefText'
+import MarkdownText from '../components/MarkdownText'
+import { toggleTask } from '../lib/noteTasks'
 import { IconButton, Textarea } from '../components/primitives'
 import { lineAt, parseAsk, slashHint } from '../../../main/homeText'
 
@@ -21,17 +24,23 @@ interface Answer {
  */
 export default function HomeNotes({
   value,
-  onChange
+  onChange,
+  onLink
 }: {
   value: string
   onChange: (notes: string) => void
+  /** A [[link]] in the notes was clicked: a ticket key or a session name. */
+  onLink?: (target: string) => void
 }): React.JSX.Element {
   const [answers, setAnswers] = useState<Answer[]>([])
   const [hint, setHint] = useState<string | null>(null)
   const next = useRef(1)
   const root = useRef<HTMLElement>(null)
-  // The line to put the caret on once the boxes are redrawn.
-  const focusLine = useRef<number | null>(null)
+  // The box being typed in is the one starting at this line; the rest read as
+  // Markdown. null: none, unless the notes are empty, which always take typing.
+  const [editLine, setEditLine] = useState<number | null>(null)
+  // Where the caret goes once that box is on screen.
+  const caretAt = useRef<'start' | 'end' | null>(null)
 
   const lines = value.split('\n')
   // Each box ends on a line that has an answer under it; the last takes the rest.
@@ -46,12 +55,27 @@ export default function HomeNotes({
   }
   segments.push({ start: from, end: lines.length - 1 })
 
+  // Clicking anywhere else goes back to the Markdown view. A blur would not do:
+  // it also fires when the window loses focus, in the middle of typing.
+  const editing = editLine !== null
   useEffect(() => {
-    const line = focusLine.current
-    if (line === null) return
-    focusLine.current = null
-    const index = segments.findIndex((seg) => line >= seg.start && line <= seg.end)
-    root.current?.querySelectorAll('textarea')[index]?.focus()
+    if (!editing) return undefined
+    const away = (e: MouseEvent): void => {
+      if (!(e.target as HTMLElement).closest('.day-notes-box')) setEditLine(null)
+    }
+    document.addEventListener('mousedown', away, true)
+    return () => document.removeEventListener('mousedown', away, true)
+  }, [editing])
+
+  useEffect(() => {
+    const where = caretAt.current
+    if (!where) return
+    caretAt.current = null
+    const el = root.current?.querySelector('textarea')
+    if (!el) return
+    el.focus()
+    const pos = where === 'end' ? el.value.length : 0
+    el.setSelectionRange(pos, pos)
   })
 
   const ask = async (question: string, after: number): Promise<void> => {
@@ -95,57 +119,118 @@ export default function HomeNotes({
           onClick={() => setAnswers((cur) => cur.filter((x) => x.id !== a.id))}
         />
       </div>
-      <p className="day-answer-text">{a.text ?? 'Reading your sessions…'}</p>
+      <div className="day-answer-text">
+        {a.text === null ? 'Reading your sessions…' : <ChiefText text={a.text} />}
+      </div>
     </div>
   )
 
+  const lone = segments.length === 1 && value.trim() === ''
   return (
     <section className="day-notes" aria-label="Notes" ref={root}>
       <h2 className="day-section-title">Notes</h2>
-      {segments.map((seg, i) => (
-        <div key={i} className="day-notes-part">
-          <Textarea
-            className="day-notes-input"
-            aria-label={i === 0 ? 'Notes' : 'Notes, continued'}
-            placeholder={i === 0 ? 'Anything else for today' : undefined}
-            rows={
-              segments.length === 1
-                ? 3
-                : Math.max(i === segments.length - 1 ? 2 : 1, seg.end - seg.start + 1)
-            }
-            value={lines.slice(seg.start, seg.end + 1).join('\n')}
-            onChange={(e) => {
-              edit(seg, e.target.value)
-              const el = e.target
-              setHint(slashHint(lineAt(el.value, el.selectionStart).line))
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
-              const el = e.currentTarget
-              const here = lineAt(el.value, el.selectionStart)
-              const question = parseAsk(here.line)
-              if (!question) return
-              // The new line goes in by hand, so the answer lands between the
-              // ask and whatever you type next.
-              e.preventDefault()
-              const index = seg.start + el.value.slice(0, here.start).split('\n').length - 1
-              onChange([...lines.slice(0, index + 1), '', ...lines.slice(index + 1)].join('\n'))
-              setAnswers((cur) =>
-                cur.map((a) => (a.after > index ? { ...a, after: a.after + 1 } : a))
-              )
-              focusLine.current = index + 1
-              void ask(question, index)
-            }}
-            onBlur={() => setHint(null)}
-          />
-          {i === segments.length - 1 && hint && (
-            <p className="day-notes-hint" data-day-notes-hint>
-              {hint}
-            </p>
-          )}
-          {answers.filter((a) => Math.min(a.after, lines.length - 1) === seg.end).map(card)}
-        </div>
-      ))}
+      {segments.map((seg, i) => {
+        const text = lines.slice(seg.start, seg.end + 1).join('\n')
+        const editing = lone || editLine === seg.start
+        return (
+          <div key={i} className="day-notes-part">
+            {editing ? (
+              <div className="day-notes-box">
+                {/* The same text, unseen, gives the box its height: it grows with what you type. */}
+                <div className="cr-textarea day-notes-mirror" aria-hidden="true">
+                  {text}
+                  {'\n'}
+                </div>
+                <Textarea
+                  className="day-notes-input"
+                  aria-label={i === 0 ? 'Notes' : 'Notes, continued'}
+                  placeholder={i === 0 ? 'Anything else for today' : undefined}
+                  value={text}
+                  onChange={(e) => {
+                    // Typing means this is the box being edited, whether or not a focus event came.
+                    setEditLine(seg.start)
+                    edit(seg, e.target.value)
+                    const el = e.target
+                    setHint(slashHint(lineAt(el.value, el.selectionStart).line))
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setEditLine(null)
+                      e.currentTarget.blur()
+                      return
+                    }
+                    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+                    const el = e.currentTarget
+                    const here = lineAt(el.value, el.selectionStart)
+                    const question = parseAsk(here.line)
+                    if (!question) return
+                    // The new line goes in by hand, so the answer lands between the
+                    // ask and whatever you type next.
+                    e.preventDefault()
+                    const index = seg.start + el.value.slice(0, here.start).split('\n').length - 1
+                    onChange(
+                      [...lines.slice(0, index + 1), '', ...lines.slice(index + 1)].join('\n')
+                    )
+                    setAnswers((cur) =>
+                      cur.map((a) => (a.after > index ? { ...a, after: a.after + 1 } : a))
+                    )
+                    setEditLine(index + 1)
+                    caretAt.current = 'start'
+                    void ask(question, index)
+                  }}
+                  onFocus={() => setEditLine(seg.start)}
+                  onBlur={() => setHint(null)}
+                />
+              </div>
+            ) : (
+              <div
+                className="day-notes-read"
+                role="button"
+                tabIndex={0}
+                aria-label="Edit the notes"
+                data-day-notes-read
+                onClick={(e) => {
+                  // A link or a check box inside does its own thing; it does not start editing.
+                  if ((e.target as HTMLElement).closest('a, button, input')) return
+                  caretAt.current = 'end'
+                  setEditLine(seg.start)
+                }}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    caretAt.current = 'end'
+                    setEditLine(seg.start)
+                  } else if (e.key === 'Enter') {
+                    caretAt.current = 'end'
+                    setEditLine(seg.start)
+                  }
+                }}
+              >
+                {text.trim() === '' ? (
+                  <span className="day-notes-empty">Click to write</span>
+                ) : (
+                  <MarkdownText
+                    text={text}
+                    onNoteLink={onLink}
+                    onToggleTask={(n) => edit(seg, toggleTask(text, n))}
+                  />
+                )}
+                <span className="day-notes-edit-hint">Click or press E to edit</span>
+              </div>
+            )}
+            {i === segments.length - 1 && hint && (
+              <p className="day-notes-hint" data-day-notes-hint>
+                {hint}
+              </p>
+            )}
+            {answers.filter((a) => Math.min(a.after, lines.length - 1) === seg.end).map(card)}
+          </div>
+        )
+      })}
     </section>
   )
 }

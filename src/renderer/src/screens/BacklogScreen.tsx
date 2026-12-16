@@ -3695,7 +3695,7 @@ function IssueRow({
     <>
       <div
         className={[
-          'backlog-row',
+          'backlog-row cr-list-row',
           entries.length ? 'backlog-row--in-session' : '',
           selected ? 'backlog-row--selected' : '',
           picked ? 'backlog-row--picked' : '',

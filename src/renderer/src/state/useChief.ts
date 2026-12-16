@@ -440,6 +440,10 @@ export interface ChiefUi {
   mode: 'closed' | 'panel' | 'max'
   setMode: (mode: 'closed' | 'panel' | 'max') => void
   openSession: (item: FeedItem) => void
+  /** Every session, so a title in the chief's words can link to it. */
+  sessions: LiveSession[]
+  /** Opens a session by its live key, closing the panel. */
+  openSessionKey: (liveKey: string) => void
   /** The live session a feed message is about, if it is still running. */
   sessionFor: (item: FeedItem) => LiveSession | null
   openReview: () => void

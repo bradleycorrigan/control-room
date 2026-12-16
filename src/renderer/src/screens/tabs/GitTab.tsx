@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
+  bringBack,
   commitFiles,
+  discardFiles,
+  getBranchLog,
+  getDefaultBranch,
   getGitFileDiff,
-  getGitLog,
+  getStashes,
   openExternal,
+  putAside,
+  readFile,
+  throwAway,
+  writeFile,
+  type StashEntry,
   openSessionInIde,
   getGitStatus,
   pullGit,
@@ -16,8 +25,13 @@ import {
 } from '../../api'
 import { pushSessionBranch } from '../../api-sessions'
 import { openProjectInIde } from '../../api-projects'
-import { lineClass, splitPatchByFile } from '../../lib/patch'
-import { Button, Icon } from '../../components/primitives'
+import { splitPatchByFile } from '../../lib/patch'
+import { Button, Icon, IconButton, useConfirm } from '../../components/primitives'
+import CodeEditor from '../../components/CodeEditor'
+import { isSecretPath } from '../../../../main/exec/reviewFilter'
+import GitDiffView from './GitDiffView'
+import GitCommitView from './GitCommitView'
+import GitStashes from './GitStashes'
 import { isMerged, mergedWords, toPush } from '../../lib/gitBranches'
 import CopyButton from '../../components/CopyButton'
 import PrChip from '../../components/PrChip'
@@ -98,6 +112,26 @@ export default function GitTab({
   const [commitError, setCommitError] = useState<string | null>(null)
 
   const [commits, setCommits] = useState<GitLogCommit[]>([])
+  const [ownCount, setOwnCount] = useState(0)
+  const [onDefault, setOnDefault] = useState(false)
+  const [defaultName, setDefaultName] = useState('main')
+  // The history already on the default branch, folded under the branch's own commits.
+  const [earlierOpen, setEarlierOpen] = useState(false)
+  const [earlier, setEarlier] = useState<GitLogCommit[]>([])
+  const [earlierMore, setEarlierMore] = useState(false)
+  const [earlierLoading, setEarlierLoading] = useState(false)
+  const [openCommit, setOpenCommit] = useState<{ key: string; sha: string } | null>(null)
+  const [stashes, setStashes] = useState<StashEntry[]>([])
+  const [stashBusy, setStashBusy] = useState(false)
+  const [confirmNode, confirm] = useConfirm()
+  const [edit, setEdit] = useState<{
+    key: string
+    path: string
+    text: string
+    saved: string
+    error: string | null
+  } | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [logHasMore, setLogHasMore] = useState(false)
   const [logLoading, setLogLoading] = useState(true)
   const [logError, setLogError] = useState<string | null>(null)
@@ -130,8 +164,10 @@ export default function GitTab({
   const loadLog = useCallback(
     async (skip: number, append: boolean): Promise<void> => {
       try {
-        const result = await getGitLog(projectId, { skip, limit: LOG_PAGE_SIZE }, sessionId)
+        const result = await getBranchLog(projectId, { skip, limit: LOG_PAGE_SIZE }, sessionId)
         setCommits((prev) => (append ? [...prev, ...result.commits] : result.commits))
+        setOwnCount(result.ownCount)
+        setOnDefault(result.onDefault)
         setRepoUrl(result.repoUrl ?? null)
         setLogHasMore(result.hasMore)
         setLogError(null)
@@ -173,10 +209,14 @@ export default function GitTab({
         if (!cancelled) setStatusLoading(false)
       })
 
-    getGitLog(projectId, { limit: LOG_PAGE_SIZE }, sessionId)
+    getBranchLog(projectId, { limit: LOG_PAGE_SIZE }, sessionId)
       .then((result) => {
         if (cancelled) return
         setCommits(result.commits)
+        setOwnCount(result.ownCount)
+        setOnDefault(result.onDefault)
+        setEarlier([])
+        setEarlierOpen(false)
         setRepoUrl(result.repoUrl ?? null)
         setLogHasMore(result.hasMore)
         setLogError(null)
@@ -188,6 +228,17 @@ export default function GitTab({
       .finally(() => {
         if (!cancelled) setLogLoading(false)
       })
+
+    getStashes(projectId, sessionId)
+      .then((r) => {
+        if (!cancelled) setStashes(r)
+      })
+      .catch(() => undefined)
+    getDefaultBranch(projectId)
+      .then((r) => {
+        if (!cancelled) setDefaultName(r)
+      })
+      .catch(() => undefined)
 
     return () => {
       cancelled = true
@@ -289,6 +340,170 @@ export default function GitTab({
     loadLog(commits.length, true)
   }
 
+  const loadEarlier = async (skip: number): Promise<void> => {
+    setEarlierLoading(true)
+    try {
+      const r = await getBranchLog(
+        projectId,
+        { skip, limit: LOG_PAGE_SIZE, earlier: true },
+        sessionId
+      )
+      setEarlier((prev) => (skip === 0 ? r.commits : [...prev, ...r.commits]))
+      setEarlierMore(r.hasMore)
+    } finally {
+      setEarlierLoading(false)
+    }
+  }
+  const showEarlier = (): void => {
+    const next = !earlierOpen
+    setEarlierOpen(next)
+    if (next && earlier.length === 0) void loadEarlier(0)
+  }
+
+  const loadStashes = useCallback(async (): Promise<void> => {
+    setStashes(await getStashes(projectId, sessionId).catch(() => []))
+  }, [projectId, sessionId])
+
+  // After anything that changes the folder: the file list, the diff and the put-aside list.
+  const afterChange = async (): Promise<void> => {
+    // Stay on this tab: a folder that has just gone clean would otherwise jump to Commits.
+    setTabChoice({ key: checkoutKey, tab })
+    await loadStatus()
+    await loadStashes()
+    setRefreshTick((n) => n + 1)
+  }
+
+  const fileLabel = (path: string): string => baseName(path)
+
+  /** Asks, saying exactly what happens, then throws the changes away. */
+  const discard = async (targets: GitStatusFile[]): Promise<void> => {
+    const real = targets.filter((f) => !isSecretPath(f.path))
+    if (real.length === 0) return
+    const isNew = (f: GitStatusFile): boolean => f.index === '?' || f.index === 'A'
+    const kept = real.filter((f) => !isNew(f))
+    const gone = real.filter(isNew)
+    const one = real.length === 1 ? real[0] : null
+    const body = (
+      <div className="git-discard-words" data-git-discard-confirm>
+        {kept.map((f) => (
+          <p key={f.path}>
+            Discard your changes to <strong>{fileLabel(f.path)}</strong>? This puts it back as it
+            was at the last commit.
+          </p>
+        ))}
+        {gone.map((f) => (
+          <p key={f.path}>
+            Delete <strong>{fileLabel(f.path)}</strong>? It isn&apos;t in git, so it can&apos;t be
+            got back.
+          </p>
+        ))}
+        {real.length < targets.length && (
+          <p className="git-tab-muted">Control Room won&apos;t change key files.</p>
+        )}
+      </div>
+    )
+    const ok = await confirm({
+      title: one
+        ? isNew(one)
+          ? 'Delete this?'
+          : 'Discard these changes?'
+        : `Discard ${real.length} files?`,
+      danger: true,
+      confirmLabel: one ? (isNew(one) ? 'Delete' : 'Discard changes') : `Discard ${real.length}`,
+      body
+    })
+    if (!ok) return
+    const r = await discardFiles(
+      projectId,
+      real.map((f) => f.path),
+      sessionId
+    )
+    if (!r.ok) pushToast?.(r.error ?? 'Could not discard.', { tone: 'error' })
+    setEdit(null)
+    await afterChange()
+  }
+
+  const handlePutAside = async (): Promise<void> => {
+    const when = new Date().toLocaleString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+    setStashBusy(true)
+    try {
+      const r = await putAside(projectId, `${status?.branch ?? 'detached'} · ${when}`, sessionId)
+      if (!r.ok) pushToast?.(r.error ?? 'Could not put the changes aside.', { tone: 'error' })
+      await afterChange()
+    } finally {
+      setStashBusy(false)
+    }
+  }
+  const handleBringBack = async (s: StashEntry): Promise<void> => {
+    setStashBusy(true)
+    try {
+      const r = await bringBack(projectId, s.ref, sessionId)
+      if (!r.ok) pushToast?.(r.error ?? 'Could not bring the changes back.', { tone: 'error' })
+      await afterChange()
+    } finally {
+      setStashBusy(false)
+    }
+  }
+  const handleThrowAway = async (s: StashEntry): Promise<void> => {
+    const ok = await confirm({
+      title: 'Throw away these changes?',
+      danger: true,
+      confirmLabel: 'Throw away',
+      body: (
+        <p>
+          <strong>{s.message}</strong> ({s.files} file{s.files === 1 ? '' : 's'}) will be deleted.
+          They can&apos;t be got back.
+        </p>
+      )
+    })
+    if (!ok) return
+    setStashBusy(true)
+    try {
+      const r = await throwAway(projectId, s.ref, sessionId)
+      if (!r.ok) pushToast?.(r.error ?? 'Could not throw them away.', { tone: 'error' })
+      await loadStashes()
+    } finally {
+      setStashBusy(false)
+    }
+  }
+
+  // Edit in place: the file as it is on disk, in the same editor the Files tab uses.
+  const startEdit = async (path: string): Promise<void> => {
+    const r = await readFile(projectId, path, sessionId)
+    if (!r.ok) {
+      pushToast?.(r.error || 'Could not open the file to edit.', { tone: 'error' })
+      return
+    }
+    setEdit({ key: checkoutKey, path, text: r.content, saved: r.content, error: null })
+  }
+  const saveEdit = async (): Promise<void> => {
+    if (!edit) return
+    const r = await writeFile(projectId, edit.path, edit.text, sessionId)
+    if (!r.ok) {
+      setEdit({ ...edit, error: r.error ?? 'Could not save.' })
+      return
+    }
+    setEdit(null)
+    await afterChange()
+  }
+  const cancelEdit = async (): Promise<void> => {
+    if (edit && edit.text !== edit.saved) {
+      const ok = await confirm({
+        title: 'Throw away your edits?',
+        confirmLabel: 'Throw away edits',
+        danger: true,
+        body: <p>The changes you typed here have not been saved.</p>
+      })
+      if (!ok) return
+    }
+    setEdit(null)
+  }
+
   const clean = status !== null && files.length === 0
   // One row per path: a file can be partly staged, so it shows up in both lists.
   const changed = [...new Map(files.map((f) => [f.path, f])).values()]
@@ -302,10 +517,50 @@ export default function GitTab({
     (pickedPath?.key === checkoutKey && changed.some((f) => f.path === pickedPath.path)
       ? pickedPath.path
       : changed[0]?.path) ?? null
-  const diffKey = `${checkoutKey}|${selectedPath ?? ''}|${files.length}|${stagedPaths.size}`
+  const diffKey = `${checkoutKey}|${selectedPath ?? ''}|${files.length}|${stagedPaths.size}|${refreshTick}`
   const diffLines =
     diff?.key === diffKey ? ([...splitPatchByFile(diff.patch).values()][0] ?? []) : null
   const pr = status?.branch ? prs[status.branch] : undefined
+  const selectedFile = changed.find((f) => f.path === selectedPath) ?? null
+  const selectedSecret = selectedPath ? isSecretPath(selectedPath) : false
+  const selectedDeleted = selectedFile
+    ? selectedFile.index === 'D' || selectedFile.worktree === 'D'
+    : false
+  const editing = edit?.key === checkoutKey && edit.path === selectedPath ? edit : null
+  // Not for a folder, a deleted file, a key file or one with no lines to edit (binary).
+  const canEdit =
+    Boolean(selectedPath) &&
+    !selectedPath?.endsWith('/') &&
+    !selectedSecret &&
+    !selectedDeleted &&
+    diffLines !== null &&
+    diffLines.length > 0
+  const tickedReal = changed.filter((f) => fullyStaged(f.path) && !isSecretPath(f.path))
+  const ownLabel = !onDefault && ownCount > 0 ? ownCount : null
+  const openSha = openCommit?.key === checkoutKey ? openCommit.sha : null
+  const allCommits = [...commits, ...(earlierOpen ? earlier : [])]
+  const openIndex = openSha ? allCommits.findIndex((c) => c.sha === openSha) : -1
+  const openedCommit = openIndex >= 0 ? allCommits[openIndex] : null
+  const logRef = useRef<HTMLElement | null>(null)
+  const savedScroll = useRef(0)
+  const openIt = (sha: string): void => {
+    savedScroll.current = scrollParent(logRef.current)?.scrollTop ?? 0
+    setOpenCommit({ key: checkoutKey, sha })
+  }
+  // Coming back from an open commit puts the list where it was.
+  const hadOpen = useRef(false)
+  useLayoutEffect(() => {
+    if (openedCommit) hadOpen.current = true
+    else if (hadOpen.current) {
+      hadOpen.current = false
+      const sp = scrollParent(logRef.current)
+      if (sp) sp.scrollTop = savedScroll.current
+    }
+  })
+  const stepCommit = (delta: number): void => {
+    const next = allCommits[openIndex + delta]
+    if (next) setOpenCommit({ key: checkoutKey, sha: next.sha })
+  }
   const syncWords = !status
     ? ''
     : !status.upstream
@@ -360,6 +615,7 @@ export default function GitTab({
             {!gone && !statusLoading && status && (
               <span className="git-checkout-sub">
                 <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
+                {row?.startedOn && ` · started on ${row.startedOn}`}
                 {' · '}
                 {syncWords}
                 {row && isMerged(row, rowPr) && ` · ${mergedWords(rowPr)}`}
@@ -388,6 +644,18 @@ export default function GitTab({
                 onClick={() => void sync('push')}
               >
                 {syncing === 'push' ? 'Pushing…' : 'Push'}
+              </Button>
+            )}
+            {!gone && changed.length > 0 && (
+              <Button
+                variant="outlined"
+                size="compact"
+                disabled={stashBusy}
+                title="Saves your changes away and makes the folder clean. Bring them back any time. (git stash)"
+                data-git-put-aside
+                onClick={() => void handlePutAside()}
+              >
+                Put aside
               </Button>
             )}
             {!gone && (
@@ -441,11 +709,11 @@ export default function GitTab({
         )}
 
         {!gone && (
-          <div className="git-checkout-tabs" role="tablist" aria-label="Changes or commits">
+          <div className="git-checkout-tabs cr-page-tabs" role="tablist" aria-label="Changes or commits">
             {(
               [
                 ['changes', 'Changes', changed.length],
-                ['commits', 'Commits', null]
+                ['commits', 'Commits', ownLabel]
               ] as const
             ).map(([id, label, count]) => (
               <button
@@ -453,18 +721,30 @@ export default function GitTab({
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
-                className="git-checkout-tab"
+                className="git-checkout-tab cr-page-tab"
                 data-git-tab={id}
                 onClick={() => setTabChoice({ key: checkoutKey, tab: id })}
               >
                 {label}
-                {count ? <span className="git-checkout-tab-count">{count}</span> : null}
+                {count ? <span className="git-checkout-tab-count cr-page-tab-count">{count}</span> : null}
               </button>
             ))}
           </div>
         )}
 
         {stageError && <div className="git-tab-error git-checkout-pad">{stageError}</div>}
+
+        {!gone && stashes.length > 0 && (
+          <div className="git-checkout-pad">
+            <GitStashes
+              stashes={stashes}
+              branch={status?.branch ?? null}
+              busy={stashBusy}
+              onBringBack={(st) => void handleBringBack(st)}
+              onThrowAway={(st) => void handleThrowAway(st)}
+            />
+          </div>
+        )}
 
         {!gone && tab === 'changes' && (
           <section className="git-tab-status">
@@ -507,18 +787,29 @@ export default function GitTab({
                         data-selected={f.path === selectedPath || undefined}
                         data-git-file={f.path}
                       >
-                        <input
-                          type="checkbox"
-                          aria-label={`Commit ${f.path}`}
-                          checked={fullyStaged(f.path)}
-                          ref={(el) => {
-                            if (el)
-                              el.indeterminate =
-                                stagedPaths.has(f.path) && unstagedPaths.has(f.path)
-                          }}
-                          disabled={busyPaths.has(f.path)}
-                          onChange={() => toggleStaged(f.path)}
-                        />
+                        {isSecretPath(f.path) ? (
+                          <span
+                            className="git-changes-lock"
+                            title="Control Room won't change key files"
+                            aria-label="Control Room won't change key files"
+                            data-git-locked
+                          >
+                            <Icon name="Lock" size={14} />
+                          </span>
+                        ) : (
+                          <input
+                            type="checkbox"
+                            aria-label={`Commit ${f.path}`}
+                            checked={fullyStaged(f.path)}
+                            ref={(el) => {
+                              if (el)
+                                el.indeterminate =
+                                  stagedPaths.has(f.path) && unstagedPaths.has(f.path)
+                            }}
+                            disabled={busyPaths.has(f.path)}
+                            onChange={() => toggleStaged(f.path)}
+                          />
+                        )}
                         <button
                           type="button"
                           className="git-changes-file-name"
@@ -537,6 +828,19 @@ export default function GitTab({
                             <span className="git-changes-dir">{dirName(f.path)}</span>
                           </span>
                         </button>
+                        {!isSecretPath(f.path) && (
+                          <span className="git-changes-row-action">
+                            <IconButton
+                              icon="Undo"
+                              label={`Discard changes to ${baseName(f.path)}`}
+                              tooltip="Discard"
+                              size={28}
+                              variant="ghost"
+                              data-git-discard-file={f.path}
+                              onClick={() => void discard([f])}
+                            />
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -549,48 +853,113 @@ export default function GitTab({
                       onChange={(e) => setMessage(e.target.value)}
                       rows={3}
                     />
-                    <Button
-                      variant="filled"
-                      className="git-tab-commit-button"
-                      disabled={commitDisabled}
-                      onClick={() => void handleCommit()}
-                    >
-                      {committing
-                        ? 'Committing…'
-                        : stagedPaths.size === 0
-                          ? 'Tick files to commit'
-                          : `Commit ${stagedPaths.size} file${stagedPaths.size === 1 ? '' : 's'}`}
-                    </Button>
+                    <div className="git-tab-commit-actions">
+                      <Button
+                        variant="filled"
+                        className="git-tab-commit-button"
+                        disabled={commitDisabled}
+                        onClick={() => void handleCommit()}
+                      >
+                        {committing
+                          ? 'Committing…'
+                          : stagedPaths.size === 0
+                            ? 'Tick files to commit'
+                            : `Commit ${stagedPaths.size} file${stagedPaths.size === 1 ? '' : 's'}`}
+                      </Button>
+                      {tickedReal.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          data-git-discard-ticked
+                          onClick={() => void discard(tickedReal)}
+                        >
+                          Discard {tickedReal.length}
+                        </Button>
+                      )}
+                    </div>
                     {commitError && <span className="git-tab-error">{commitError}</span>}
                   </div>
                 </div>
                 <div className="git-changes-diff" data-git-diff>
-                  {!selectedPath ? null : selectedPath.endsWith('/') ? (
+                  {selectedPath && (
+                    <div className="git-diff-head" data-git-diff-head>
+                      <span className="git-diff-head-path" title={selectedPath}>
+                        {selectedPath}
+                      </span>
+                      <span className="git-diff-head-actions">
+                        {editing ? (
+                          <>
+                            <Button
+                              variant="filled"
+                              size="compact"
+                              disabled={editing.text === editing.saved}
+                              data-git-edit-save
+                              onClick={() => void saveEdit()}
+                            >
+                              Save
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="compact"
+                              data-git-edit-cancel
+                              onClick={() => void cancelEdit()}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            {canEdit && (
+                              <Button
+                                variant="ghost"
+                                size="compact"
+                                data-git-edit-toggle
+                                onClick={() => void startEdit(selectedPath)}
+                              >
+                                Edit
+                              </Button>
+                            )}
+                            {!selectedSecret && (
+                              <Button
+                                variant="ghost"
+                                size="compact"
+                                data-git-discard-selected
+                                onClick={() => selectedFile && void discard([selectedFile])}
+                              >
+                                Discard
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                  {editing?.error && (
+                    <div className="git-tab-error git-checkout-pad">{editing.error}</div>
+                  )}
+                  {!selectedPath ? null : selectedSecret ? (
+                    <div className="git-tab-muted git-checkout-pad" data-git-locked-note>
+                      <Icon name="Lock" size={14} /> Control Room won&apos;t change key files.
+                    </div>
+                  ) : selectedPath.endsWith('/') ? (
                     <div className="git-tab-muted git-checkout-pad">
                       A folder git does not track yet. Tick it to commit everything inside.
                     </div>
-                  ) : diffLines === null ? (
-                    <div className="git-tab-muted git-checkout-pad">Loading the diff…</div>
-                  ) : diffLines.length === 0 ? (
-                    <div className="git-tab-muted git-checkout-pad">
-                      No line changes to show (a binary file, or only its mode changed).
+                  ) : editing ? (
+                    <div className="git-diff-editor" data-git-editor>
+                      <CodeEditor
+                        key={`${checkoutKey}|${editing.path}`}
+                        path={editing.path}
+                        value={editing.text}
+                        original={null}
+                        onChange={(text) => setEdit((cur) => (cur ? { ...cur, text } : cur))}
+                        onSave={() => void saveEdit()}
+                        onCancel={() => void cancelEdit()}
+                        dirty={editing.text !== editing.saved}
+                        fill
+                      />
                     </div>
                   ) : (
-                    <pre className="git-diff">
-                      {diffLines.map((line, i) => (
-                        <div key={i} className={lineClass(line.text)}>
-                          <span className="git-diff-num" aria-hidden="true">
-                            {line.after ?? line.before ?? ''}
-                          </span>
-                          <span className="git-diff-text">{line.text || ' '}</span>
-                        </div>
-                      ))}
-                      {diff?.truncated && (
-                        <div className="git-tab-muted">
-                          The diff is too long to show in full. Open it in your editor.
-                        </div>
-                      )}
-                    </pre>
+                    <GitDiffView lines={diffLines} truncated={diff?.truncated} />
                   )}
                 </div>
               </div>
@@ -598,53 +967,145 @@ export default function GitTab({
           </section>
         )}
 
+        {!gone && tab === 'commits' && openedCommit && (
+          <GitCommitView
+            projectId={projectId}
+            sessionId={sessionId}
+            commit={openedCommit}
+            repoUrl={repoUrl}
+            onBack={() => setOpenCommit(null)}
+            onStep={stepCommit}
+          />
+        )}
         {!gone && tab === 'commits' && (
-          <section className="git-tab-log git-checkout-pad">
+          <section
+            className="git-tab-log git-checkout-pad"
+            hidden={Boolean(openedCommit)}
+            ref={logRef}
+          >
             <h3 className="git-tab-log-heading">
               Commits on <span className="git-tab-branch">{status?.branch ?? 'this checkout'}</span>
             </h3>
             {logError && <div className="git-tab-error">{logError}</div>}
             {commits.length === 0 && !logLoading && !logError && (
-              <div className="git-tab-empty">No commits yet.</div>
-            )}
-            {groupByDay(commits).map((group) => (
-              <div key={group.heading} className="git-tab-day">
-                <h4 className="git-tab-day-heading">{group.heading}</h4>
-                <ul className="git-tab-commit-list">
-                  {group.items.map((commit) => (
-                    <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} />
-                  ))}
-                </ul>
+              <div className="git-tab-empty" data-git-no-commits>
+                {onDefault
+                  ? 'No commits yet.'
+                  : row && isMerged(row, rowPr)
+                    ? mergedWords(rowPr)
+                    : 'No commits on this branch yet'}
               </div>
-            ))}
+            )}
+            <CommitGroups commits={commits} repoUrl={repoUrl} onOpen={openIt} />
             {logHasMore && (
-              <button
-                type="button"
+              <Button
+                variant="outlined"
+                size="compact"
                 className="git-tab-load-more"
                 disabled={logLoading}
                 onClick={handleLoadMore}
               >
                 {logLoading ? 'Loading…' : 'Load more'}
-              </button>
+              </Button>
+            )}
+            {!onDefault && !logLoading && (
+              <div className="git-tab-earlier" data-git-earlier>
+                <button
+                  type="button"
+                  className="git-tab-earlier-toggle"
+                  aria-expanded={earlierOpen}
+                  onClick={showEarlier}
+                >
+                  Earlier commits already on {defaultName}
+                  <span className="git-tab-earlier-action">
+                    {' · '}
+                    {earlierOpen ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+                {earlierOpen && (
+                  <>
+                    <CommitGroups commits={earlier} repoUrl={repoUrl} onOpen={openIt} />
+                    {earlierMore && (
+                      <Button
+                        variant="outlined"
+                        size="compact"
+                        className="git-tab-load-more"
+                        disabled={earlierLoading}
+                        onClick={() => void loadEarlier(earlier.length)}
+                      >
+                        {earlierLoading ? 'Loading…' : 'Load more'}
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
             )}
           </section>
         )}
       </div>
+      {confirmNode}
     </div>
+  )
+}
+
+/** The element that scrolls the commit list: the list itself, or the nearest scrolling parent. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let n: HTMLElement | null = el; n; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return n
+  }
+  return el
+}
+
+function CommitGroups({
+  commits,
+  repoUrl,
+  onOpen
+}: {
+  commits: GitLogCommit[]
+  repoUrl: string | null
+  onOpen: (sha: string) => void
+}): React.JSX.Element {
+  return (
+    <>
+      {groupByDay(commits).map((group) => (
+        <div key={group.heading} className="git-tab-day">
+          <h4 className="git-tab-day-heading cr-caption">{group.heading}</h4>
+          <ul className="git-tab-commit-list">
+            {group.items.map((commit) => (
+              <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} onOpen={onOpen} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
   )
 }
 
 function CommitRow({
   commit,
-  repoUrl
+  repoUrl,
+  onOpen
 }: {
   commit: GitLogCommit
   repoUrl: string | null
+  onOpen: (sha: string) => void
 }): React.JSX.Element {
   const parsed = parseCommitSubject(commit.subject)
   const name = commit.authorName || 'Unknown'
   return (
-    <li className="git-tab-commit-row-item" data-commit-prefix={parsed.type ?? undefined}>
+    <li
+      className="git-tab-commit-row-item git-tab-commit-row-open"
+      data-commit-prefix={parsed.type ?? undefined}
+      data-git-commit={commit.sha}
+      tabIndex={0}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button, a')) onOpen(commit.sha)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(commit.sha)
+      }}
+    >
       <span
         className="git-tab-avatar"
         style={{ '--avatar-colour': avatarColour(name) } as React.CSSProperties}
@@ -654,7 +1115,7 @@ function CommitRow({
         {initials(name)}
       </span>
       {parsed.type && (
-        <span className="git-tab-tag">
+        <span className="git-tab-tag cr-tag">
           {parsed.type}
           {parsed.scope ? `(${parsed.scope})` : ''}
         </span>
@@ -669,7 +1130,7 @@ function CommitRow({
             size={20}
           />
         ) : (
-          <span className="git-tab-pill">#{parsed.pr}</span>
+          <span className="git-tab-pill cr-tag">#{parsed.pr}</span>
         ))}
       <span className="git-tab-commit-hash">
         <span className="git-tab-commit-sha">{commit.sha.slice(0, 7)}</span>

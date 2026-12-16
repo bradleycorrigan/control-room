@@ -56,6 +56,7 @@ import type { TabGroup } from '../lib/tabLayout'
 import { CreateTicket } from './backlog/CreateTicket'
 import HomeRecent from './HomeRecent'
 import HomeNotes from './HomeNotes'
+import { resolveNoteLink } from '../lib/noteLinks'
 import HomeGrid from './HomeGrid'
 import { getAllSessionPrNumbers } from '../api-sessions'
 import ChiefPanel from './ChiefPanel'
@@ -616,8 +617,18 @@ export default function HomeDay({
     </section>
   )
 
+  // [[PROJ-101]] opens that ticket, [[session name]] opens that session.
+  const followNoteLink = (target: string): void => {
+    const hit = resolveNoteLink(target, sessions)
+    if (hit?.kind === 'ticket') onOpenTicket?.(hit.key)
+    else if (hit?.kind === 'session') onOpenSession?.(hit.liveKey)
+  }
   const notes = (
-    <HomeNotes value={day.notes} onChange={(value) => update((d) => ({ ...d, notes: value }))} />
+    <HomeNotes
+      value={day.notes}
+      onChange={(value) => update((d) => ({ ...d, notes: value }))}
+      onLink={followNoteLink}
+    />
   )
 
   const recent = (
@@ -649,9 +660,21 @@ export default function HomeDay({
     </Button>
   )
 
+  const needYou = chiefUi.chief.waiting
+  const workingNow = sessions.filter((s) => s.status === 'working' && !s.record?.archivedAt).length
+  const subline = [
+    needYou > 0 ? `${needYou} need you` : '',
+    workingNow > 0 ? `${workingNow} session${workingNow === 1 ? '' : 's'} working` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
   const header = (
     <header className="day-header">
-      <h1 className="day-title">{heading}</h1>
+      <div className="day-heading">
+        <h1 className="day-title">{heading}</h1>
+        {subline && <p className="day-subline">{subline}</p>}
+      </div>
       <div className="day-header-actions" ref={setActionsEl}>
         {chiefButton}
       </div>
@@ -732,6 +755,7 @@ export default function HomeDay({
           />
         }
         onNotes={(value) => update((d) => ({ ...d, notes: value }))}
+        onNoteLink={followNoteLink}
         onKeepCarried={(id) =>
           update((d) =>
             keepCarried(d, id ? carry.filter((l) => l.id === id) : carry, [], Date.now())
@@ -1017,74 +1041,98 @@ function DayRow({
           onClick={onToggleDone}
         />
         <IconButton icon="Trash2" label="Delete" size={28} onClick={onDelete} />
-        <span className="day-actions-divider" aria-hidden />
-        {sessions.length === 1 ? (
-          <Button variant="ghost" size="compact" onClick={() => onOpenSession(sessions[0])}>
-            Open session
-          </Button>
-        ) : sessions.length > 1 ? (
-          <div ref={menuAnchor}>
-            <Button variant="ghost" size="compact" onClick={() => setMenuOpen((v) => !v)}>
-              Open session
-              <Icon name="ChevronDown" size={14} />
-            </Button>
-            <Popover
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              anchorRef={menuAnchor}
-              placement="bottom-end"
-              role="menu"
-              className="day-menu"
-              aria-label="Linked sessions"
-            >
-              {sessions.map((s) => (
+        <div ref={menuAnchor}>
+          <IconButton
+            icon="MoreHorizontal"
+            label="More"
+            size={28}
+            data-day-more
+            onClick={() => setMenuOpen((v) => !v)}
+          />
+          <Popover
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            anchorRef={menuAnchor}
+            placement="bottom-end"
+            role="menu"
+            className="day-menu"
+            aria-label="More for this line"
+          >
+            {sessions.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                role="menuitem"
+                className="cr-popover-item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onOpenSession(s)
+                }}
+              >
+                <StatusDot status={s.status} size={8} read />
+                <span className="day-menu-title">
+                  {sessions.length === 1 ? 'Open session' : sessionTitle(s)}
+                </span>
+              </button>
+            ))}
+            {sessions.length === 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                className="cr-popover-item"
+                data-day-start
+                onClick={() => {
+                  setMenuOpen(false)
+                  onStart(menuAnchor.current!)
+                }}
+              >
+                Start session
+              </button>
+            )}
+            {line.ticketKey ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="cr-popover-item"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onOpenTicket(line.ticketKey!)
+                }}
+              >
+                Open {line.ticketKey}
+              </button>
+            ) : (
+              canLinkTicket && (
                 <button
-                  key={s.key}
                   type="button"
                   role="menuitem"
                   className="cr-popover-item"
+                  data-day-ticket
                   onClick={() => {
                     setMenuOpen(false)
-                    onOpenSession(s)
+                    onTicket(menuAnchor.current!)
                   }}
                 >
-                  <StatusDot status={s.status} size={8} read />
-                  <span className="day-menu-title">{sessionTitle(s)}</span>
+                  Ticket…
                 </button>
-              ))}
-            </Popover>
-          </div>
-        ) : (
-          <Button variant="ghost" size="compact" onClick={(e) => onStart(e.currentTarget)}>
-            Start session
-          </Button>
-        )}
-        {line.ticketKey ? (
-          <Button variant="ghost" size="compact" onClick={() => onOpenTicket(line.ticketKey!)}>
-            Open {line.ticketKey}
-          </Button>
-        ) : (
-          canLinkTicket && (
-            <Button
-              variant="ghost"
-              size="compact"
-              data-day-ticket
-              onClick={(e) => onTicket(e.currentTarget)}
-            >
-              Ticket
-            </Button>
-          )
-        )}
-        {hasGroups && (
-          <Button
-            variant="ghost"
-            size="compact"
-            data-day-group-pick
-            onClick={(e) => onGroup(e.currentTarget)}
-          >
-            Group
-          </Button>
-        )}
+              )
+            )}
+            {hasGroups && (
+              <button
+                type="button"
+                role="menuitem"
+                className="cr-popover-item"
+                data-day-group-pick
+                onClick={() => {
+                  setMenuOpen(false)
+                  onGroup(menuAnchor.current!)
+                }}
+              >
+                Group…
+              </button>
+            )}
+          </Popover>
+        </div>
       </div>
     </div>
   )
@@ -1210,7 +1258,7 @@ function LineInput({
         }}
       />
       {ids.map((id) => (
-        <span key={id} className="day-chip" data-day-chip>
+        <span key={id} className="day-chip cr-tag" data-day-chip>
           {titleOf(id)}
           <button
             type="button"

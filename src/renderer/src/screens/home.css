@@ -124,7 +124,7 @@
      A menu reads down its left edge. */
   justify-content: flex-start;
   gap: var(--space-8);
-  min-height: 32px;
+  min-height: var(--row-h-line);
   text-align: left;
   border: none;
   background: transparent;
@@ -212,7 +212,7 @@
   gap: var(--space-4);
   height: 28px;
   padding: 0 var(--space-12);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
@@ -230,12 +230,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 28px;
   padding: 0 var(--space-8) 0 0;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
+  border-radius: var(--radius-sm);
 }
 
 /* Truncated, never wrapped. A project called data-infrastructure turned the
@@ -452,7 +448,7 @@
    width still let the row change height by 2px on every toggle — the same
    jitter, in the other axis. */
 .home-branch-input-slot {
-  height: 36px;
+  height: var(--control-h);
 }
 
 /* On a branch: the branch picker, shaped like the field it sits in place of. */
@@ -462,7 +458,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 36px;
+  height: var(--control-h);
   padding: 0 var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

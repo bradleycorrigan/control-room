@@ -269,7 +269,7 @@ export default function WorktreeCleanupDialog({
               return (
                 <div key={w.path} className="wt-cleanup-item">
                   {startsGroup && (
-                    <div className="wt-cleanup-group">
+                    <div className="wt-cleanup-group cr-caption">
                       {GROUP_LABEL[group]}
                       <span className="wt-cleanup-group-count">
                         {candidates.filter((c) => groupOf(c) === group).length}

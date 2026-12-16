@@ -164,7 +164,7 @@ export default function WorktreeOverlay({
               {pr ? (
                 <button
                   type="button"
-                  className={`wt-overlay-chip wt-overlay-chip--${pr.state.toLowerCase()}`}
+                  className={`wt-overlay-chip cr-tag wt-overlay-chip--${pr.state.toLowerCase()}`}
                   title="Open the pull request on GitHub"
                   onClick={() => void openExternal(pr.url)}
                 >
@@ -183,14 +183,14 @@ export default function WorktreeOverlay({
                 onOpenTicket ? (
                   <button
                     type="button"
-                    className="wt-overlay-chip wt-overlay-chip--mono"
+                    className="wt-overlay-chip cr-tag wt-overlay-chip--mono"
                     title={`Open ${ticket} in Tickets`}
                     onClick={() => onOpenTicket(ticket)}
                   >
                     {ticket}
                   </button>
                 ) : (
-                  <span className="wt-overlay-chip wt-overlay-chip--mono">{ticket}</span>
+                  <span className="wt-overlay-chip cr-tag wt-overlay-chip--mono">{ticket}</span>
                 )
               ) : (
                 <span className="wt-overlay-muted">None</span>

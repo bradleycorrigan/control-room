@@ -17,7 +17,7 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-8);
-  min-height: 32px;
+  min-height: var(--row-h-line);
   padding: var(--space-8) var(--space-12);
   border: none;
   background: transparent;

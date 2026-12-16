@@ -40,7 +40,12 @@ export interface SessionSnapshot {
   sessionId: string | null
   /** Why it stopped: the question, the error, or what it finished. */
   note: string | null
+  /** When its status last really changed (its newest hook event), epoch ms; null when unknown. */
+  at?: number | null
 }
+
+/** An event older than this when we notice it is history: kept with its true time, already read. */
+export const STALE_EVENT_MS = 5 * 60_000
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
@@ -89,10 +94,13 @@ export function sessionEvents(
       detail = oneLine(s.note) || 'Finished its turn'
     }
     if (!kind) continue
+    // When it happened, not when we noticed: a laptop that slept or an app that
+    // was closed notices hours late.
+    const when = s.at && s.at > 0 && s.at <= now ? s.at : now
     out.push({
-      id: `${kind}:${s.key}:${now}`,
+      id: `${kind}:${s.key}:${when}`,
       kind,
-      at: now,
+      at: when,
       title: s.title,
       detail,
       sessionKey: s.key,
@@ -100,7 +108,7 @@ export function sessionEvents(
       url: null,
       ticketKey: null,
       prNumber: null,
-      read: false,
+      read: now - when > STALE_EVENT_MS,
       cleared: false
     })
   }

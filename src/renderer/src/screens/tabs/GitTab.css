@@ -270,27 +270,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.git-tab-load-more {
-  align-self: flex-start;
-  margin-top: var(--space-2);
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--text-caption-size);
-  cursor: pointer;
-}
-
-.git-tab-load-more:hover:not(:disabled) {
-  background: var(--surface-raised);
-}
-
-.git-tab-load-more:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .git-tab-checkout-title {
   font-weight: 600;
   color: var(--text);
@@ -317,27 +296,10 @@
   font-size: var(--text-label-size);
 }
 
-.git-tab-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text-muted);
-  font-size: var(--text-meta-size);
-  white-space: nowrap;
-}
-
 /* ---- Session branches: list on the left, checkout on the right ---- */
 .git-tab-viewbar {
   display: flex;
   justify-content: flex-start;
-}
-
-.git-branches-sub {
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
 }
 
 /* The branch list lives in the project sidebar: no box of its own. */
@@ -371,13 +333,6 @@
   margin: 0;
 }
 
-.git-branches-when {
-  flex: none;
-  color: var(--text-faint);
-  font-size: var(--text-meta-size);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Quiet icons that appear over the row's time on hover or focus. */
 .git-branches-actions {
   position: absolute;
@@ -408,30 +363,15 @@
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: var(--space-8) var(--space-8);
   margin: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.git-tab-branch-item:hover {
-  background: var(--surface-raised);
-}
-
 .git-tab-branch-item:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--accent);
-}
-
-.git-tab-branch-item--current,
-.git-tab-branch-item--current:hover {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* The open button sits on the branch line, so it doesn't eat the title's room. */
@@ -452,31 +392,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
 }
 
 .git-branches-state {
   flex: none;
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
 }
 
 .git-branches-state[data-group='changed'] {
-  color: var(--status-attention);
+  --tag-tone: var(--status-attention);
 }
 
 .git-branches-state[data-group='push'] {
-  color: var(--status-working);
+  --tag-tone: var(--status-working);
 }
 
 .git-branches-state[data-group='review'] {
-  color: var(--status-done);
+  --tag-tone: var(--status-done);
 }
 
 .git-tab-branch-name {
   font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -517,13 +452,7 @@
 }
 
 .git-branches-group-head {
-  margin: 0;
   padding: var(--space-8) var(--space-8) 0;
-  color: var(--text-muted);
-  font-size: var(--text-meta-size);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .git-branches-fold {
@@ -711,10 +640,7 @@
 }
 
 .git-tab-day-heading {
-  margin: var(--space-3) 0 var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
-  font-weight: var(--text-label-weight);
+  margin: var(--space-12) 0 var(--space-4);
 }
 
 .git-tab-commit-row-item {
@@ -742,16 +668,6 @@
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
-}
-
-.git-tab-tag {
-  flex-shrink: 0;
-  padding: 1px var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-meta-size);
 }
 
 /* Hash and copy button: there on hover or keyboard focus, so a row stays calm. */
@@ -789,12 +705,6 @@
   flex-direction: column;
   gap: var(--space-4);
   margin-bottom: var(--space-8);
-}
-
-.git-tab-branch-item--current,
-.git-tab-branch-item--current:hover {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .git-tab-branch-showing {
@@ -883,42 +793,7 @@
 }
 
 .git-checkout-tabs {
-  display: flex;
-  gap: var(--space-24);
   padding: 0 var(--space-16);
-  border-bottom: 1px solid var(--border);
-}
-
-.git-checkout-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-8) 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.git-checkout-tab:hover {
-  color: var(--text);
-}
-
-.git-checkout-tab[aria-selected='true'] {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-}
-
-.git-checkout-tab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.git-checkout-tab-count {
-  font-variant-numeric: tabular-nums;
 }
 
 .git-changes {
@@ -1144,4 +1019,200 @@
 .git-branches-top .git-branches-filter {
   flex: 1;
   min-width: 0;
+}
+
+/* The folded Quiet group says what is inside, with the way to open it. */
+.git-branches-fold-summary {
+  margin: 0;
+  padding: var(--space-4) var(--space-8) 0;
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+}
+.git-branches-fold-summary button {
+  margin-left: var(--space-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Discard, lock, edit in place, put aside, an open commit. */
+.git-changes-row-action {
+  flex: none;
+  opacity: 0;
+}
+.git-changes-file:hover .git-changes-row-action,
+.git-changes-file:focus-within .git-changes-row-action {
+  opacity: 1;
+}
+
+.git-changes-lock {
+  flex: none;
+  display: inline-flex;
+  width: 13px;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.git-tab-commit-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.git-tab-commit-actions .git-tab-commit-button {
+  flex: 1;
+  width: auto;
+}
+
+.git-diff-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.git-diff-head-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.git-diff-head-actions {
+  display: inline-flex;
+  gap: var(--space-4);
+}
+.git-diff-editor {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - 40px);
+  min-height: 240px;
+}
+
+.git-discard-words p {
+  margin: 0 0 var(--space-8);
+}
+
+.git-stashes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--border);
+}
+.git-stashes-heading {
+  margin: 0;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.git-stashes-none {
+  margin: 0;
+}
+.git-stash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.git-stash-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.git-stash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.git-stash-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-stash-meta {
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+}
+.git-stashes-fold,
+.git-tab-earlier-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+  text-align: left;
+}
+.git-stashes-fold-action,
+.git-tab-earlier-action {
+  color: var(--accent);
+}
+.git-tab-earlier {
+  margin-top: var(--space-16);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+
+.git-tab-commit-row-open {
+  cursor: pointer;
+}
+.git-tab-commit-row-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.git-commit-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.git-commit-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+.git-commit-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.git-commit-subject {
+  font-weight: 600;
+}
+.git-commit-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+.git-commit-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font: inherit;
+  color: var(--text-muted);
+  max-height: 120px;
+  overflow: auto;
 }

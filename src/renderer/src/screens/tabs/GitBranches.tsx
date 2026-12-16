@@ -11,6 +11,7 @@ import {
   branchGroup,
   branchStateWords,
   groupBranches,
+  isMerged,
   matchesFilter,
   timeline,
   toPush
@@ -109,21 +110,21 @@ export function BranchList({
           <button
             type="button"
             className={
-              'git-tab-branch-item' + (projectCurrent ? ' git-tab-branch-item--current' : '')
+              'git-tab-branch-item cr-list-row' + (projectCurrent ? ' cr-list-row--selected git-tab-branch-item--current' : '')
             }
             aria-current={projectCurrent || undefined}
             data-project-checkout
             onClick={() => onPick({ kind: 'project' })}
           >
             <span className="git-branches-line">
-              <span className="git-branches-title">Project checkout</span>
+              <span className="git-branches-title cr-list-row__title">Project checkout</span>
               {projectChanged ? (
-                <span className="git-branches-state" data-group="changed">
+                <span className="git-branches-state cr-tag" data-group="changed">
                   {projectChanged} changed
                 </span>
               ) : null}
             </span>
-            <span className="git-branches-sub">the repo itself, not a session</span>
+            <span className="git-branches-sub cr-list-row__sub">the repo itself, not a session</span>
           </button>
         </li>
       </ul>
@@ -143,7 +144,7 @@ export function BranchList({
           !searching && ((id === 'quiet' && !showQuiet) || (id === 'gone' && !showGone))
         return (
           <section key={id} className="git-branches-group" data-branch-group={id}>
-            <h3 className="git-branches-group-head">
+            <h3 className="git-branches-group-head cr-caption">
               {id === 'quiet' || id === 'gone' ? (
                 <button
                   type="button"
@@ -160,6 +161,14 @@ export function BranchList({
                 </>
               )}
             </h3>
+            {folded && id === 'quiet' && (
+              <p className="git-branches-fold-summary" data-quiet-summary>
+                {quietSummary(list, prs)}
+                <button type="button" onClick={() => setShowQuiet(true)}>
+                  Show
+                </button>
+              </p>
+            )}
             {!folded && (
               <ul className="git-branches-list">
                 {list.map((b) => {
@@ -171,7 +180,7 @@ export function BranchList({
                       <button
                         type="button"
                         className={
-                          'git-tab-branch-item' + (current ? ' git-tab-branch-item--current' : '')
+                          'git-tab-branch-item cr-list-row' + (current ? ' cr-list-row--selected git-tab-branch-item--current' : '')
                         }
                         aria-current={current || undefined}
                         data-session-branch={b.branch}
@@ -179,14 +188,14 @@ export function BranchList({
                         onClick={() => onPick({ kind: 'session', id: b.sessionId })}
                       >
                         <span className="git-branches-line">
-                          <span className="git-branches-title">{b.title}</span>
-                          <span className="git-branches-state" data-group={branchGroup(b, pr)}>
+                          <span className="git-branches-title cr-list-row__title">{b.title}</span>
+                          <span className="git-branches-state cr-tag" data-group={branchGroup(b, pr)}>
                             {branchStateWords(b, pr)}
                           </span>
                         </span>
                         <span className="git-branches-line">
-                          <span className="git-tab-branch-name">{b.branch}</span>
-                          <span className="git-branches-when" data-branch-when>
+                          <span className="git-tab-branch-name cr-list-row__sub">{b.branch}</span>
+                          <span className="git-branches-when cr-list-row__fact" data-branch-when>
                             {relativeTime(active)}
                           </span>
                         </span>
@@ -229,6 +238,16 @@ export function BranchList({
       )}
     </div>
   )
+}
+
+/** "Merged 6 · Nothing new 27": the quiet branches counted by why they are quiet. */
+function quietSummary(list: SessionBranch[], prs: Record<string, WorktreePullRequest>): string {
+  const merged = list.filter((b) => isMerged(b, prs[b.branch])).length
+  const parts = [
+    merged > 0 ? `Merged ${merged}` : '',
+    list.length - merged > 0 ? `Nothing new ${list.length - merged}` : ''
+  ].filter(Boolean)
+  return parts.join(' · ') + ' '
 }
 
 interface GraphProps {
