@@ -232,7 +232,8 @@ async function main(): Promise<void> {
       ran.at === '2026-12-09T10:56:00.000Z' &&
       broke?.kind === 'shell' &&
       broke.failed &&
-      broke.output === 'failed',
+      broke.output === '' &&
+      broke.errors === 'failed',
     JSON.stringify(shell)
   )
 

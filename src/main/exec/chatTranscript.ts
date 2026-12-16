@@ -39,8 +39,10 @@ export type ChatEntry =
       kind: 'shell'
       id: string
       command: string
-      /** What it printed, output then errors; empty until the output line arrives. */
+      /** What it printed; empty until the output line arrives. */
       output: string
+      /** What it printed to its error output. */
+      errors: string
       /** It printed to its error output. */
       failed: boolean
       at: string | null
@@ -260,7 +262,7 @@ function unwrapPaste(raw: string): string {
 const SHELL_INPUT = /^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/
 const SHELL_OUTPUT =
   /^\s*<bash-stdout>([\s\S]*?)<\/bash-stdout>\s*<bash-stderr>([\s\S]*?)<\/bash-stderr>\s*$/
-const MAX_SHELL_OUTPUT = 4_000
+const MAX_SHELL_OUTPUT = 40_000
 
 /** A typed slash command arrives as tags; show it as you typed it. Other tagged text is Claude Code's own. */
 export function userText(raw: string): string | null {
@@ -433,19 +435,28 @@ export class ChatParser {
   private shell(text: string, id: string, at: string | null): boolean {
     const input = text.match(SHELL_INPUT)
     if (input) {
-      this.out.push({ kind: 'shell', id, command: input[1].trim(), output: '', failed: false, at })
+      this.out.push({
+        kind: 'shell',
+        id,
+        command: input[1].trim(),
+        output: '',
+        errors: '',
+        failed: false,
+        at
+      })
       return true
     }
     const output = text.match(SHELL_OUTPUT)
     if (!output) return false
     const last = this.out[this.out.length - 1]
-    if (last?.kind === 'shell' && !last.output) {
-      const both = [output[1], output[2]]
-        .map((x) => x.trimEnd())
-        .filter(Boolean)
-        .join('\n')
-      last.output = both.length > MAX_SHELL_OUTPUT ? `${both.slice(0, MAX_SHELL_OUTPUT)}\n…` : both
-      last.failed = output[2].trim().length > 0
+    if (last?.kind === 'shell' && !last.output && !last.errors) {
+      const cut = (x: string): string => {
+        const t = x.trimEnd()
+        return t.length > MAX_SHELL_OUTPUT ? `${t.slice(0, MAX_SHELL_OUTPUT)}\n…` : t
+      }
+      last.output = cut(output[1])
+      last.errors = cut(output[2])
+      last.failed = last.errors.trim().length > 0
     }
     return true
   }

@@ -2012,6 +2012,35 @@ function App(): React.JSX.Element {
     })
     // The chat view on the waiting session, with a question and a permission
     // prompt held open as the hook would.
+    registerShotScreen('session-chat-shell', async () => {
+      try {
+        sessionStorage.setItem('cr-session-view', 'chat')
+      } catch {
+        // shot runs have storage; nothing to do without it
+      }
+      // A ! command with output, so the shot shows it open.
+      await window.api.invoke('dev:chat-lines', 'fixture-waiting', [
+        {
+          type: 'user',
+          message: { role: 'user', content: '<bash-input>./print-key.sh</bash-input>' }
+        },
+        {
+          type: 'user',
+          message: {
+            role: 'user',
+            content:
+              "<bash-stdout>ALTER USER svc SET RSA_PUBLIC_KEY='MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxyz';\nfingerprint: SHA256:" +
+              'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA'.repeat(4) +
+              '</bash-stdout><bash-stderr>warning: key reused</bash-stderr>'
+          }
+        }
+      ])
+      setView('sessions')
+      setPaletteOpen(false)
+      const list = sessions.length > 0 ? sessions : await listSessions()
+      setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
+      await new Promise((r) => setTimeout(r, 800))
+    })
     registerShotScreen('session-chat', async () => {
       try {
         sessionStorage.setItem('cr-session-view', 'chat')

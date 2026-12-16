@@ -866,7 +866,8 @@
   align-items: center;
   justify-content: center;
   min-width: 80px;
-  height: 120px;
+  min-height: 60px;
+  max-width: 320px;
   padding: 0;
   border: none;
   border-radius: var(--radius-lg);
@@ -875,12 +876,13 @@
   overflow: hidden;
   cursor: zoom-in;
 }
-/* A screenshot shows whole, at a fixed height, never cropped. */
+/* A screenshot shows whole, at a readable size, never cropped; click for full size. */
 .cr-chat-image img {
   display: block;
-  height: 100%;
+  height: auto;
   width: auto;
   max-width: 320px;
+  max-height: 260px;
   object-fit: contain;
 }
 .cr-chat-image:focus-visible {
@@ -1245,10 +1247,44 @@
 :root[data-chat-you='line'] .cr-chat-you.cr-chat-shell::before {
   content: none;
 }
+.cr-chat-shell-block {
+  position: relative;
+  align-self: stretch;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
 .cr-chat-shell-output {
   align-self: stretch;
-  max-height: 320px;
+  max-width: 100%;
+  margin: 0;
+  max-height: 480px;
   overflow: auto;
+  box-sizing: border-box;
+}
+.cr-chat-shell-block[data-stream='error'] .cr-chat-shell-output {
+  border-left: 2px solid var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 8%, var(--bg-sunken));
+}
+.cr-chat-shell-label {
+  margin-top: var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  color: var(--status-error);
+}
+.cr-chat-shell-copy {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+  transition: opacity var(--motion-fast, 120ms);
+}
+.cr-chat-shell-block:hover .cr-chat-shell-copy,
+.cr-chat-shell-copy:focus-within,
+.cr-chat-shell-copy[data-copied] {
+  opacity: 1;
 }
 
 /* A message the saved strip or "Open in session" just scrolled to. */

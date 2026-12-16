@@ -6513,7 +6513,19 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                 message: {
                   role: 'user',
                   content:
-                    '<bash-stdout>{"identifier": "5ad28c1d"}</bash-stdout><bash-stderr></bash-stderr>'
+                    '<bash-stdout>{"identifier": "5ad28c1d"}\nALTER USER x SET RSA_PUBLIC_KEY=1;\nfingerprint:\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA\nok\ndone</bash-stdout><bash-stderr>warning: key reused</bash-stderr>'
+                }
+              },
+              {
+                type: 'user',
+                message: { role: 'user', content: '<bash-input>seq 60</bash-input>' }
+              },
+              {
+                type: 'user',
+                message: {
+                  role: 'user',
+                  content:
+                    '<bash-stdout>line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60</bash-stdout><bash-stderr></bash-stderr>'
                 }
               },
               {
@@ -6543,14 +6555,46 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                 !reply?.closest('[data-chat-work], .cr-chat-work'),
               `shell "${shellRow()?.textContent ?? 'none'}"; reply ${reply ? 'shown' : 'missing'}`
             )
-            await click(byText('[data-chat-shell] button', 'Show output'))
+            const blocks = (): HTMLElement[] => $$<HTMLElement>('[data-chat-shell-output]')
+            await until(() => blocks().length === 3, 3000)
+            const [short, errs, long] = blocks()
+            const col = $<HTMLElement>('[data-chat-view] .cr-chat-scroll')
             await check(
-              "Show output opens the command's output",
-              await until(
-                () => Boolean($('[data-chat-shell] pre')?.textContent?.includes('5ad28c1d')),
-                2000
-              ),
-              $('[data-chat-shell]')?.textContent ?? ''
+              'short ! output is already open, with its error output marked',
+              Boolean(short?.textContent?.includes('ALTER USER')) &&
+                Boolean(errs?.textContent?.includes('error output')) &&
+                Boolean(errs?.textContent?.includes('key reused')),
+              blocks()
+                .map((x) => x.textContent?.slice(0, 40))
+                .join(' | ')
+            )
+            const shown = long?.querySelector('pre')?.textContent?.split('\n').length ?? 0
+            await check(
+              'a 60 line output shows 25 lines and "Show all 60 lines"',
+              shown === 25 && Boolean(byText('[data-chat-shell] button', 'Show all 60 lines')),
+              `${shown} lines shown`
+            )
+            const pre = short?.querySelector('pre')
+            await check(
+              'a long unbroken line stays inside the chat column',
+              Boolean(pre && col) &&
+                (pre as HTMLElement).getBoundingClientRect().right <=
+                  (col as HTMLElement).getBoundingClientRect().right + 1 &&
+                (col as HTMLElement).scrollWidth <= (col as HTMLElement).clientWidth + 1,
+              `pre right ${pre?.getBoundingClientRect().right}, column ${col?.getBoundingClientRect().right}, scrollW ${col?.scrollWidth}/${col?.clientWidth}`
+            )
+            await click(short?.querySelector('.cr-chat-shell-copy button'))
+            const got = String(await api.invoke('dev:clipboard-text'))
+            await check(
+              'the copy button copies the whole output',
+              got.includes('ALTER USER') && got.includes('MIIBIjANBg'),
+              got.slice(0, 60)
+            )
+            await click(byText('[data-chat-shell] button', 'Show all 60 lines'))
+            await check(
+              'Show all opens the other 35 lines',
+              (long?.querySelector('pre')?.textContent?.split('\n').length ?? 0) === 60,
+              ''
             )
           }
           {
@@ -10075,9 +10119,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         const openProject = async (): Promise<void> => {
           resetProjectPane()
-          await click(
-            byText('.project-row-name', 'fixture-project')
-          )
+          await click(byText('.project-row-name', 'fixture-project'))
           await until(() => Boolean($('.project-overview-header')), 4000)
         }
         await openProject()
@@ -10381,9 +10423,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="rules"]')), 4000)
         await click($('[data-project-section="rules"]'))
@@ -10518,9 +10558,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="skills"]')), 4000)
         await click($('[data-project-section="skills"]'))
@@ -10648,9 +10686,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-section="files"]')), 4000)
         await click($('[data-project-section="files"]'))
@@ -10768,7 +10804,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
         // The name, not the card's middle: that can land on a heatmap day.
-        await click($$('.project-row-name').find((el) => el.textContent?.trim() === 'fixture-project'))
+        await click(
+          $$('.project-row-name').find((el) => el.textContent?.trim() === 'fixture-project')
+        )
         await until(() => Boolean($('.project-detail')), 8000)
         await until(() => Boolean($('[data-project-checkout]')), 10000)
         await click($('[data-project-checkout]'))
@@ -11031,9 +11069,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-checkout]')), 4000)
         await click($('[data-project-checkout]'))
@@ -11190,9 +11226,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         await until(() => Boolean($('[data-project-checkout]')), 4000)
         await click($('[data-project-checkout]'))
@@ -11477,9 +11511,10 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        // The project sidebar draws into the frame sidebar; an earlier section
+        // can leave that hidden, and then the clicks below land nowhere.
+        if ($('[aria-label="Show sidebar"]')) await click($('[aria-label="Show sidebar"]'))
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('[data-project-section="overview"]')), 5000)
         const project = (await api.invoke<{ id: string; name: string }[]>('projects:list')).find(
           (p) => p.name === 'fixture-project'
@@ -11510,7 +11545,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await click(section('files'))
         await check(
           'Files swaps the page and Overview goes',
-          await until(() => Boolean($('.files-tab')) && !$('.project-overview-header'), 3000)
+          await until(() => Boolean($('.files-tab')) && !$('.project-overview-header'), 3000),
+          `sidebar ${$('[aria-label="Show sidebar"]') ? 'hidden' : 'shown'}; files row ${section('files')?.getBoundingClientRect().width ?? 'missing'}px wide; current ${$('[data-project-section][aria-current="page"]')?.getAttribute('data-project-section') ?? 'none'}`
         )
         await click(section('skills'))
         await check('Skills swaps the page', await until(() => Boolean($('.skills-tab')), 3000))
@@ -11535,9 +11571,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await (async () => {
             await click($('[aria-label="Back to projects"]'))
             await until(() => Boolean($('.projects-list-screen')), 3000)
-            await click(
-              byText('.project-row-name', 'fixture-project')
-            )
+            await click(byText('.project-row-name', 'fixture-project'))
             return until(
               () =>
                 ($('.git-tab-checkout')?.textContent ?? '').includes('fixture/working') &&
@@ -16958,9 +16992,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('1', ['meta', 'shift'])
         await until(() => Boolean($('.projects-list-screen')), 3000)
         resetProjectPane()
-        await click(
-          byText('.project-row-name', 'fixture-project')
-        )
+        await click(byText('.project-row-name', 'fixture-project'))
         await until(() => Boolean($('.project-detail')), 3000)
         const openTab = async (name: string): Promise<void> => {
           await click($(`[data-project-section="${name.toLowerCase()}"]`))

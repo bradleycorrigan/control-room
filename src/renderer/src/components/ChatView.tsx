@@ -1150,9 +1150,35 @@ function YouText({ text }: { text: string }): React.JSX.Element {
   )
 }
 
+const SHELL_PREVIEW_LINES = 25
+
+/** One stream of a command's output, in a block with a copy button; long ones cut to a preview. */
+function ShellOutput({ text, label }: { text: string; label?: string }): React.JSX.Element {
+  const [all, setAll] = useState(false)
+  const lines = text.split('\n')
+  const long = lines.length > SHELL_PREVIEW_LINES
+  const shown = long && !all ? lines.slice(0, SHELL_PREVIEW_LINES).join('\n') : text
+  return (
+    <div
+      className="cr-chat-shell-block"
+      data-chat-shell-output
+      data-stream={label ? 'error' : 'out'}
+    >
+      {label && <span className="cr-chat-shell-label">{label}</span>}
+      <pre className="cr-chat-tool-full cr-chat-shell-output">{shown}</pre>
+      <CopyButton text={text} label="Copy output" className="cr-chat-shell-copy" />
+      {long && (
+        <button type="button" className="cr-chat-you-more" onClick={() => setAll((o) => !o)}>
+          {all ? 'Show less' : `Show all ${lines.length} lines`}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /**
  * A command you ran yourself with ! in the terminal: on your side, in the
- * terminal's font, its output one click away.
+ * terminal's font, with what it printed under it.
  */
 const ShellMessage = memo(function ShellMessage({
   entry,
@@ -1161,7 +1187,6 @@ const ShellMessage = memo(function ShellMessage({
   entry: Extract<ChatEntry, { kind: 'shell' }>
   isNew?: boolean
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
   return (
     <div className="cr-chat-you-wrap" data-chat-shell data-new={isNew}>
       <div className="cr-chat-you cr-chat-shell" title="A command you ran in the terminal">
@@ -1170,17 +1195,8 @@ const ShellMessage = memo(function ShellMessage({
         </span>
         {entry.command}
       </div>
-      {entry.output && (
-        <button
-          type="button"
-          className="cr-chat-you-more"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? 'Hide output' : entry.failed ? 'Show output (errors)' : 'Show output'}
-        </button>
-      )}
-      {open && <pre className="cr-chat-tool-full cr-chat-shell-output">{entry.output}</pre>}
+      {entry.output && <ShellOutput text={entry.output} />}
+      {entry.errors && <ShellOutput text={entry.errors} label="error output" />}
     </div>
   )
 })
