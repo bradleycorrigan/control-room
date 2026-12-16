@@ -2,6 +2,7 @@ import type { EditorChoice } from './editors'
 import type { BackdropScene, SessionBackdrop } from './scene'
 import type { SavedMessage } from '../savedMessages'
 import type { DayDoc } from '../days'
+import type { HomeWidget } from '../homeGrid'
 import type { ChiefKinds, ChiefMessage } from '../engine/chiefLogic'
 export type SchemaVersion = 1
 
@@ -303,8 +304,18 @@ export interface AppSettings {
   homeWrapUp?: boolean
   /** Local time, HH:MM. Absent means 17:30. */
   homeWrapUpTime?: string
+  /** M on Home flips to Orbit, the map of every session. Absent means on. */
+  orbitView?: boolean
   /** Which kinds of message the chief's feed shows. Absent means questions, errors and ready to ship. */
   chiefKinds?: Partial<ChiefKinds>
+  /** Home as the day document, or a grid of widgets you arrange. Absent means the document. */
+  homeLayout?: 'document' | 'grid'
+  /** Home drawn as usual, or as monospace text. Absent means standard. */
+  homeLook?: 'standard' | 'terminal'
+  /** The chief docked beside the day. Absent means on. */
+  homeChief?: boolean
+  /** The widgets on Home's grid. */
+  homeGrid?: HomeWidget[]
 }
 
 export interface StateFile {

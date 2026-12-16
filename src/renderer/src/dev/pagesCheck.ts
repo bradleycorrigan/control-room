@@ -2419,7 +2419,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         const original = await api.invoke<Partial<AppSettings>>('settings:get')
         const storedProject = localStorage.getItem('home-day-project')
         // No wrap-up card until the check for it: it would sit above the list.
-        await api.invoke('settings:set', { homeWrapUp: false })
+        await api.invoke('settings:set', { homeWrapUp: false, homeChief: false })
         await saveDoc(today, blank)
         await saveDoc(tomorrow, blank)
         await saveDoc(past, {
@@ -2782,10 +2782,354 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await saveDoc(past, blank)
           await api.invoke('settings:set', {
             homeWrapUp: original.homeWrapUp,
-            homeWrapUpTime: original.homeWrapUpTime
+            homeWrapUpTime: original.homeWrapUpTime,
+            homeChief: true
           })
           if (storedProject === null) localStorage.removeItem('home-day-project')
           else localStorage.setItem('home-day-project', storedProject)
+        }
+      }
+    },
+    // ---- Home: the chief beside the day, /ask, Settings, Terminal look, Build your own ----
+    {
+      name: 'Home: layouts and looks',
+      run: async () => {
+        type Line = {
+          id: string
+          text: string
+          done: boolean
+          sessionIds: string[]
+          createdAt: number
+        }
+        type Doc = { lines: Line[]; notes: string }
+        type Widget = { id: string; kind: string; x: number; y: number; w: number; h: number }
+        const pad = (n: number): string => String(n).padStart(2, '0')
+        const d0 = new Date()
+        const today = `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}`
+        const mk = (id: string, text: string): Line => ({
+          id,
+          text,
+          done: false,
+          sessionIds: [],
+          createdAt: 1
+        })
+        const seed = (): Promise<boolean> =>
+          api.invoke<boolean>('days:save', today, {
+            lines: [
+              mk('l1', 'Write the retry test'),
+              mk('l2', 'Review the export PR'),
+              mk('l3', 'Plan the cycle')
+            ],
+            notes: ''
+          } satisfies Doc)
+        const readDoc = (): Promise<Doc> => api.invoke<Doc>('days:get', today)
+        const settingsNow = (): Promise<Partial<AppSettings>> => api.invoke('settings:get')
+        const remount = async (): Promise<void> => {
+          await ctx.goTo('sessions')
+          await wait(150)
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-day]')), 3000)
+          await wait(400)
+        }
+        const box = (kind: string): number[] =>
+          ($(`[data-widget="${kind}"]`)?.getAttribute('data-widget-box') ?? '')
+            .split(',')
+            .map(Number)
+        const pointer = (type: string, target: EventTarget, x: number, y: number): void => {
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              pointerId: 1,
+              button: 0
+            })
+          )
+        }
+        const centre = (el: Element): { x: number; y: number } => {
+          const r = el.getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        }
+
+        const original = await settingsNow()
+        await api.invoke('settings:set', {
+          homeWrapUp: false,
+          homeLayout: 'document',
+          homeLook: 'standard',
+          homeChief: true,
+          homeGrid: []
+        })
+        await api.invoke('inbox:clearAll')
+        await seed()
+        try {
+          await remount()
+
+          // The chief docked on Home
+          const pageWidth = $('.home-screen--day')?.clientWidth ?? 0
+          await check(
+            'the page is wide enough to dock the chief',
+            pageWidth >= 900,
+            `${pageWidth}px`
+          )
+          await check(
+            'the chief is docked beside the day, about 400px wide',
+            await until(() => Boolean($('.day-dock [data-chief-panel="docked"]')), 2000)
+          )
+          {
+            const dock = $('.day-dock')?.getBoundingClientRect()
+            const col = $('.day-column')?.getBoundingClientRect()
+            await check(
+              'the dock sits to the right of the day and does not overlap it',
+              Boolean(dock && col) &&
+                dock!.left >= col!.right - 1 &&
+                dock!.width >= 380 &&
+                dock!.width <= 420,
+              `dock ${Math.round(dock?.left ?? 0)}+${Math.round(dock?.width ?? 0)}, day ends ${Math.round(col?.right ?? 0)}`
+            )
+          }
+          await click($('.day-dock [data-chief-maximise]'))
+          await check(
+            'Maximise on the docked chief opens it full screen',
+            await until(() => Boolean($('[data-chief-panel="max"]')), 2000)
+          )
+          await key('Escape')
+          await until(() => !$('[data-chief-panel="max"]'), 2000)
+          await wait(200)
+          await check(
+            'Escape goes back to Home with the dock still there and no second panel',
+            Boolean($('.day-dock [data-chief-panel="docked"]')) &&
+              !$('[data-chief-panel="overlay"]')
+          )
+
+          // /ask in Notes
+          await click($('.day-notes-input'))
+          await typeText('/')
+          await check(
+            'a / at the start of a Notes line offers the /ask hint',
+            await until(
+              () => ($('[data-day-notes-hint]')?.textContent ?? '').includes('/ask'),
+              1500
+            ),
+            $('[data-day-notes-hint]')?.textContent ?? 'no hint'
+          )
+          await typeText('ask what is going on')
+          await key('Enter')
+          await check(
+            'Enter on an /ask line shows the chief’s answer as a card',
+            await until(
+              () => ($('[data-day-answer]')?.textContent ?? '').includes('Fixture chief'),
+              8000
+            ),
+            $('[data-day-answer]')?.textContent ?? 'no card'
+          )
+          await check(
+            'the answer also lands in the chief conversation',
+            await until(
+              () =>
+                $$('.day-dock [data-chief-message="chief"]').some((m) =>
+                  (m.textContent ?? '').includes('Fixture chief')
+                ),
+              3000
+            )
+          )
+          await api.invoke('days:save', today, { lines: (await readDoc()).lines, notes: '' })
+          await seed()
+
+          // Settings › Home
+          await ctx.goTo('settings')
+          await openSettingsSection('Home')
+          await until(() => Boolean($('[aria-label="Home layout"]')), 2000)
+          const labels = $$('.settings-item-label').map((l) => l.textContent?.trim() ?? '')
+          const at = (name: string): number => labels.indexOf(name)
+          await check(
+            'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, then the wrap-up',
+            at('Layout') === 0 &&
+              at('Look') === 1 &&
+              at('Orbit view') === 2 &&
+              at('Chief on Home') === 3 &&
+              at('Chief shows') === 4 &&
+              at('Offer a wrap-up') === 5,
+            labels.join(' | ')
+          )
+          await check(
+            'Chief shows has four boxes: questions, errors, ready to ship, every finished turn',
+            $$('[data-chief-kind]').length === 4
+          )
+          await click($('[data-chief-kind="finished"]'))
+          await wait(300)
+          await check(
+            'ticking Every finished turn is saved',
+            (await settingsNow()).chiefKinds?.finished === true
+          )
+          await click($('[data-chief-kind="finished"]'))
+          await wait(300)
+          await click(byText('[aria-label="Home look"] button', 'Terminal'))
+          await wait(300)
+          await check('choosing Terminal is saved', (await settingsNow()).homeLook === 'terminal')
+
+          // Terminal look
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-term]')), 3000)
+          await wait(300)
+          const markers = $$('[data-term-line] .term-marker').map((m) => m.textContent?.trim())
+          await check(
+            'Terminal look draws the list as [ ] lines under a header line',
+            ($('[data-term-header]')?.textContent ?? '').startsWith('──') &&
+              markers.length === 3 &&
+              markers.every((m) => m === '[ ]'),
+            markers.join(' ')
+          )
+          await check(
+            'the chief beside it is text too, with a copy-for-standup key hint in the header',
+            Boolean($('[data-home-term-chief]')) &&
+              ($('[data-term-copy]')?.textContent ?? '').includes('[c] copy for standup')
+          )
+          const lineEl = (n: number): HTMLElement | undefined =>
+            $$<HTMLElement>('[data-term-line]')[n]
+          await click(lineEl(0))
+          await key('j')
+          await check(
+            'j moves to the next line',
+            lineEl(1)?.hasAttribute('data-selected') === true &&
+              !lineEl(0)?.hasAttribute('data-selected')
+          )
+          await key('x')
+          await check(
+            'x ticks the selected line',
+            await until(
+              () => $$('[data-term-line] .term-marker')[1]?.textContent?.trim() === '[x]',
+              1500
+            )
+          )
+          await check(
+            'the tick is saved to the day',
+            await (async () => {
+              await wait(700)
+              return (await readDoc()).lines[1]?.done === true
+            })()
+          )
+          await key('e')
+          await check(
+            'e edits the line in place',
+            await until(() => Boolean($('[data-term-line] [data-day-input="edit"]')), 1500)
+          )
+          await key('Escape')
+          await click(lineEl(2))
+          await key('d')
+          await check(
+            'd deletes the selected line',
+            await until(() => $$('[data-term-line]').length === 2, 1500)
+          )
+          await click($('[data-day-input="new"]'))
+          await typeText('dx')
+          await check(
+            'keys type into a text box instead of acting on lines',
+            $$('[data-term-line]').length === 2 &&
+              ($('[data-day-input="new"]') as HTMLInputElement | null)?.value === 'dx'
+          )
+          await key('Backspace')
+          await key('Backspace')
+          await $('[data-day-input="new"]')?.blur()
+          await click(lineEl(0))
+          await key('c')
+          await check(
+            'c copies the standup',
+            await until(() => Boolean($('[data-day-copied]')), 2000)
+          )
+          await key('Escape')
+          await api.invoke('settings:set', { homeLook: 'standard' })
+
+          // Chief on Home off
+          await api.invoke('settings:set', { homeChief: false })
+          await remount()
+          await check('with Chief on Home off there is no dock', !$('.day-dock'))
+          await api.invoke('settings:set', { homeChief: true })
+
+          // Build your own
+          await api.invoke('settings:set', { homeLayout: 'grid', homeGrid: [] })
+          await remount()
+          await check(
+            'an empty grid offers the Planner and Triage presets',
+            $$('[data-grid-preset]').length === 2
+          )
+          await click($('[data-grid-preset="planner"]'))
+          await check(
+            'Planner puts Today’s list, Notes and the Chief on the grid',
+            await until(
+              () =>
+                Boolean($('[data-widget="today"] [data-day-line]')) &&
+                Boolean($('[data-widget="notes"] .day-notes-input')) &&
+                Boolean($('[data-widget="chief"] [data-chief-panel="docked"]')),
+              2000
+            )
+          )
+          await click($('[data-grid-edit]'))
+          await click($('[data-grid-add]'))
+          await click($('[data-grid-add-kind="needs"]'))
+          await check(
+            '+ Add widget adds Needs you to the grid',
+            await until(() => Boolean($('[data-widget="needs"] [data-widget-body="needs"]')), 2000)
+          )
+          await click($('[data-widget="needs"] [data-widget-remove]'))
+          await check('× removes a widget', await until(() => !$('[data-widget="needs"]'), 2000))
+          const before = box('notes')
+          const todayBox = box('today')
+          const todayEl = $('[data-widget="today"]')!.getBoundingClientRect()
+          const rowPitch = (todayEl.height + 16) / todayBox[3]
+          const handle = $('[data-widget="notes"] [data-widget-handle]')!
+          const c = centre(handle)
+          pointer('pointerdown', handle, c.x, c.y)
+          pointer('pointermove', window, c.x, c.y + rowPitch * 2.1)
+          pointer('pointerup', window, c.x, c.y + rowPitch * 2.1)
+          await wait(300)
+          const after = box('notes')
+          await check(
+            'dragging a widget by its handle moves it down two rows',
+            after[1] === before[1] + 2 && after[0] === before[0],
+            `${before.join(',')} → ${after.join(',')}`
+          )
+          const grip = $('[data-widget="notes"] [data-widget-resize]')!
+          const g = centre(grip)
+          pointer('pointerdown', grip, g.x, g.y)
+          pointer('pointermove', window, g.x, g.y + rowPitch * 1.1)
+          pointer('pointerup', window, g.x, g.y + rowPitch * 1.1)
+          await wait(300)
+          await check(
+            'dragging the corner makes it one row taller',
+            box('notes')[3] === before[3] + 1,
+            box('notes').join(',')
+          )
+          await click($('[data-grid-edit]'))
+          await check(
+            'Done leaves edit mode',
+            !$('[data-widget-handle]') &&
+              $('[data-grid-edit]')?.textContent?.trim() === 'Edit layout'
+          )
+          const saved = ((await settingsNow()).homeGrid ?? []) as Widget[]
+          await check(
+            'the arrangement is saved in settings',
+            saved.find((w) => w.kind === 'notes')?.y === before[1] + 2
+          )
+          await remount()
+          const kept = saved.find((w) => w.kind === 'notes')!
+          await check(
+            'the layout is the same after Home is opened again',
+            box('notes').join(',') === [kept.x, kept.y, kept.w, kept.h].join(','),
+            box('notes').join(',')
+          )
+        } finally {
+          await api.invoke('settings:set', {
+            homeWrapUp: original.homeWrapUp,
+            homeLayout: 'document',
+            homeLook: 'standard',
+            homeChief: true,
+            homeGrid: [],
+            chiefKinds: original.chiefKinds ?? {}
+          })
+          await api.invoke('days:save', today, { lines: [], notes: '' })
+          await api.invoke('inbox:clearAll')
+          await ctx.goTo('home')
         }
       }
     },
@@ -11110,6 +11454,184 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         }
       }
     },
+    // ---- Orbit ----
+    {
+      name: 'Orbit',
+      run: async () => {
+        const original = await api.invoke<Partial<AppSettings>>('settings:get')
+        try {
+          await api.invoke('settings:set', { orbitView: true })
+          await ctx.refreshSessions()
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-day]')), 3000)
+          await wait(300)
+          const orbit = (): HTMLElement | null => $<HTMLElement>('[data-orbit]')
+
+          await key('m')
+          await check(
+            'M on Home opens Orbit in place of the day',
+            (await until(() => Boolean(orbit()), 2000)) && !$('[data-home-day]')
+          )
+          await check(
+            'Orbit says how to flip back',
+            (orbit()?.textContent ?? '').includes('to flip back')
+          )
+          const legend = orbit()?.querySelector('.orbit-legend')?.textContent ?? ''
+          await check(
+            'the legend explains slice, distance and glow',
+            /Slice/.test(legend) && /Distance/.test(legend) && /Glow/.test(legend),
+            legend
+          )
+
+          // Rings: a session that needs you sits nearer the centre than a working
+          // one, and a working one nearer than a quiet one.
+          await wait(400)
+          const stage = $<HTMLElement>('.orbit-stage')!.getBoundingClientRect()
+          const cx = stage.left + stage.width / 2
+          const cy = stage.top + stage.height / 2
+          const nodes = (): HTMLElement[] => $$<HTMLElement>('.orbit-node')
+          const dist = (n: HTMLElement): number => {
+            const r = n.querySelector('.orbit-dot')!.getBoundingClientRect()
+            return Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy)
+          }
+          const ofRing = (ring: string): number[] =>
+            nodes()
+              .filter((n) => n.dataset.ring === ring)
+              .map(dist)
+          const needs = ofRing('needs')
+          const working = ofRing('working')
+          const quiet = ofRing('quiet')
+          await check(
+            'a session that needs you sits in the inner ring, nearer the centre than the rest',
+            needs.length > 0 &&
+              working.length > 0 &&
+              quiet.length > 0 &&
+              Math.max(...needs) < Math.min(...working) &&
+              Math.max(...working) < Math.min(...quiet),
+            `needs ${needs.map(Math.round)} working ${working.map(Math.round)} quiet ${quiet.map(Math.round)}`
+          )
+          await check(
+            'the waiting session is in the inner ring',
+            nodes().some(
+              (n) => n.dataset.status === 'needs_attention' && n.dataset.ring === 'needs'
+            )
+          )
+
+          // Wedges: every project that has a session gets a labelled wedge.
+          const dots = $$<HTMLElement>('button.orbit-dot')
+          const projectNames = new Set(
+            dots.map((d) => {
+              const parts = (d.getAttribute('aria-label') ?? '').split(', ')
+              return parts[parts.length - 2] ?? ''
+            })
+          )
+          const wedgeNames = $$<HTMLElement>('[data-orbit-wedge]').map((w) => w.textContent?.trim())
+          await check(
+            'each project has a labelled wedge',
+            projectNames.size > 0 &&
+              [...projectNames].every((n) => wedgeNames.includes(n)) &&
+              wedgeNames.length === projectNames.size,
+            `${[...projectNames]} vs ${wedgeNames}`
+          )
+          await check(
+            'every session is a button labelled with its status in words',
+            dots.length === nodes().length &&
+              dots.every((d) => /, [a-z ]+$/.test(d.getAttribute('aria-label') ?? ''))
+          )
+          await check(
+            'dot sizes stay inside the range',
+            dots.every((d) => {
+              const w = d.getBoundingClientRect().width
+              return w >= stage.width * (18 / 1360) * 0.9 && w <= stage.width * (38 / 1360) * 1.1
+            })
+          )
+
+          // Focus shows the card: title, status word, Open.
+          const target =
+            dots.find(
+              (d) => d.closest('.orbit-node')?.getAttribute('data-status') === 'needs_attention'
+            ) ?? dots[0]!
+          // Focus events only fire in the frontmost window, so send the one React reads.
+          target.focus()
+          target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+          await until(() => Boolean($('.orbit-card')), 1500)
+          const card = $<HTMLElement>('.orbit-card')
+          const title = (target.getAttribute('aria-label') ?? '').split(', ')[0] ?? ''
+          await check(
+            'focusing a session shows its card with title and status word',
+            Boolean(card) &&
+              (card?.textContent ?? '').includes(title) &&
+              (card?.querySelector('.status-badge-word')?.textContent ?? '').length > 0 &&
+              Boolean(byText('.orbit-card button', 'Open')),
+            card?.textContent ?? 'no card'
+          )
+
+          // Arrow keys move between dots.
+          const focusedKey = (): string | undefined =>
+            (document.activeElement as HTMLElement | null)?.dataset?.orbitKey
+          const startKey = focusedKey()
+          let moved = false
+          for (const arrow of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp']) {
+            target.dispatchEvent(
+              new KeyboardEvent('keydown', { key: arrow, bubbles: true, cancelable: true })
+            )
+            await settle()
+            if (focusedKey() && focusedKey() !== startKey) {
+              moved = true
+              break
+            }
+          }
+          await check('arrow keys move between dots', moved, `${startKey} -> ${focusedKey()}`)
+
+          // Hover shows the card too.
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          await wait(100)
+          const last = dots[dots.length - 1]!.getBoundingClientRect()
+          await input({
+            type: 'mouseMove',
+            x: Math.round(last.left + last.width / 2),
+            y: Math.round(last.top + last.height / 2)
+          })
+          await check(
+            'hovering a session shows its card',
+            await until(() => Boolean($('.orbit-card')), 1500)
+          )
+          await input({ type: 'mouseMove', x: 5, y: 5 })
+
+          // Enter opens the focused session.
+          // A button opens on Enter by itself; the check clicks it with the real pointer.
+          await input({ type: 'mouseMove', x: 5, y: 5 })
+          await click(target)
+          await check(
+            'clicking a session opens it',
+            await until(() => !orbit() && !$('[data-home-day]'), 3000)
+          )
+
+          // M again returns.
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-day]')), 3000)
+          await key('m')
+          await until(() => Boolean(orbit()), 2000)
+          await key('m')
+          await check(
+            'M again flips back to the day',
+            await until(() => !orbit() && Boolean($('[data-home-day]')), 2000)
+          )
+
+          // The setting off: M does nothing.
+          await api.invoke('settings:set', { orbitView: false })
+          await key('m')
+          await wait(400)
+          await check(
+            'with Orbit off in Settings, M does nothing',
+            !orbit() && Boolean($('[data-home-day]'))
+          )
+        } finally {
+          await api.invoke('settings:set', { orbitView: original.orbitView })
+          await ctx.goTo('home')
+        }
+      }
+    },
     // ---- Composer tab group ----
     {
       name: 'Composer tab group',
@@ -12375,6 +12897,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           `${readme.content ?? ''}chief check\n`
         )
         await api.invoke('inbox:clearAll')
+        // This section checks the slide-in panel; the one docked on Home has its own checks.
+        await api.invoke('settings:set', { homeChief: false })
         await ctx.goTo('home')
         await api.invoke(
           'dev:inbox-seed',
@@ -12721,6 +13245,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
         }
         await api.invoke('inbox:clearAll')
+        await api.invoke('settings:set', { homeChief: true })
         await api.invoke(
           'files:write',
           'fixture-project',

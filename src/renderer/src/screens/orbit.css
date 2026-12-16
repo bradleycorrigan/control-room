@@ -1,0 +1,263 @@
+/* Orbit: every session on one map. Slices are projects, rings are urgency. */
+
+.orbit-view {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.orbit-view--empty {
+  flex-direction: column;
+}
+
+.orbit-stage {
+  position: relative;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  container-type: size;
+}
+
+.orbit-rings {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.orbit-ring {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.orbit-spoke {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.orbit-link {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.orbit-wedge-label {
+  position: absolute;
+  font-family: var(--font-ui);
+  font-size: clamp(10px, 1.45cqmin, 12px);
+  line-height: var(--text-micro-line);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translate(-50%, -50%);
+}
+.orbit-wedge-label[data-align='start'] {
+  transform: translate(0, -50%);
+}
+.orbit-wedge-label[data-align='end'] {
+  transform: translate(-100%, -50%);
+  text-align: right;
+}
+
+/* Each session: a zero-size anchor at the dot's centre. Moving it is the only animation. */
+.orbit-node {
+  --orbit-tone: var(--status-idle);
+  position: absolute;
+  width: 0;
+  height: 0;
+  transition:
+    left var(--motion-medium) var(--motion-easing),
+    top var(--motion-medium) var(--motion-easing);
+}
+.orbit-node:hover,
+.orbit-node:focus-within,
+.orbit-node[data-active] {
+  z-index: var(--layer-raised);
+}
+.orbit-node[data-status='working'] {
+  --orbit-tone: var(--status-working);
+}
+.orbit-node[data-status='needs_attention'] {
+  --orbit-tone: var(--status-attention);
+}
+.orbit-node[data-status='errored'] {
+  --orbit-tone: var(--status-error);
+}
+.orbit-node[data-status='ready'],
+.orbit-node[data-status='done'],
+.orbit-node[data-status='idle'] {
+  --orbit-tone: var(--status-done);
+}
+
+.orbit-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--orbit-d);
+  height: var(--orbit-d);
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--orbit-tone);
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--motion-easing);
+}
+.orbit-dot:hover,
+.orbit-node[data-active] .orbit-dot {
+  transform: translate(-50%, -50%) scale(1.15);
+}
+.orbit-dot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.orbit-node[data-linked] .orbit-dot {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.orbit-node[data-ring='needs'] .orbit-dot {
+  box-shadow:
+    0 0 0 0.5cqmin color-mix(in srgb, var(--orbit-tone) 28%, transparent),
+    0 0 2.6cqmin color-mix(in srgb, var(--orbit-tone) 55%, transparent);
+}
+
+.orbit-label {
+  position: absolute;
+  top: 0;
+  transform: translateY(-50%);
+  font-family: var(--font-ui);
+  font-size: clamp(10px, 1.45cqmin, 12px);
+  line-height: var(--text-meta-line);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.orbit-label[data-side='right'] {
+  left: calc(var(--orbit-d) / 2 + 0.6cqmin);
+}
+.orbit-label[data-side='left'] {
+  right: calc(var(--orbit-d) / 2 + 0.6cqmin);
+  text-align: right;
+}
+
+/* The details card. The hold is transparent and touches the dot, so moving the
+   pointer from the dot to the Open button never leaves the node. */
+.orbit-card-hold {
+  position: absolute;
+  z-index: var(--layer-overlay);
+  padding: 0 var(--space-8);
+}
+.orbit-card-hold[data-side='right'] {
+  left: calc(var(--orbit-d) / 2);
+}
+.orbit-card-hold[data-side='left'] {
+  right: calc(var(--orbit-d) / 2);
+}
+.orbit-card-hold[data-row='top'] {
+  top: calc(var(--orbit-d) * -0.5);
+}
+.orbit-card-hold[data-row='middle'] {
+  top: 0;
+  transform: translateY(-50%);
+}
+.orbit-card-hold[data-row='bottom'] {
+  bottom: calc(var(--orbit-d) * -0.5);
+}
+.orbit-card {
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-ui);
+}
+.orbit-card-title {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.orbit-card-meta {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}
+.orbit-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+}
+
+.orbit-legend {
+  position: absolute;
+  top: var(--space-16);
+  left: var(--space-16);
+  max-width: 260px;
+  padding: var(--space-12) var(--space-16);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}
+.orbit-legend-title {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: var(--space-4);
+}
+.orbit-legend ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.orbit-legend b {
+  font-weight: 600;
+  color: var(--text);
+}
+.orbit-legend-rings {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-8);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+
+.orbit-hint {
+  position: absolute;
+  right: var(--space-16);
+  bottom: var(--space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-family: var(--font-ui);
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}

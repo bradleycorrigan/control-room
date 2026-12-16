@@ -39,10 +39,11 @@ export const isShortcutMod = (e: KeyboardEvent | React.KeyboardEvent): boolean =
 
 /** Where a shortcut works. The help list groups by this, in this order. */
 export type KeyboardScope =
-  'Anywhere' | 'Sessions' | 'Inbox' | 'Tabs' | 'Terminal' | 'Chat' | 'Tickets' | 'Files'
+  'Anywhere' | 'Home' | 'Sessions' | 'Inbox' | 'Tabs' | 'Terminal' | 'Chat' | 'Tickets' | 'Files'
 
 export const KEYBOARD_SCOPES: KeyboardScope[] = [
   'Anywhere',
+  'Home',
   'Sessions',
   'Inbox',
   'Tabs',
@@ -85,6 +86,7 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
   { id: 'toggle-sidebar', combo: '⌘B', description: 'Show or hide the sidebar', scope: 'Anywhere' },
   { id: 'back', combo: '⌘[', description: 'Back', scope: 'Anywhere' },
   { id: 'forward', combo: '⌘]', description: 'Forward', scope: 'Anywhere' },
+  { id: 'orbit', combo: 'M', description: 'Flip between the day and Orbit', scope: 'Home' },
   { id: 'new-session', combo: '⌘N', description: 'New session', scope: 'Sessions' },
   { id: 'session-notes', combo: '⌘J', description: 'Notes for the session', scope: 'Sessions' },
   {

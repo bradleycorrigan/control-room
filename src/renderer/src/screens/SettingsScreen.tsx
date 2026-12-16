@@ -26,6 +26,7 @@ import {
 } from '../components/primitives'
 import { DEFAULT_DEV_CONTAINER_RUN, DEFAULT_DEV_CONTAINER_UP } from '../../../main/store/migrate'
 import HealthSection from './HealthSection'
+import { chiefKinds, type ChiefKinds } from '../../../main/engine/chiefLogic'
 import { PromptEntryDialog } from '../components/PromptEntryDialog'
 import { usePromptLibrary } from '../state/usePromptLibrary'
 import { EditorPicker } from '../components/EditorPicker'
@@ -370,6 +371,75 @@ export default function SettingsScreen({
 
           {section.id === 'home' && settings && (
             <Card className="settings-group">
+              <Item label="Layout" note="One page for the day, or widgets you place yourself.">
+                <SegmentedControl
+                  value={settings.homeLayout ?? 'document'}
+                  onChange={(v) => void patchSettings({ homeLayout: v })}
+                  aria-label="Home layout"
+                  options={[
+                    { value: 'document' as const, label: 'The day as a document' },
+                    { value: 'grid' as const, label: 'Build your own' }
+                  ]}
+                />
+              </Item>
+              <Item
+                label="Look"
+                note="Terminal draws the day and the chief as text. It applies to the document."
+              >
+                <SegmentedControl
+                  value={settings.homeLook ?? 'standard'}
+                  onChange={(v) => void patchSettings({ homeLook: v })}
+                  aria-label="Home look"
+                  options={[
+                    { value: 'standard' as const, label: 'Standard' },
+                    { value: 'terminal' as const, label: 'Terminal' }
+                  ]}
+                />
+              </Item>
+              <Item
+                as="label"
+                label="Orbit view"
+                note="Press M on Home to see every session on one map, by project and how much it needs you."
+              >
+                <Switch
+                  aria-label="Orbit view"
+                  checked={settings.orbitView !== false}
+                  onChange={(e) => void patchSettings({ orbitView: e.target.checked })}
+                />
+              </Item>
+              <Item
+                as="label"
+                label="Chief on Home"
+                note="Dock the chief beside your day. Narrow windows open it from a button instead."
+              >
+                <Switch
+                  aria-label="Chief on Home"
+                  checked={settings.homeChief !== false}
+                  onChange={(e) => void patchSettings({ homeChief: e.target.checked })}
+                />
+              </Item>
+              <Item label="Chief shows" note="What lands in the chief's feed.">
+                <span className="settings-checks" role="group" aria-label="Chief shows">
+                  {CHIEF_KINDS.map(([key, label]) => (
+                    <label key={key} className="settings-check">
+                      <input
+                        type="checkbox"
+                        data-chief-kind={key}
+                        checked={chiefKinds(settings.chiefKinds)[key]}
+                        onChange={(e) =>
+                          void patchSettings({
+                            chiefKinds: {
+                              ...chiefKinds(settings.chiefKinds),
+                              [key]: e.target.checked
+                            }
+                          })
+                        }
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </span>
+              </Item>
               <Item
                 as="label"
                 label="Offer a wrap-up"
@@ -1039,6 +1109,13 @@ export default function SettingsScreen({
  * right. Rows are told apart by a hairline, so a group is one card, not many.
  * A switch row is a `<label>`, which makes the whole row the click target.
  */
+const CHIEF_KINDS: [keyof ChiefKinds, string][] = [
+  ['questions', 'Questions'],
+  ['errors', 'Errors'],
+  ['ready', 'Ready to ship'],
+  ['finished', 'Every finished turn']
+]
+
 function Item({
   label,
   note,

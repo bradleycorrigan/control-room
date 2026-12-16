@@ -1,0 +1,225 @@
+/* Home's Terminal look: the same day and chief, drawn as monospace text.
+   Colours come from the terminal tokens, so it follows the theme. */
+
+.home-screen--term .day-page {
+  background: var(--term-bg);
+  color: var(--term-fg);
+}
+.home-screen--term .day-dock {
+  border-left-color: color-mix(in srgb, var(--term-fg) 20%, transparent);
+}
+.day-column--term {
+  max-width: 920px;
+  gap: var(--space-24);
+}
+
+.term {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: 1.6;
+  color: var(--term-fg);
+}
+.term--chief {
+  flex: 1;
+  padding: var(--space-48) var(--space-16) var(--space-24);
+  overflow-y: auto;
+  min-height: 0;
+}
+.term-probe {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.term-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  white-space: pre;
+}
+.term-rule {
+  white-space: pre;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.term-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.term-key-button {
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--term-ansi-6);
+  white-space: pre;
+}
+.term-key-button:hover,
+.term-key-button:focus-visible {
+  background: var(--term-selection);
+  color: var(--term-fg);
+}
+
+.term-line {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+.term-line--selected {
+  background: var(--term-selection);
+}
+.term-row {
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+  white-space: pre;
+}
+.term-marker {
+  flex: 0 0 3ch;
+  color: var(--term-fg);
+}
+.term-marker-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.term-marker-button:hover {
+  color: var(--term-ansi-6);
+}
+.term-line--done .term-text {
+  color: color-mix(in srgb, var(--term-fg) 55%, transparent);
+  text-decoration: line-through;
+}
+.term-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+.term-word {
+  color: var(--term-ansi-6);
+}
+.term-word[data-term-word='needs_attention'] {
+  color: var(--term-ansi-3);
+}
+.term-word[data-term-word='errored'] {
+  color: var(--term-ansi-1);
+}
+.term-word[data-term-word='ready'],
+.term-word[data-term-word='done'] {
+  color: var(--term-ansi-2);
+}
+.term-text[data-term-kind='question'] {
+  color: var(--term-ansi-3);
+}
+.term-text[data-term-kind='error'] {
+  color: var(--term-ansi-1);
+}
+.term-text[data-term-kind='ready'] {
+  color: var(--term-ansi-2);
+}
+
+.term-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
+  padding-left: 4ch;
+}
+.term-detail {
+  flex-basis: 100%;
+  margin: 0;
+  color: color-mix(in srgb, var(--term-fg) 70%, transparent);
+}
+.term-edit {
+  flex: 1;
+  min-width: 0;
+}
+.term-row--carry .term-key-button,
+.term-row--carry .term-text {
+  flex: 0 0 auto;
+}
+.term-row--carry .term-text {
+  flex: 1;
+}
+
+/* Inputs inside the terminal are text on the same ground. */
+.home-screen--term .day-input,
+.term-input {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--term-fg);
+  background: none;
+  border: 0;
+  outline: none;
+  width: 100%;
+}
+.home-screen--term .day-input::placeholder,
+.term-input::placeholder {
+  color: color-mix(in srgb, var(--term-fg) 50%, transparent);
+}
+.home-screen--term .day-chip {
+  font-family: var(--font-mono);
+}
+.term-prompt {
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+}
+.term-who {
+  color: var(--term-ansi-5);
+}
+.term-message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.term-empty,
+.term-footer {
+  margin: 0;
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.term-error {
+  margin: 0;
+  color: var(--term-ansi-1);
+}
+
+/* Notes keep their own box, drawn as plain text here. */
+.term-notes .day-section-title {
+  display: none;
+}
+.home-screen--term .day-notes-input.cr-textarea {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--term-fg);
+  padding: 0;
+}
+.home-screen--term .day-notes-input.cr-textarea:focus {
+  background: var(--term-selection);
+  padding: 0;
+}
+.home-screen--term .day-answer {
+  background: none;
+  border-color: color-mix(in srgb, var(--term-fg) 25%, transparent);
+  border-radius: var(--radius-sm);
+}
+.home-screen--term .day-answer-text,
+.home-screen--term .day-answer-question,
+.home-screen--term .day-answer-who {
+  font-family: var(--font-mono);
+  color: var(--term-fg);
+}
+.home-screen--term .day-notes-hint {
+  font-family: var(--font-mono);
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}

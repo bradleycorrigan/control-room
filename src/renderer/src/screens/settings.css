@@ -550,3 +550,19 @@ label.settings-item .settings-item-control {
   min-width: 0;
   max-width: 280px;
 }
+
+/* A few checkboxes in one row of a group. */
+.settings-checks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8) var(--space-16);
+}
+.settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--text-body-size);
+  color: var(--text);
+  cursor: pointer;
+}

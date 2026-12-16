@@ -75,6 +75,7 @@ export {
   GitMerge,
   GitPullRequest,
   Grid,
+  GripVertical,
   Hash,
   HelpCircle,
   History,

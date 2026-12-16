@@ -357,6 +357,8 @@ const PAGE_SHARDS = [
   [
     'Switching',
     'Home',
+    'Home: layouts and looks',
+    'Orbit',
     'Composer tab group',
     'Sidebar',
     'A screen that crashes',

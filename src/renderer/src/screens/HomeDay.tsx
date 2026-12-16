@@ -28,17 +28,10 @@ import {
   loadJiraBoard,
   onSettingsChanged,
   saveDay,
+  setAppSettings,
   type JiraBoardData
 } from '../api'
-import {
-  Button,
-  Disclosure,
-  Icon,
-  IconButton,
-  Popover,
-  StatusDot,
-  Textarea
-} from '../components/primitives'
+import { Button, Disclosure, Icon, IconButton, Popover, StatusDot } from '../components/primitives'
 import { statusWord } from '../lib/statusWords'
 import { sessionTitle } from '../lib/session-title'
 import { useProjects } from '../state/useProjects'
@@ -48,6 +41,13 @@ import type { ComposerSeed } from './backlog/ticketSessions'
 import { Picker } from './backlog/Picker'
 import { CreateTicket } from './backlog/CreateTicket'
 import HomeRecent from './HomeRecent'
+import HomeNotes from './HomeNotes'
+import HomeGrid from './HomeGrid'
+import ChiefPanel from './ChiefPanel'
+import { NeedsYouWidget, SavedWidget, ThisCycleWidget, WorkingNowWidget } from './HomeWidgets'
+import { TermChief, TermDay, type TermActions, type TermRow } from './HomeTerminal'
+import { normalizeGrid, type HomeWidget, type WidgetKind } from '../../../main/homeGrid'
+import { useChiefUi } from '../state/useChief'
 import './home-day.css'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -67,6 +67,8 @@ const MONTHS = [
 ]
 const SAVE_DELAY_MS = 400
 const DEFAULT_WRAP_TIME = '17:30'
+/** Below this page width the chief leaves the side and opens as a panel from a button. */
+const NARROW_BELOW = 900
 
 const stamp = (): number => Date.now()
 const uid = (): string => crypto.randomUUID().slice(0, 12)
@@ -112,6 +114,20 @@ export default function HomeDay({
   const [day, setDay] = useState<DayDoc | null>(null)
   const [previous, setPrevious] = useState<{ date: string; day: DayDoc } | null>(null)
   const [settings, setSettings] = useState<Partial<AppSettings>>({})
+  const chiefUi = useChiefUi()
+  // The page's own width, not the window's: the sidebar takes some of it.
+  const [rootEl, setRootEl] = useState<HTMLElement | null>(null)
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    if (!rootEl) return
+    const measure = (): void => setNarrow(rootEl.clientWidth < NARROW_BELOW)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(rootEl)
+    return () => ro.disconnect()
+  }, [rootEl])
+  // Terminal look: which side single keys belong to.
+  const [zone, setZone] = useState<'list' | 'chief'>('list')
 
   // The newest copy of the day, so a save never writes a stale one.
   const dayRef = useRef<DayDoc | null>(null)
@@ -324,7 +340,44 @@ export default function HomeDay({
 
   const [recentOpen, setRecentOpen] = useStoredState<boolean>('home-day-recent-open', false)
 
-  if (!day) return <div className="home-screen home-screen--day" />
+  const layout = settings.homeLayout ?? 'document'
+  const look = settings.homeLook ?? 'standard'
+  const chiefOn = settings.homeChief !== false
+  const cycleReady = Boolean(board && jiraProjects.length > 0)
+  const widgets = useMemo(
+    () => normalizeGrid(settings.homeGrid, (k) => k !== 'cycle' || cycleReady),
+    [settings.homeGrid, cycleReady]
+  )
+  const showDock = layout === 'document' && Boolean(dock) && chiefOn && !narrow
+  const inGrid = layout === 'grid'
+  const terminal = look === 'terminal' && layout === 'document'
+  // A docked chief is on screen: the title bar's chief button and ⌘J go to its
+  // box instead of sliding a second copy over the page.
+  const chiefDocked = showDock || (inGrid && widgets.some((w) => w.kind === 'chief'))
+  const { mode: chiefMode, setMode: setChiefMode } = chiefUi
+  useEffect(() => {
+    if (!chiefDocked || chiefMode !== 'panel') return
+    setChiefMode('closed')
+    document
+      .querySelector<HTMLElement>('.chief--docked .chief-input, .term--chief .term-input')
+      ?.focus()
+  }, [chiefDocked, chiefMode, setChiefMode])
+
+  const saveGrid = useCallback((next: HomeWidget[]): void => {
+    setSettings((cur) => ({ ...cur, homeGrid: next }))
+    void setAppSettings({ homeGrid: next })
+  }, [])
+
+  const saveEdit = (line: DayLine, text: string, sessionIds: string[]): void => {
+    patchLine(line.id, {
+      text,
+      sessionIds,
+      ticketKey: line.ticketKey ?? ticketKeyIn(text) ?? undefined
+    })
+    setEditingId(null)
+  }
+
+  if (!day) return <div ref={setRootEl} className="home-screen home-screen--day" />
 
   const date = parseDayKey(today)
   const heading = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`
@@ -348,144 +401,280 @@ export default function HomeDay({
     pushToast?.('Saved for tomorrow.')
   }
 
-  return (
-    <div className={`home-screen home-screen--day${dock ? ' home-screen--docked' : ''}`}>
-      <div className="day-page" data-home-day>
-        <div className="day-column">
-          <header className="day-header">
-            <h1 className="day-title">{heading}</h1>
-            <Button
-              variant="outlined"
-              size="compact"
-              data-day-standup
-              onClick={(e) => void copyStandup(e.currentTarget)}
-            >
-              <Icon name="Copy" size={14} />
-              Copy for standup
-            </Button>
-          </header>
+  // ---- The pieces, drawn once and placed by whichever layout is on ----
+  const wrapCard = wrapDue && (
+    <WrapUpCard
+      day={day}
+      onSave={(ids, wants) => void saveWrapUp(ids, wants)}
+      onSkip={() => update((d) => ({ ...d, wrapUpDone: true }))}
+      onCopy={(el) => void copyStandup(el)}
+    />
+  )
 
-          {wrapDue && (
-            <WrapUpCard
-              day={day}
-              onSave={(ids, wants) => void saveWrapUp(ids, wants)}
-              onSkip={() => update((d) => ({ ...d, wrapUpDone: true }))}
-              onCopy={(el) => void copyStandup(el)}
-            />
-          )}
-
-          {carry.length > 0 && (
-            <section className="day-carry" data-day-carry>
-              <div className="day-section-head">
-                <h2 className="day-section-title">From {carryDay}</h2>
-                <button
-                  type="button"
-                  className="day-link"
-                  onClick={() => update((d) => keepCarried(d, carry, [], Date.now()))}
-                >
-                  Keep all
-                </button>
-              </div>
-              {carry.map((l) => (
-                <div key={l.id} className="day-carry-line" data-carry-line>
-                  <span className="day-dot" aria-hidden />
-                  <span className="day-carry-text">{l.text}</span>
-                  <Button
-                    variant="ghost"
-                    size="compact"
-                    onClick={() => update((d) => keepCarried(d, [l], [], Date.now()))}
-                  >
-                    Keep
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="compact"
-                    onClick={() => update((d) => keepCarried(d, [], [l], Date.now()))}
-                  >
-                    Drop
-                  </Button>
-                </div>
-              ))}
-            </section>
-          )}
-
-          <section className="day-list" aria-label="Today">
-            <h2 className="day-section-title">Today</h2>
-            {day.lines.map((line) => (
-              <DayRow
-                key={line.id}
-                line={line}
-                sessions={linked(line)}
-                status={statusOf(line)}
-                ticketMerged={issueOf(line.ticketKey)?.pullRequests === 'merged'}
-                editing={editingId === line.id}
-                allSessions={sessions}
-                canMakeTicket={Boolean(board && jiraProjects.length > 0)}
-                onToggleDone={() => toggleDone(line)}
-                onEdit={() => setEditingId(line.id)}
-                onCancelEdit={() => setEditingId(null)}
-                onSaveEdit={(text, sessionIds) => {
-                  patchLine(line.id, {
-                    text,
-                    sessionIds,
-                    ticketKey: line.ticketKey ?? ticketKeyIn(text) ?? undefined
-                  })
-                  setEditingId(null)
-                }}
-                onDelete={() => removeLine(line)}
-                onStart={(anchor) => startSession(line.id, line.text, anchor)}
-                onOpenSession={(s) => onOpenSession?.(s.key)}
-                onOpenTicket={(key) => onOpenTicket?.(key)}
-                onMakeTicket={() => setTicketFor(line)}
-              />
-            ))}
-            <NewLine
-              sessions={sessions}
-              onAdd={(text, ids) => {
-                addLine(text, ids)
-              }}
-              onAddAndStart={(text, ids, anchor) => {
-                const line = addLine(text, ids)
-                startSession(line.id, text, anchor)
-              }}
-            />
-          </section>
-
-          <section className="day-notes">
-            <h2 className="day-section-title">Notes</h2>
-            <Textarea
-              className="day-notes-input"
-              aria-label="Notes"
-              placeholder="Anything else for today"
-              rows={3}
-              value={day.notes}
-              onChange={(e) => {
-                const notes = e.target.value
-                update((d) => ({ ...d, notes }))
-              }}
-            />
-          </section>
-
-          <Disclosure
-            className="day-recent"
-            label="Recent sessions and your tickets"
-            open={recentOpen}
-            onToggle={setRecentOpen}
+  const carryCard = carry.length > 0 && !terminal && (
+    <section className="day-carry" data-day-carry>
+      <div className="day-section-head">
+        <h2 className="day-section-title">From {carryDay}</h2>
+        <button
+          type="button"
+          className="day-link"
+          onClick={() => update((d) => keepCarried(d, carry, [], Date.now()))}
+        >
+          Keep all
+        </button>
+      </div>
+      {carry.map((l) => (
+        <div key={l.id} className="day-carry-line" data-carry-line>
+          <span className="day-dot" aria-hidden />
+          <span className="day-carry-text">{l.text}</span>
+          <Button
+            variant="ghost"
+            size="compact"
+            onClick={() => update((d) => keepCarried(d, [l], [], Date.now()))}
           >
-            <HomeRecent
-              sessions={sessions}
-              board={board}
-              ticketLinks={ticketLinks}
-              onOpenSession={onOpenSession}
-              onViewAllSessions={onViewAllSessions}
-              onSessionsChanged={onSessionsChanged}
-              onStartTicketSession={onStartTicketSession}
-              onOpenTicket={onOpenTicket}
-              pushToast={pushToast}
-            />
-          </Disclosure>
+            Keep
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            onClick={() => update((d) => keepCarried(d, [], [l], Date.now()))}
+          >
+            Drop
+          </Button>
         </div>
-        {dock && <aside className="day-dock">{dock}</aside>}
+      ))}
+    </section>
+  )
+
+  const todayList = (
+    <section className="day-list" aria-label="Today">
+      <h2 className="day-section-title">Today</h2>
+      {day.lines.map((line) => (
+        <DayRow
+          key={line.id}
+          line={line}
+          sessions={linked(line)}
+          status={statusOf(line)}
+          ticketMerged={issueOf(line.ticketKey)?.pullRequests === 'merged'}
+          editing={editingId === line.id}
+          allSessions={sessions}
+          canMakeTicket={Boolean(board && jiraProjects.length > 0)}
+          onToggleDone={() => toggleDone(line)}
+          onEdit={() => setEditingId(line.id)}
+          onCancelEdit={() => setEditingId(null)}
+          onSaveEdit={(text, sessionIds) => saveEdit(line, text, sessionIds)}
+          onDelete={() => removeLine(line)}
+          onStart={(anchor) => startSession(line.id, line.text, anchor)}
+          onOpenSession={(s) => onOpenSession?.(s.key)}
+          onOpenTicket={(key) => onOpenTicket?.(key)}
+          onMakeTicket={() => setTicketFor(line)}
+        />
+      ))}
+      <NewLine
+        sessions={sessions}
+        onAdd={(text, ids) => {
+          addLine(text, ids)
+        }}
+        onAddAndStart={(text, ids, anchor) => {
+          const line = addLine(text, ids)
+          startSession(line.id, text, anchor)
+        }}
+      />
+    </section>
+  )
+
+  const notes = (
+    <HomeNotes value={day.notes} onChange={(value) => update((d) => ({ ...d, notes: value }))} />
+  )
+
+  const recent = (
+    <Disclosure
+      className="day-recent"
+      label="Recent sessions and your tickets"
+      open={recentOpen}
+      onToggle={setRecentOpen}
+    >
+      <HomeRecent
+        sessions={sessions}
+        board={board}
+        ticketLinks={ticketLinks}
+        onOpenSession={onOpenSession}
+        onViewAllSessions={onViewAllSessions}
+        onSessionsChanged={onSessionsChanged}
+        onStartTicketSession={onStartTicketSession}
+        onOpenTicket={onOpenTicket}
+        pushToast={pushToast}
+      />
+    </Disclosure>
+  )
+
+  const copyButton = (
+    <Button
+      variant="outlined"
+      size="compact"
+      data-day-standup
+      onClick={(e) => void copyStandup(e.currentTarget)}
+    >
+      <Icon name="Copy" size={14} />
+      Copy for standup
+    </Button>
+  )
+
+  // The Chief button for a page too narrow to dock it.
+  const chiefButton = dock && chiefOn && narrow && !inGrid && (
+    <Button variant="outlined" size="compact" data-day-chief onClick={() => setChiefMode('panel')}>
+      <Icon name="ChefHat" size={14} />
+      Chief{chiefUi.chief.waiting > 0 ? ` · ${chiefUi.chief.waiting} waiting` : ''}
+    </Button>
+  )
+
+  const header = (
+    <header className="day-header">
+      <h1 className="day-title">{heading}</h1>
+      <div className="day-header-actions">
+        {chiefButton}
+        {copyButton}
+      </div>
+    </header>
+  )
+
+  const renderWidget = (kind: WidgetKind): React.ReactNode => {
+    switch (kind) {
+      case 'today':
+        return todayList
+      case 'notes':
+        return notes
+      case 'chief':
+        return <ChiefPanel variant="docked" />
+      case 'needs':
+        return <NeedsYouWidget />
+      case 'working':
+        return <WorkingNowWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
+      case 'cycle':
+        return <ThisCycleWidget board={board} onOpenTicket={onOpenTicket} />
+      case 'saved':
+        return <SavedWidget onOpenSession={(k) => onOpenSession?.(k)} />
+    }
+  }
+
+  // ---- The terminal look draws the same lines with the same actions ----
+  const termRows: TermRow[] = day.lines
+    .filter((l) => l.text.trim())
+    .map((line) => ({ line, status: statusOf(line), sessions: linked(line) }))
+  const termActions: TermActions = {
+    toggleDone,
+    edit: (line) => setEditingId(line.id),
+    remove: removeLine,
+    open: (row, anchor) =>
+      row.sessions.length > 0
+        ? onOpenSession?.(row.sessions[0].key)
+        : startSession(row.line.id, row.line.text, anchor),
+    ticket: (row) => {
+      if (row.line.ticketKey) onOpenTicket?.(row.line.ticketKey)
+      else if (board && jiraProjects.length > 0) setTicketFor(row.line)
+    },
+    copy: (anchor) => void copyStandup(anchor)
+  }
+
+  const body = terminal ? (
+    <div className="day-column day-column--term">
+      {wrapCard}
+      <TermDay
+        date={date}
+        day={day}
+        rows={termRows}
+        carry={carry.map((l) => ({ id: l.id, text: l.text }))}
+        carryDay={carryDay}
+        actions={termActions}
+        editingId={editingId}
+        renderEditor={(line) => (
+          <LineInput
+            initialText={line.text}
+            initialSessionIds={line.sessionIds}
+            sessions={sessions}
+            autoFocus
+            onSubmit={(text, ids) => (text ? saveEdit(line, text, ids) : setEditingId(null))}
+            onCancel={() => setEditingId(null)}
+          />
+        )}
+        newLine={
+          <LineInput
+            placeholder="add something for today"
+            sessions={sessions}
+            keepFocus
+            onSubmit={(text, ids) => {
+              addLine(text, ids)
+            }}
+            onSubmitAndStart={(text, ids, anchor) => {
+              const line = addLine(text, ids)
+              startSession(line.id, text, anchor)
+            }}
+          />
+        }
+        onNotes={(value) => update((d) => ({ ...d, notes: value }))}
+        onKeepCarried={(id) =>
+          update((d) =>
+            keepCarried(d, id ? carry.filter((l) => l.id === id) : carry, [], Date.now())
+          )
+        }
+        onDropCarried={(id) =>
+          update((d) =>
+            keepCarried(
+              d,
+              [],
+              carry.filter((l) => l.id === id),
+              Date.now()
+            )
+          )
+        }
+        active={zone === 'list' || !showDock}
+        onActivate={() => setZone('list')}
+        onGoChief={showDock ? () => setZone('chief') : undefined}
+      />
+    </div>
+  ) : inGrid ? (
+    <div className="day-column day-column--wide">
+      {header}
+      {wrapCard}
+      {carryCard}
+      <HomeGrid
+        widgets={widgets}
+        onChange={saveGrid}
+        render={renderWidget}
+        available={(k) => k !== 'cycle' || cycleReady}
+      />
+    </div>
+  ) : (
+    <div className="day-column">
+      {header}
+      {wrapCard}
+      {carryCard}
+      {todayList}
+      {notes}
+      {recent}
+    </div>
+  )
+
+  return (
+    <div
+      ref={setRootEl}
+      className={`home-screen home-screen--day${showDock ? ' home-screen--docked' : ''}${terminal ? ' home-screen--term' : ''}`}
+    >
+      <div className="day-page" data-home-day data-home-layout={layout} data-home-look={look}>
+        {body}
+        {showDock && (
+          <aside className="day-dock">
+            {terminal ? (
+              <TermChief
+                active={zone === 'chief'}
+                onActivate={() => setZone('chief')}
+                onLeave={() => setZone('list')}
+              />
+            ) : (
+              dock
+            )}
+          </aside>
+        )}
       </div>
 
       {projectAsk && (

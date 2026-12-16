@@ -16,6 +16,7 @@ import InboxTray from './screens/InboxPanel'
 import { useInbox } from './state/useInbox'
 import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
 import ChiefPanel from './screens/ChiefPanel'
+import { applyPreset, PRESETS } from '../../main/homeGrid'
 import AppShell, { type AppView, type MainView } from './components/AppShell'
 import CommandPalette from './components/CommandPalette'
 import KeyboardHelp from './components/KeyboardHelp'
@@ -838,7 +839,13 @@ function App(): React.JSX.Element {
       // capture can be compared against the same crop at the default. Reset
       // it here rather than in that screen, or a batch run photographs every
       // later terminal at the wrong size.
-      await setAppSettings({ terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE })
+      await setAppSettings({
+        terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+        homeLayout: 'document',
+        homeLook: 'standard',
+        homeChief: true,
+        homeGrid: []
+      })
       // Sessions arrive on a 2s poll, so a shot taken straight after boot
       // caught an empty list and captured "No sessions yet" over a fixture
       // with seven in it. Wait for real data before any screen sets up.
@@ -902,6 +909,80 @@ function App(): React.JSX.Element {
       setPaletteOpen(false)
       await new Promise((r) => setTimeout(r, 600))
     })
+    // Home with the chief docked, in the Terminal look, and as a grid with the
+    // Planner preset. Each seeds a few chief messages so the panel is not empty.
+    const seedChief = async (): Promise<void> => {
+      const invoke = (
+        window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }
+      ).api.invoke
+      const at = Date.now()
+      const row = (
+        id: string,
+        kind: string,
+        title: string,
+        detail: string,
+        age: number
+      ): unknown => ({
+        id,
+        kind,
+        at: at - age,
+        title,
+        detail,
+        sessionKey: null,
+        sessionId: null,
+        url: null,
+        ticketKey: null,
+        prNumber: null,
+        read: false,
+        cleared: false
+      })
+      await invoke(
+        'dev:inbox-seed',
+        [
+          row(
+            'shot-q',
+            'question',
+            'Waiting session',
+            'Which table should the export read from?',
+            120000
+          ),
+          row(
+            'shot-e',
+            'failed',
+            'Errored session',
+            'Stopped with an error: migration timed out',
+            600000
+          )
+        ],
+        null
+      ).catch(() => null)
+    }
+    const showHome = async (settle = 700): Promise<void> => {
+      await seedDay()
+      await seedChief()
+      setView('sessions')
+      await new Promise((r) => setTimeout(r, 100))
+      setView('home')
+      setOpenProjectId(null)
+      setOpenSessionKey(null)
+      setPaletteOpen(false)
+      await new Promise((r) => setTimeout(r, settle))
+    }
+    registerShotScreen('home-dock', () => showHome())
+    registerShotScreen('home-terminal', async () => {
+      await setAppSettings({ homeLook: 'terminal' })
+      await showHome()
+    })
+    registerShotScreen('home-grid', async () => {
+      await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(PRESETS[0]) })
+      await showHome()
+    })
+    registerShotScreen('home-grid-edit', async () => {
+      await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(PRESETS[0]) })
+      await showHome()
+      document.querySelector<HTMLElement>('[data-grid-edit]')?.click()
+      await new Promise((r) => setTimeout(r, 300))
+    })
     registerShotScreen('home-day-hover', async () => {
       await seedDay()
       setView('sessions')
@@ -922,6 +1003,16 @@ function App(): React.JSX.Element {
           y: Math.round(r.top + r.height / 2)
         })
       await new Promise((r) => setTimeout(r, 300))
+    })
+    // Orbit: Home, then the M key that flips it, as a person would press it.
+    registerShotScreen('orbit', async () => {
+      setView('home')
+      setOpenProjectId(null)
+      setOpenSessionKey(null)
+      setPaletteOpen(false)
+      await new Promise((r) => setTimeout(r, 600))
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))
+      await new Promise((r) => setTimeout(r, 800))
     })
     registerShotScreen('projects', () => {
       setView('projects')
@@ -3039,6 +3130,7 @@ function App(): React.JSX.Element {
     // One Settings section per shot: the screen remembers the last section
     // it showed, so the shot sets it before opening the screen.
     for (const section of [
+      'home',
       'views',
       'sessions',
       'editor',
@@ -3431,6 +3523,7 @@ function App(): React.JSX.Element {
                     {crashTest && <CrashForTest />}
                     {view === 'home' ? (
                       <HomeScreen
+                        dock={<ChiefPanel variant="docked" />}
                         onViewTickets={() => {
                           setOpenSessionKey(null)
                           setGridView(false)

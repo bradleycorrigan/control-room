@@ -15,8 +15,9 @@ import {
   type FeedItem,
   type FeedKind
 } from '../../../main/engine/chiefLogic'
-import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
+import type { PendingPrompt } from '../../../main/engine/prompts'
 import type { SessionStatus } from '../../../main/store/types'
+import { promptAnswers } from './chiefPrompts'
 import './chief.css'
 
 export type ChiefVariant = 'docked' | 'overlay' | 'max'
@@ -41,28 +42,6 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'error', label: 'Errors' },
   { value: 'ready', label: 'Ready to ship' }
 ]
-
-/** What a held prompt lets you answer without leaving the chief. */
-function promptAnswers(p: PendingPrompt): { label: string; answer: PromptAnswer }[] {
-  if (p.kind === 'question') {
-    const q = p.questions[0]
-    if (p.questions.length !== 1 || !q || q.multiSelect) return []
-    return q.options.map((o) => ({
-      label: o.label,
-      answer: { kind: 'answers', answers: { [q.question]: o.label } }
-    }))
-  }
-  if (p.kind === 'permission') {
-    return [
-      { label: 'Allow', answer: { kind: 'allow' } },
-      ...(p.canAlwaysAllow
-        ? [{ label: 'Always allow', answer: { kind: 'allowAlways' } as PromptAnswer }]
-        : []),
-      { label: 'Deny', answer: { kind: 'deny' } }
-    ]
-  }
-  return []
-}
 
 function FeedCard({
   item,

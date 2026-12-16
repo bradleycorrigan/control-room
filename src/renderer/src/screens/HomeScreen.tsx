@@ -43,6 +43,8 @@ import { groupLabel, nextGroupColour, type GroupChoice } from '../lib/tabLayout'
 import { GroupSwatch } from '../components/TabGroupPill'
 import './home.css'
 import HomeDay from './HomeDay'
+import OrbitView from './OrbitView'
+import { useOrbitKey } from '../state/useOrbitKey'
 import { type ComposerSeed } from './backlog/ticketSessions'
 import '../components/session-card.css'
 import type { PushToast } from '../state/useToasts'
@@ -978,7 +980,11 @@ function Composer({
  * opened from the top bar's + and every "New session" button.
  */
 export default function HomeScreen(props: HomeScreenProps): React.JSX.Element {
+  const [orbit, setOrbit] = useState(false)
+  useOrbitKey(props.variant !== 'sheet', orbit, () => setOrbit((o) => !o))
   if (props.variant === 'sheet') return <Composer {...props} />
+  if (orbit)
+    return <OrbitView sessions={props.sessions ?? []} onOpenSession={props.onOpenSession} />
   return (
     <HomeDay
       dock={props.dock}
