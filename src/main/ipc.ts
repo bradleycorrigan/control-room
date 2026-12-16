@@ -180,6 +180,7 @@ import { registerProjectsIpc } from './ipc-projects'
 import { registerTidyIpc } from './engine/tidy'
 import { registerPaletteIpc } from './ipc-palette'
 import { registerDbtIpc } from './ipc-dbt'
+import { registerSavedIpc } from './ipc-saved'
 import { log } from './log'
 
 const MAX_DIFF_PATCH_BYTES = 2 * 1024 * 1024
@@ -316,6 +317,7 @@ export function registerIpcHandlers(): void {
   registerTidyIpc()
   registerPaletteIpc()
   registerDbtIpc()
+  registerSavedIpc()
 
   ipcMain.handle('projects:list', async () => {
     return getState().projects

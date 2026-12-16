@@ -1,0 +1,92 @@
+/* Artifacts › Saved messages: a card per message, in one column. The card
+   itself is the artifacts card's (artifacts.css). */
+.saved-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  max-width: 760px;
+}
+.saved-card {
+  cursor: default;
+}
+.saved-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.saved-card-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  cursor: text;
+}
+.saved-card-name[data-unnamed] {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+.saved-card-name svg {
+  flex: none;
+  opacity: 0;
+  color: var(--text-muted);
+}
+.saved-card:hover .saved-card-name svg,
+.saved-card-name:focus-visible svg {
+  opacity: 1;
+}
+.saved-card-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px var(--space-8);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.saved-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+}
+.saved-card-text {
+  margin: 0;
+  color: var(--text);
+  line-height: var(--text-body-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.saved-card-meta {
+  flex-wrap: wrap;
+}
+.saved-card-who {
+  color: var(--text);
+}
+.saved-card-session {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-card-project,
+.saved-card-when {
+  flex: none;
+  color: var(--text-muted);
+}
+.saved-card-when {
+  margin-left: auto;
+}

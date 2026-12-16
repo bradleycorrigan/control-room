@@ -14,6 +14,7 @@ import {
   type Place
 } from '../state/artifactLibrary'
 import { useStoredState } from '../state/useStoredState'
+import { useSavedMessages } from '../state/savedMessages'
 import './project-rail.css'
 import './artifacts.css'
 
@@ -30,6 +31,7 @@ const same = (a: Place, b: Place): boolean =>
  */
 export default function ArtifactsRail(): React.JSX.Element {
   const lib = useArtifactLibrary()
+  const savedCount = useSavedMessages().list.length
   const all = lib.artifacts ?? []
   const visible = all.filter((a) => !a.hidden)
   const [expanded, setExpanded] = useStoredState<string[]>('cr.artifacts.expanded', [])
@@ -349,6 +351,11 @@ export default function ArtifactsRail(): React.JSX.Element {
             {item({ type: 'pinned' }, 'Pin', 'Pinned', pinned)}
           </div>
         )}
+
+        <div className="projects-rail-row">
+          <span className="projects-rail-disclosure-slot" />
+          {item({ type: 'saved' }, 'Star', 'Saved messages', savedCount)}
+        </div>
 
         <h3 className="artifacts-rail-section">Folders</h3>
         {children(null).map((f) => folderRow(f, 0))}

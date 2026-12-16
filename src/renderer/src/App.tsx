@@ -1597,6 +1597,55 @@ function App(): React.JSX.Element {
       setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
       await new Promise((r) => setTimeout(r, 800))
     })
+    // Saved messages: star the fixture chat's first message and replies, then
+    // show them in the chat (the strip) or on Artifacts › Saved messages.
+    const seedSaved = async (): Promise<void> => {
+      type E = { kind: string; id: string; text: string; at: string | null }
+      const have = await window.api.invoke<{ entryId: string }[]>('saved:list')
+      const t = await window.api.invoke<{ entries?: E[] } | null>(
+        'chat:transcript',
+        'fixture-waiting'
+      )
+      const talk = (t?.entries ?? []).filter((e) => e.kind === 'user' || e.kind === 'assistant')
+      const picks = [talk[0], talk[talk.length - 1]].filter((e): e is E => !!e)
+      for (const e of picks) {
+        if (have.some((h) => h.entryId === e.id)) continue
+        await window.api.invoke('saved:toggle', 'fixture-waiting', {
+          id: e.id,
+          role: e.kind,
+          text: e.text,
+          at: e.at
+        })
+      }
+      const first = (await window.api.invoke<{ id: string; entryId: string }[]>('saved:list')).find(
+        (m) => m.entryId === picks[0]?.id
+      )
+      if (first) await window.api.invoke('saved:rename', first.id, 'Worktree cleanup ask')
+    }
+    registerShotScreen('saved-chat', async () => {
+      try {
+        sessionStorage.setItem('cr-session-view', 'chat')
+      } catch {
+        // shot runs have storage; nothing to do without it
+      }
+      await seedSaved()
+      setView('sessions')
+      setPaletteOpen(false)
+      const list = sessions.length > 0 ? sessions : await listSessions()
+      setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
+      await new Promise((r) => setTimeout(r, 1500))
+    })
+    registerShotScreen('saved-page', async () => {
+      await seedSaved()
+      setPaletteOpen(false)
+      setView('artifacts')
+      await new Promise((r) => setTimeout(r, 1500))
+      const item = [
+        ...document.querySelectorAll<HTMLElement>('[data-artifacts-rail] .projects-rail-item')
+      ].find((el) => el.textContent?.trim().startsWith('Saved messages'))
+      item?.click()
+      await new Promise((r) => setTimeout(r, 600))
+    })
     // dbt lineage on the Errored session (its worktree is a dbt project in the
     // fixture): the side panel, then the full-screen graph with every level.
     const openDbtSession = async (): Promise<(ms: number) => Promise<void>> => {

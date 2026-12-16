@@ -12,6 +12,8 @@ export interface IconProps {
   /** Color — always inherits currentColor unless explicitly overridden */
   color?: string
   className?: string
+  /** Solid instead of outline: a lit star, a set toggle. */
+  filled?: boolean
   /** aria-label for accessibility */
   'aria-label'?: string
 }
@@ -33,6 +35,7 @@ export default function Icon({
   strokeWidth = 1.75,
   color = 'currentColor',
   className = '',
+  filled = false,
   ...rest
 }: IconProps): React.JSX.Element {
   const IconComponent = LucideIcons[name] as React.ComponentType<{
@@ -40,6 +43,7 @@ export default function Icon({
     strokeWidth: number
     color: string
     className: string
+    fill?: string
   }>
 
   if (!IconComponent) {
@@ -53,6 +57,7 @@ export default function Icon({
       strokeWidth={strokeWidth}
       color={color}
       className={className}
+      fill={filled ? 'currentColor' : undefined}
       {...rest}
     />
   )

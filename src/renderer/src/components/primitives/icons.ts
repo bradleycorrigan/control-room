@@ -131,6 +131,7 @@ export {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
   SquarePen,
   SquareTerminal,
   StickyNote,

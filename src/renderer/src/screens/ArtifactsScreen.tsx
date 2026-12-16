@@ -20,6 +20,7 @@ import Modal from '../components/primitives/Modal'
 import type { MenuItem } from '../components/MenuItems'
 import { Picker, type PickerOption } from './backlog/Picker'
 import { OverflowMenu } from './SessionsScreen'
+import SavedMessages from './SavedMessages'
 import {
   addArtifact,
   addJiraArtifactLink,
@@ -288,17 +289,25 @@ function dateWords(iso: string | null): string {
  * known about it; from there, open it, start a session about it, or put it
  * on a ticket.
  */
-export default function ArtifactsScreen({
-  onOpenSession,
-  onOpenTicket,
-  onStartSession,
-  pushToast
-}: {
+export default function ArtifactsScreen(props: ArtifactsScreenProps): React.JSX.Element {
+  const { place } = useArtifactLibrary()
+  if (place.type === 'saved') return <SavedMessages onOpenSession={props.onOpenSession} />
+  return <ArtifactsBrowser {...props} />
+}
+
+interface ArtifactsScreenProps {
   onOpenSession: (liveKey: string) => void
   onOpenTicket: (key: string) => void
   onStartSession: (seed: ComposerSeed) => void
   pushToast: PushToast
-}): React.JSX.Element {
+}
+
+function ArtifactsBrowser({
+  onOpenSession,
+  onOpenTicket,
+  onStartSession,
+  pushToast
+}: ArtifactsScreenProps): React.JSX.Element {
   const lib = useArtifactLibrary()
   const { artifacts, refresh, place } = lib
   const set = (): void => refresh()

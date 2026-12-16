@@ -1250,3 +1250,20 @@
   max-height: 320px;
   overflow: auto;
 }
+
+/* A message the saved strip or "Open in session" just scrolled to. */
+[data-entry-id][data-flash] {
+  animation: cr-chat-flash 1.8s var(--motion-easing);
+}
+@keyframes cr-chat-flash {
+  0%,
+  55% {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 6px var(--accent-soft);
+    border-radius: var(--radius-md);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}

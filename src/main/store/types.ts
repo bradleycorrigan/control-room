@@ -1,5 +1,6 @@
 import type { EditorChoice } from './editors'
 import type { BackdropScene, SessionBackdrop } from './scene'
+import type { SavedMessage } from '../savedMessages'
 export type SchemaVersion = 1
 
 export interface Project {
@@ -315,6 +316,8 @@ export interface StateFile {
   // another terminal), by Claude session id. Without this they came back on
   // the next poll, because the list is rebuilt from the live session files.
   hiddenSessionIds: string[]
+  /** Chat messages you starred, across sessions (src/main/savedMessages.ts). */
+  savedMessages?: SavedMessage[]
 }
 
 // Live status is never persisted — it is recomputed each poll into a view model.

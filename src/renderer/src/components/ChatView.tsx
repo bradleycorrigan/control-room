@@ -27,6 +27,9 @@ import MarkdownText, { CodeBlock } from './MarkdownText'
 import { splitCodeFences } from '../lib/codeFences'
 import { Button, EmptyState, Icon, IconButton, Modal } from './primitives'
 import CopyButton from './CopyButton'
+import SaveStar from './SaveStar'
+import SavedStrip from './SavedStrip'
+import { scrollToEntry, takeJump } from '../state/savedMessages'
 import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
 import CodeEditor from './CodeEditor'
@@ -317,6 +320,23 @@ export default function ChatView({
     return window.api.on('prompts:changed', (p) => setPrompts(p as PendingPrompt[]))
   }, [])
 
+  // "Open in session" from Saved messages: once this session's messages are
+  // on screen, scroll to the one asked for.
+  const loadedEntries = entries !== undefined && entries !== null
+  useEffect(() => {
+    if (!claudeSessionId || !loadedEntries) return
+    const entryId = takeJump(claudeSessionId)
+    if (!entryId) return
+    // After the rows have drawn, and again as images and long replies settle
+    // and the chat's follow-the-bottom tries to pull it back down.
+    const timers = [60, 300, 800].map((ms) =>
+      setTimeout(() => {
+        if (scrollRef.current) scrollToEntry(scrollRef.current, entryId, 'auto')
+      }, ms)
+    )
+    return () => timers.forEach(clearTimeout)
+  }, [claudeSessionId, loadedEntries])
+
   const mine = useMemo(
     () => prompts.filter((p) => !!claudeSessionId && p.claudeSessionId === claudeSessionId),
     [prompts, claudeSessionId]
@@ -446,6 +466,12 @@ export default function ChatView({
       <div className="cr-chat" data-chat-view data-own-backdrop={backdrop ? true : undefined}>
         <ActiveBackdrop session={backdrop} />
         <FindBar scrollRef={scrollRef} />
+        <SavedStrip
+          claudeSessionId={claudeSessionId}
+          onJump={(entryId) => {
+            if (scrollRef.current) scrollToEntry(scrollRef.current, entryId)
+          }}
+        />
         {/* Each message is a direct child of the scroller: that is what lets
           useStickToBottom hold the one you're reading still while content
           above it changes size. */}
@@ -485,6 +511,7 @@ export default function ChatView({
               ) : item.kind === 'user' ? (
                 <YouMessage
                   key={item.id}
+                  id={item.id}
                   text={item.text}
                   at={item.at}
                   images={item.images}
@@ -494,6 +521,8 @@ export default function ChatView({
               ) : item.kind === 'assistant' ? (
                 <ClaudeMessage
                   key={item.id}
+                  id={item.id}
+                  claudeSessionId={claudeSessionId}
                   text={item.text}
                   at={item.at}
                   isNew={isNew(item.id)}
@@ -1029,12 +1058,17 @@ function ChatImage({
  * scroll redraws the list around it, never its markdown again.
  */
 const ClaudeMessage = memo(function ClaudeMessage({
+  id,
+  claudeSessionId,
   text,
   at,
   isNew,
   forkFrom,
   onFork
 }: {
+  /** The transcript entry's id; the saved-messages strip scrolls to it. */
+  id?: string
+  claudeSessionId?: string | null
   text: string
   at: string | null
   isNew?: true
@@ -1055,6 +1089,7 @@ const ClaudeMessage = memo(function ClaudeMessage({
     <div
       className="cr-chat-claude"
       data-chat-claude
+      data-entry-id={id}
       data-new={isNew}
       data-reveal={isNew}
       ref={body}
@@ -1063,6 +1098,15 @@ const ClaudeMessage = memo(function ClaudeMessage({
       <div className="cr-chat-claude-tools">
         {at && <MessageTime at={at} />}
         <CopyButton text={text} label="Copy message" />
+        {id && claudeSessionId && (
+          <SaveStar
+            claudeSessionId={claudeSessionId}
+            id={id}
+            role="assistant"
+            text={text}
+            at={at}
+          />
+        )}
         {forkFrom && onFork && (
           <IconButton
             icon="GitFork"
@@ -1142,12 +1186,15 @@ const ShellMessage = memo(function ShellMessage({
 })
 
 const YouMessage = memo(function YouMessage({
+  id,
   text,
   at,
   images,
   claudeSessionId,
   isNew
 }: {
+  /** The transcript entry's id; absent for the start prompt shown before the transcript has it. */
+  id?: string
   text: string
   at: string | null
   images: string[]
@@ -1166,7 +1213,7 @@ const YouMessage = memo(function YouMessage({
   const lines = words.split('\n').length
   const long = lines > LONG_LINES || words.length > LONG_CHARS
   return (
-    <div className="cr-chat-you-wrap" data-chat-you data-new={isNew}>
+    <div className="cr-chat-you-wrap" data-chat-you data-entry-id={id} data-new={isNew}>
       {words && (
         // The clamp is on the text, not the bubble: on the bubble, its padding
         // showed the top of the next line under the cut.
@@ -1183,6 +1230,9 @@ const YouMessage = memo(function YouMessage({
         <div className="cr-chat-you-tools">
           {at && <MessageTime at={at} />}
           <CopyButton text={words} label="Copy message" />
+          {id && (
+            <SaveStar claudeSessionId={claudeSessionId} id={id} role="user" text={words} at={at} />
+          )}
         </div>
       )}
       {images.length > 0 && (

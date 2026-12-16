@@ -324,6 +324,7 @@ const PAGE_SHARDS = [
     'Terminal settings',
     'Scrolling a full-screen agent',
     'Chat view',
+    'Saved messages',
     'Command palette and title bar',
     'Ticket panel fields',
     'Ticket sidebar'

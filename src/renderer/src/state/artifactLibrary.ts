@@ -6,6 +6,7 @@ export type Place =
   | { type: 'all' }
   | { type: 'unfiled' }
   | { type: 'pinned' }
+  | { type: 'saved' }
   | { type: 'hidden' }
   | { type: 'folder'; id: string }
   | { type: 'tag'; tag: string }

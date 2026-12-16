@@ -255,6 +255,9 @@
 .cr-icon-button--ghost:not(:disabled):hover {
   background: var(--surface);
 }
+.cr-icon-button[data-pressed] {
+  color: var(--accent);
+}
 .cr-icon-button--filled {
   background: var(--accent);
   color: var(--accent-fg);

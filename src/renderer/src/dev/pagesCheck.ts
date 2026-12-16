@@ -5295,6 +5295,193 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await wait(8500)
       }
     },
+    // ---- Saved messages ----
+    // A star on a chat message, the strip of a session's saved messages above
+    // its chat, and Artifacts › Saved messages with every one of them.
+    {
+      name: 'Saved messages',
+      run: async () => {
+        type Saved = { id: string; name?: string; role: string; sessionTitle: string }
+        const saved = (): Promise<Saved[]> => api.invoke<Saved[]>('saved:list')
+        // Start clean, in case an earlier run left some behind.
+        for (const m of await saved()) await api.invoke('saved:remove', m.id)
+        await openSessionByTitle('Waiting session')
+        await click(byText('.session-detail-actions .cr-segmented__option', 'Chat'))
+        await until(() => Boolean($('[data-chat-view] [data-chat-you]')), 4000)
+        const scroller = $<HTMLElement>('.cr-chat-scroll')
+        const stars = (sel: string): HTMLElement[] => $$(`${sel} [data-save-star]`)
+
+        await check(
+          'with nothing saved there is no strip and no star is lit',
+          !$('[data-saved-strip]') && $$('[data-save-star][data-pressed]').length === 0
+        )
+
+        // Star your message and Claude's last reply.
+        await click(stars('[data-chat-you]')[0] ?? null)
+        await check(
+          'starring your message lights the star and shows a chip in the strip',
+          await until(
+            () =>
+              !!stars('[data-chat-you]')[0]?.hasAttribute('data-pressed') &&
+              $$('[data-saved-chip]').length === 1,
+            2000
+          ),
+          `chips ${$$('[data-saved-chip]').length}`
+        )
+        await check(
+          'the chip is named by the start of the message',
+          ($('[data-saved-chip]')?.textContent ?? '').includes('Clean up the worktrees'),
+          $('[data-saved-chip]')?.textContent ?? 'no chip'
+        )
+        const replies = stars('[data-chat-claude]')
+        await click(replies[replies.length - 1] ?? null)
+        await check(
+          'starring Claude’s reply adds a second chip',
+          await until(() => $$('[data-saved-chip]').length === 2, 2000),
+          `chips ${$$('[data-saved-chip]').length}`
+        )
+
+        // A chip scrolls the chat to its message.
+        const inView = (el: HTMLElement | null): boolean => {
+          if (!el || !scroller) return false
+          const r = el.getBoundingClientRect()
+          const s = scroller.getBoundingClientRect()
+          return r.top >= s.top - 2 && r.bottom <= s.bottom + 2
+        }
+        const prev = scroller?.style.maxHeight ?? ''
+        if (scroller) scroller.style.maxHeight = '160px'
+        await wait(200)
+        if (scroller) scroller.scrollTop = scroller.scrollHeight
+        await wait(200)
+        const mine = $<HTMLElement>('[data-chat-you][data-entry-id]')
+        const wasInView = inView(mine)
+        await click(
+          $$<HTMLElement>('[data-saved-chip]').find((c) =>
+            (c.textContent ?? '').includes('Clean up the worktrees')
+          ) ?? null
+        )
+        await check(
+          'clicking the chip scrolls the chat to that message and lights it',
+          await until(() => inView(mine) && mine?.hasAttribute('data-flash') === true, 3000),
+          `in view before ${wasInView}; now ${inView(mine)}; flash ${mine?.hasAttribute('data-flash')}`
+        )
+        if (scroller) scroller.style.maxHeight = prev
+
+        // The page under Artifacts.
+        await ctx.goTo('home')
+        await click(byText('.app-titlebar-no-drag .cr-segmented__option', 'Artifacts'))
+        await until(() => Boolean($('[data-artifacts-rail]')), 3000)
+        const savedItem = (): HTMLElement | undefined =>
+          byText('[data-artifacts-rail] .projects-rail-item', 'Saved messages')
+        await check(
+          'the Artifacts panel has Saved messages with a count of 2',
+          savedItem()?.querySelector('.projects-rail-count')?.textContent?.trim() === '2',
+          savedItem()?.textContent ?? 'no item'
+        )
+        await click(savedItem())
+        await until(() => $$('[data-saved-card]').length === 2, 3000)
+        const cards = (): HTMLElement[] => $$('[data-saved-card]')
+        await check(
+          'it lists both, with the session title and who said each',
+          cards().length === 2 &&
+            cards().every((c) => (c.textContent ?? '').includes('Waiting session')) &&
+            cards().some((c) => c.querySelector('.saved-card-who')?.textContent === 'You') &&
+            cards().some((c) => c.querySelector('.saved-card-who')?.textContent === 'Claude'),
+          cards()
+            .map((c) => c.textContent?.slice(0, 80))
+            .join(' | ')
+        )
+        const field = (): HTMLElement | null => $('[aria-label="Search saved messages"]')
+        await click(field())
+        await typeText('zzzz-nothing')
+        await check(
+          'search narrows the list',
+          await until(() => cards().length === 0, 1500),
+          `${cards().length} cards`
+        )
+        await key('Escape')
+        await until(() => cards().length === 2, 1500)
+        await click(field())
+        await typeText('waiting')
+        await check(
+          'search matches the session title',
+          await until(() => cards().length === 2, 1500),
+          `${cards().length} cards`
+        )
+        await key('Escape')
+        await until(() => cards().length === 2, 1500)
+
+        // Rename sticks.
+        const yours = (): HTMLElement | undefined =>
+          cards().find((c) => c.querySelector('.saved-card-who')?.textContent === 'You')
+        await click(yours()?.querySelector<HTMLElement>('[data-saved-name]') ?? null)
+        await typeText('Cleanup ask')
+        await key('Enter')
+        await check(
+          'naming a message saves the name',
+          (await until(
+            () =>
+              yours()?.querySelector('[data-saved-name]')?.textContent?.trim() === 'Cleanup ask',
+            2000
+          )) && (await saved()).some((m) => m.name === 'Cleanup ask'),
+          yours()?.textContent?.slice(0, 80)
+        )
+
+        // Open in session lands in the chat, on that message.
+        await click(yours()?.querySelector<HTMLElement>('[data-saved-open]') ?? null)
+        await check(
+          'Open in session opens the chat at that message',
+          await until(() => {
+            const el = $<HTMLElement>('[data-chat-view] [data-chat-you][data-entry-id]')
+            const sc = $<HTMLElement>('.cr-chat-scroll')
+            if (!el || !sc) return false
+            const r = el.getBoundingClientRect()
+            const s = sc.getBoundingClientRect()
+            return r.top >= s.top - 2 && r.bottom <= s.bottom + 2
+          }, 4000),
+          $('[data-chat-view]') ? 'chat open, message not in view' : 'chat did not open'
+        )
+        await check(
+          'the strip names the chip by the name you gave',
+          $$('[data-saved-chip]').some((c) => (c.textContent ?? '').includes('Cleanup ask')),
+          $$('[data-saved-chip]')
+            .map((c) => c.textContent)
+            .join(' | ')
+        )
+
+        // Remove from the page: gone from the strip and the star.
+        await ctx.goTo('home')
+        await click(byText('.app-titlebar-no-drag .cr-segmented__option', 'Artifacts'))
+        await until(() => Boolean(savedItem()), 3000)
+        await click(savedItem())
+        await until(() => cards().length === 2, 3000)
+        await click(yours()?.querySelector<HTMLElement>('[data-saved-remove]') ?? null)
+        await check(
+          'Remove takes the card off the page',
+          (await until(() => cards().length === 1, 2000)) && (await saved()).length === 1,
+          `${cards().length} cards`
+        )
+        await openSessionByTitle('Waiting session')
+        await click(byText('.session-detail-actions .cr-segmented__option', 'Chat'))
+        await until(() => Boolean($('[data-chat-view] [data-chat-you]')), 4000)
+        await check(
+          'removed, the star is unlit and the strip holds one chip',
+          !stars('[data-chat-you]')[0]?.hasAttribute('data-pressed') &&
+            $$('[data-saved-chip]').length === 1,
+          `chips ${$$('[data-saved-chip]').length}`
+        )
+        // Unstar the last one from the chat: the strip goes.
+        await click($$<HTMLElement>('[data-chat-claude] [data-save-star][data-pressed]')[0] ?? null)
+        await check(
+          'unstarring the last message removes the strip',
+          (await until(() => !$('[data-saved-strip]'), 2000)) && (await saved()).length === 0,
+          `${(await saved()).length} saved`
+        )
+        // Sessions open in the terminal again for the sections after this one.
+        sessionStorage.setItem('cr-session-view', 'terminal')
+        await ctx.goTo('home')
+      }
+    },
     // ---- Terminal settings ----
     {
       name: 'Terminal settings',

@@ -36,6 +36,11 @@ export interface IconButtonProps extends Omit<
    * over the button while ⌘ is held.
    */
   keys?: string
+  /**
+   * For a button that switches something on and off (a star): true when it is
+   * on. It reads as pressed to screen readers and draws lit, in the accent.
+   */
+  pressed?: boolean
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -51,6 +56,7 @@ export default function IconButton({
   label,
   tooltip,
   keys,
+  pressed,
   title,
   size = 36,
   variant = 'ghost',
@@ -67,10 +73,12 @@ export default function IconButton({
       <button
         className={`cr-icon-button ${sizeClass} ${variantClass} ${className}`}
         aria-label={label}
+        aria-pressed={pressed}
+        data-pressed={pressed || undefined}
         aria-keyshortcuts={keys ? ariaKeys(keys) : undefined}
         {...rest}
       >
-        <Icon name={icon} size={16} />
+        <Icon name={icon} size={16} filled={pressed} />
         {keys && <HintChip keys={keys} />}
       </button>
     </Tooltip>
