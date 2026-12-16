@@ -1,3 +1,4 @@
+import { Button } from './primitives'
 import { relativeTime } from '../lib/format-time'
 import './project-overview.css'
 
@@ -10,28 +11,27 @@ interface Props {
   running: number
   /** When anything in the project last happened (epoch ms), or null. */
   lastActivityAt: number | null
-  /** Switches to the Git, Files, Skills or Rules tab. */
-  onOpenTab: (id: 'git' | 'files' | 'skills' | 'rules') => void
+  /** The project folder, shortened for reading. */
+  path: string
+  onCopyPath: () => void
+  onReveal: () => void
+  /** Opens the project's own folder; the only "Open in editor" on this page. */
+  onOpenInEditor: () => void
 }
-
-const LINKS: { id: 'git' | 'files' | 'skills' | 'rules'; label: string }[] = [
-  { id: 'git', label: 'Git' },
-  { id: 'files', label: 'Files' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'rules', label: 'Rules' }
-]
 
 /**
  * The band at the top of a project's Overview: where it stands in four facts,
- * and a quiet way into the other tabs. The name and folder sit just above, in
- * the page header, so they are not said twice.
+ * and the project folder with the ways to open it. The name is in the sidebar.
  */
 export default function ProjectOverviewHeader({
   defaultBranch,
   openPrs,
   running,
   lastActivityAt,
-  onOpenTab
+  path,
+  onCopyPath,
+  onReveal,
+  onOpenInEditor
 }: Props): React.JSX.Element {
   return (
     <div className="project-overview-header" aria-label="Project summary">
@@ -59,13 +59,22 @@ export default function ProjectOverviewHeader({
           <dd>{lastActivityAt === null ? 'None yet' : relativeTime(lastActivityAt)}</dd>
         </div>
       </dl>
-      <nav className="project-overview-links" aria-label="Project sections">
-        {LINKS.map((l) => (
-          <button key={l.id} type="button" onClick={() => onOpenTab(l.id)}>
-            {l.label}
-          </button>
-        ))}
-      </nav>
+      <div className="project-overview-folder">
+        <button
+          type="button"
+          className="project-overview-path"
+          onClick={onCopyPath}
+          title="Copy the path"
+        >
+          <bdi>{path}</bdi>
+        </button>
+        <Button variant="ghost" size="compact" onClick={onReveal}>
+          Reveal in Finder
+        </Button>
+        <Button variant="outlined" size="compact" onClick={onOpenInEditor}>
+          Open project in editor
+        </Button>
+      </div>
     </div>
   )
 }

@@ -4,13 +4,14 @@
 
 import type { SessionBranch, WorktreePullRequest } from '../api'
 
-export type BranchGroup = 'changed' | 'push' | 'review' | 'quiet'
+export type BranchGroup = 'changed' | 'push' | 'review' | 'quiet' | 'gone'
 
 export const BRANCH_GROUPS: Array<{ id: BranchGroup; label: string }> = [
   { id: 'changed', label: 'Changed' },
   { id: 'push', label: 'To push' },
   { id: 'review', label: 'In review' },
-  { id: 'quiet', label: 'Quiet' }
+  { id: 'quiet', label: 'Quiet' },
+  { id: 'gone', label: 'Folder removed' }
 ]
 
 /** Commits on the branch that GitHub doesn't have yet. */
@@ -18,12 +19,26 @@ export function toPush(b: SessionBranch): number {
   return b.hasUpstream ? b.ahead : (b.unpushed ?? 0)
 }
 
+/** The pull request merged, or its commits are all in the main branch already. */
+export function isMerged(b: SessionBranch, pr: WorktreePullRequest | undefined): boolean {
+  return pr?.state === 'MERGED' || b.inBase
+}
+
+/** "Merged in #519" when a merged pull request is known, else "Already in main". */
+export function mergedWords(pr: WorktreePullRequest | undefined): string {
+  return pr?.state === 'MERGED' ? `Merged in #${pr.number}` : 'Already in main'
+}
+
 /**
  * The first thing a branch needs, in this order: committing, pushing, a
- * review. Anything else (merged, or nothing new yet) is quiet.
+ * review. Anything else (merged, or nothing new yet) is quiet. A session whose
+ * folder is gone has nothing to commit or push from here, so it sits apart.
  */
 export function branchGroup(b: SessionBranch, pr: WorktreePullRequest | undefined): BranchGroup {
+  if (b.worktreeGone) return 'gone'
   if (b.changed > 0) return 'changed'
+  // Commits of a merged branch are on GitHub already, whatever the upstream says.
+  if (isMerged(b, pr)) return 'quiet'
   if (toPush(b) > 0) return 'push'
   if (pr?.state === 'OPEN') return 'review'
   return 'quiet'
@@ -32,20 +47,30 @@ export function branchGroup(b: SessionBranch, pr: WorktreePullRequest | undefine
 /** A few words on where the branch stands, for its row. */
 export function branchStateWords(b: SessionBranch, pr: WorktreePullRequest | undefined): string {
   const g = branchGroup(b, pr)
-  if (g === 'changed') return `${b.changed} changed`
+  if (g === 'gone') return 'folder removed'
+  if (g === 'changed')
+    return isMerged(b, pr) ? `${b.changed} changed · merged` : `${b.changed} changed`
   if (g === 'push') return `${toPush(b)} to push`
   if (g === 'review') return `#${pr!.number} open`
-  if (pr?.state === 'MERGED') return 'merged'
+  if (isMerged(b, pr)) return pr?.state === 'MERGED' ? 'merged' : 'in main'
   return 'nothing new'
 }
 
-/** Branches by group, each group in the order given (newest session first). */
+/** Branches by group, each group with the most recently active first. */
 export function groupBranches(
   branches: SessionBranch[],
   prs: Record<string, WorktreePullRequest>
 ): Record<BranchGroup, SessionBranch[]> {
-  const out: Record<BranchGroup, SessionBranch[]> = { changed: [], push: [], review: [], quiet: [] }
+  const out: Record<BranchGroup, SessionBranch[]> = {
+    changed: [],
+    push: [],
+    review: [],
+    quiet: [],
+    gone: []
+  }
   for (const b of branches) out[branchGroup(b, prs[b.branch])].push(b)
+  for (const list of Object.values(out))
+    list.sort((a, b) => (b.lastActivityAt || b.createdAt) - (a.lastActivityAt || a.createdAt))
   return out
 }
 

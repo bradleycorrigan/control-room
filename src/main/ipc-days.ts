@@ -17,6 +17,7 @@ function clean(raw: unknown): DayDoc | null {
         ? l.sessionIds.filter((s): s is string => typeof s === 'string')
         : [],
       ticketKey: typeof l.ticketKey === 'string' ? l.ticketKey : undefined,
+      groupId: typeof l.groupId === 'string' ? l.groupId : undefined,
       createdAt: typeof l.createdAt === 'number' ? l.createdAt : Date.now()
     })
   }

@@ -67,6 +67,7 @@
   justify-content: space-between;
   gap: var(--space-8);
   padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
 }
 
 .chief-title {
@@ -262,7 +263,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-8) var(--space-16) var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-top: 1px solid var(--border);
 }
 
 .chief-box {
@@ -386,7 +388,6 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  border-top: 1px solid var(--border);
 }
 
 .chief-side {
@@ -486,4 +487,125 @@
 /* The box draws the focus ring, not the text inside it. */
 .chief-input:focus-visible {
   outline: none;
+}
+
+/* ---- messages from the chief ---- */
+
+/* The drawn chief: each message is a card, a question's edge tinted. */
+.chief-card {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.chief-card[data-chief-kind='question'] {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.chief-card[data-selected] {
+  border-color: var(--accent);
+}
+
+.chief-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.chief-card-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chief-card-head .chief-message-time {
+  margin-left: 0;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+/* What you said: a bubble on the right. */
+.chief-you {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.chief-message[aria-selected] {
+  cursor: pointer;
+}
+
+.chief-quote {
+  margin: var(--space-4) 0 0;
+  padding-left: var(--space-12);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.chief-done {
+  margin: 0;
+  padding: 0 var(--space-4);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+.chief-earlier {
+  align-self: flex-start;
+}
+
+.chief-pick {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.chief-pick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.chief-pick-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text-muted);
+}
+
+.chief-note a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.chief-note a:hover {
+  text-decoration: underline;
+}
+
+.chief-inbox-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.chief-inbox-link:hover {
+  text-decoration: underline;
 }

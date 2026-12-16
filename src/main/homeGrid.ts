@@ -27,12 +27,12 @@ export interface WidgetDef {
 }
 
 export const WIDGETS: Record<WidgetKind, WidgetDef> = {
-  today: { label: 'Today’s list', w: 2, h: 5, minW: 1, minH: 2 },
-  notes: { label: 'Notes', w: 2, h: 3, minW: 1, minH: 2 },
+  today: { label: 'Today’s list', w: 2, h: 5, minW: 2, minH: 3 },
+  notes: { label: 'Notes', w: 2, h: 3, minW: 2, minH: 2 },
   chief: { label: 'Chief', w: 2, h: 7, minW: 2, minH: 4 },
   needs: { label: 'Needs you', w: 2, h: 3, minW: 1, minH: 2 },
   working: { label: 'Working now', w: 2, h: 3, minW: 1, minH: 2 },
-  cycle: { label: 'This cycle', w: 2, h: 4, minW: 1, minH: 2 },
+  cycle: { label: 'This cycle', w: 2, h: 4, minW: 2, minH: 2 },
   saved: { label: 'Saved messages', w: 2, h: 3, minW: 1, minH: 2 }
 }
 

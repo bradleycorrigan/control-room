@@ -98,7 +98,7 @@
      right, by half the difference between the two groups' widths. An outer
      column only grows past its share when its content needs the room. */
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
   column-gap: var(--space-32);
   padding: 0 var(--space-8);
@@ -131,12 +131,6 @@
   padding-left: calc(88px - var(--space-8));
 }
 
-.app-titlebar-center {
-  display: flex;
-  justify-content: center;
-  min-width: 0;
-}
-
 .app-titlebar-right {
   display: flex;
   justify-content: flex-end;
@@ -150,13 +144,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  width: 100%;
-  max-width: 560px;
-  height: 34px;
+  width: 220px;
+  height: 30px;
   padding: 0 var(--space-8) 0 var(--space-12);
-  border: 1px solid var(--border);
+  border: none;
   border-radius: var(--radius-md);
-  background: var(--bg-sunken);
+  background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: var(--text-label-size);
@@ -170,7 +163,6 @@
 
 .app-titlebar-search-button:hover {
   background: var(--surface-raised);
-  border-color: var(--border-strong);
   color: var(--text);
 }
 
@@ -321,4 +313,43 @@
   flex: 0 0 36px;
   display: flex;
   align-items: center;
+}
+
+/* "N need you": the one accent control on the bar. Quiet when nothing needs you. */
+.app-titlebar-need {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 30px;
+  padding: 0 var(--space-12);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-label-size);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app-titlebar-need:hover {
+  background: var(--surface);
+}
+
+.app-titlebar-need--on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.app-titlebar-need--on:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.app-titlebar-need:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.app-titlebar-new {
+  gap: var(--space-4);
 }

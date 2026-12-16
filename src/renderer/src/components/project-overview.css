@@ -55,27 +55,35 @@
   background: var(--status-working);
 }
 
-.project-overview-links {
+.project-overview-folder {
   display: flex;
-  gap: var(--space-16);
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
 }
 
-.project-overview-links button {
+.project-overview-path {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
   background: none;
   border: none;
   padding: 0;
-  font: inherit;
-  font-size: var(--text-label-size);
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  color: var(--text-faint);
   cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-easing);
 }
 
-.project-overview-links button:hover {
-  color: var(--text);
+.project-overview-path:hover {
+  color: var(--text-muted);
 }
 
-.project-overview-links button:focus-visible {
+.project-overview-path:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);

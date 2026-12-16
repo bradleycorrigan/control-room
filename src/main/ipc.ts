@@ -73,6 +73,8 @@ import {
   addWorktreeExistingLocalBranch,
   addWorktreeExistingRemoteBranch,
   hasUncommittedChanges,
+  removeWorktreeClean,
+  forceDeleteBranch,
   listBranchesForCheckout,
   resolveRemoteBranch,
   getDefaultBranch,
@@ -83,7 +85,7 @@ import {
   headContainedIn,
   remoteTrackingRefExists
 } from './exec/git'
-import { sessionBranchSummary } from './exec/sessionGit'
+import { sessionBranchSummary, goneBranchSummary, cleanupLosses } from './exec/sessionGit'
 import {
   isWithinRoots,
   listFileTree,
@@ -1044,24 +1046,26 @@ export function registerIpcHandlers(): void {
     return gitPullFastForward(root)
   })
 
-  // Every session of the project with a branch of its own, newest first, in
-  // one call: the git questions run four at a time.
+  // Every session of the project with a branch of its own, in one call: the
+  // git questions run four at a time. A session whose folder is gone is still
+  // listed while its local branch exists, marked `worktreeGone`.
   ipcMain.handle('git:sessionBranches', async (_evt, projectId: string) => {
     const project = getState().projects.find((p) => p.id === projectId)
     if (!project) return []
-    const records = getState()
-      .sessions.filter(
-        (s) =>
-          s.projectId === projectId &&
-          !s.investigation &&
-          !s.deletedAt &&
-          !s.worktreeRemovedAt &&
-          s.worktreePath !== project.repoPath &&
-          existsSync(s.worktreePath)
-      )
-      .sort((a, b) => b.createdAt - a.createdAt)
-    return mapLimit(records, 4, async (s) => {
-      const sum = await sessionBranchSummary(s.worktreePath, project.baseRef)
+    const records = getState().sessions.filter(
+      (s) =>
+        s.projectId === projectId &&
+        !s.investigation &&
+        !s.deletedAt &&
+        s.branch &&
+        s.worktreePath !== project.repoPath
+    )
+    const rows = await mapLimit(records, 4, async (s) => {
+      const present = !s.worktreeRemovedAt && existsSync(s.worktreePath)
+      if (!present && !(await localBranchExists(project.repoPath, s.branch))) return null
+      const sum = present
+        ? await sessionBranchSummary(s.worktreePath, project.baseRef)
+        : await goneBranchSummary(project.repoPath, s.branch, project.baseRef)
       return {
         sessionId: s.id,
         title: s.title,
@@ -1074,10 +1078,87 @@ export function registerIpcHandlers(): void {
         forkedAt: sum.forkedAt,
         commitTimes: sum.commitTimes,
         behindBase: sum.behindBase,
+        inBase: sum.inBase,
+        worktreeGone: !present,
+        lastActivityAt: sum.lastActivityAt || s.createdAt,
         createdAt: s.createdAt
       }
     })
+    return rows.filter((r) => r !== null)
   })
+
+  // What closing out a session's worktree and branch would remove, and whether
+  // a session still has the folder open. Ids in, numbers out.
+  const cleanupTarget = (
+    sessionId: string
+  ):
+    | { error: string }
+    | {
+        project: Project
+        branch: string
+        dir: string | null
+        title: string
+        inUse: boolean
+      } => {
+    const record = getState().sessions.find((s) => s.id === sessionId)
+    const project = record && getState().projects.find((p) => p.id === record.projectId)
+    if (!record || !project) return { error: 'session not found' }
+    if (record.investigation || !record.branch || record.worktreePath === project.repoPath)
+      return { error: 'this checkout is not a session branch' }
+    if (
+      record.branch === project.baseRef ||
+      record.branch === project.baseRef.replace(/^origin\//, '')
+    )
+      return { error: `${record.branch} is the project's main branch` }
+    const target = record.worktreePath.replace(/\/+$/, '')
+    const sharing = getState().sessions.filter(
+      (s) => s.worktreePath.replace(/\/+$/, '') === target && !s.deletedAt
+    )
+    return {
+      project,
+      branch: record.branch,
+      dir:
+        !record.worktreeRemovedAt && existsSync(record.worktreePath) ? record.worktreePath : null,
+      title: record.title,
+      inUse: sharing.some((s) => !s.archivedAt && Boolean(s.tmuxWindowId))
+    }
+  }
+
+  ipcMain.handle('git:cleanupPreview', async (_evt, sessionId: string) => {
+    const t = cleanupTarget(sessionId)
+    if ('error' in t) return { ok: false, error: t.error }
+    const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch, t.project.baseRef)
+    return { ok: true, branch: t.branch, folder: t.dir !== null, inUse: t.inUse, ...losses }
+  })
+
+  // Removes the worktree folder (forced only when the person agreed to lose
+  // changes), then deletes the local branch, then retires the sessions that ran
+  // there. A session still open refuses unless the person agreed to close it.
+  ipcMain.handle(
+    'git:cleanup',
+    async (_evt, sessionId: string, opts: { discardChanges?: boolean; closeSession?: boolean }) => {
+      const t = cleanupTarget(sessionId)
+      if ('error' in t) return { ok: false, error: t.error }
+      if (t.inUse && !opts?.closeSession)
+        return { ok: false, inUse: true, error: 'A session is still open in this folder.' }
+      if (t.dir) {
+        const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch, t.project.baseRef)
+        if (losses.changed > 0 && !opts?.discardChanges)
+          return { ok: false, error: 'The folder has changes that were not confirmed as lost.' }
+        // Close the open session first: it holds the folder.
+        await retireSessionsInWorktree(t.dir)
+        const removal = opts?.discardChanges
+          ? await removeWorktreeFully(t.project, t.dir)
+          : await removeWorktreeClean(t.project.repoPath, t.dir)
+        if (!removal.ok) return { ok: false, error: removal.error }
+      }
+      if (await localBranchExists(t.project.repoPath, t.branch)) {
+        const del = await forceDeleteBranch(t.project.repoPath, t.branch)
+        if (!del.ok) return { ok: false, error: del.error }
+      }
+      return { ok: true }
+    }
+  )
 
   ipcMain.handle(
     'git:log',

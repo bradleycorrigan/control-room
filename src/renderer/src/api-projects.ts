@@ -173,3 +173,34 @@ export function onWorktreesTidied(
     fn(payload as { projectId: string; projectName: string; count: number })
   )
 }
+
+/** The default branch against origin, where it is checked out, and the clean copy's state. */
+export interface MainStatus {
+  branch: string
+  words: string
+  state: 'ok' | 'behind' | 'changed'
+  checkedOut: { path: string; isProject: boolean; sessionId: string | null } | null
+  clean: { exists: boolean; changes: number; behind: number }
+  recent: { sha: string; subject: string; authorName: string; authoredAt: number }[]
+}
+export type CleanMainMode = 'normal' | 'anyway' | 'discard'
+export interface CleanMainResult {
+  ok: boolean
+  error?: string
+  changes?: number
+}
+
+export function getMainStatus(projectId: string): Promise<MainStatus | null> {
+  return window.api.invoke<MainStatus | null>('main:status', projectId)
+}
+export function openCleanMain(projectId: string, mode?: CleanMainMode): Promise<CleanMainResult> {
+  return window.api.invoke<CleanMainResult>('main:open', projectId, mode)
+}
+export function updateCleanMain(projectId: string, mode?: CleanMainMode): Promise<CleanMainResult> {
+  return window.api.invoke<CleanMainResult>('main:update', projectId, mode)
+}
+
+/** Opens the project's own folder in the editor chosen in Settings. */
+export function openProjectInIde(projectId: string): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string }>('projects:openIde', projectId)
+}

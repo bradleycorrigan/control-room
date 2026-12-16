@@ -466,3 +466,97 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* ---- A project's own sidebar: back and name, sections, then branches ---- */
+.projects-rail-item--compact {
+  height: 28px;
+  flex: none;
+}
+
+.project-sidebar-head {
+  justify-content: flex-start;
+  padding-bottom: var(--space-8);
+}
+
+.project-sidebar-back {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.project-sidebar-back:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.project-sidebar-name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body-size);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.project-sidebar-gap {
+  height: var(--space-8);
+  flex: none;
+}
+
+.project-sidebar-state {
+  flex: none;
+  font-size: var(--text-caption-size);
+  color: var(--text-faint);
+}
+
+.project-sidebar-state[data-main-state='behind'] {
+  color: var(--status-working);
+}
+
+.project-sidebar-state[data-main-state='changed'] {
+  color: var(--status-attention);
+}
+
+.project-sidebar-caption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-8) var(--space-4);
+  color: var(--text-faint);
+  font-size: var(--text-meta-size);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.project-sidebar-caption-spacer {
+  flex: 1;
+}
+
+.project-sidebar-caption .cr-segmented {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+/* Small, and neutral when selected: it sits in a caption row, not a toolbar. */
+.project-sidebar-caption .cr-segmented__option {
+  height: 20px;
+  padding: 0 var(--space-8);
+  font-size: var(--text-caption-size);
+}
+
+.project-sidebar-caption .cr-segmented__option--selected {
+  background: var(--surface-raised);
+  color: var(--text);
+}

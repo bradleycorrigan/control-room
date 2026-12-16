@@ -131,13 +131,31 @@ export function registerChiefIpc(): void {
   })
 
   // A message you wrote, or a note ("Sent to ...").
-  ipcMain.handle('chief:append', (_evt, role: unknown, text: unknown, targets: unknown) => {
-    if ((role !== 'you' && role !== 'note') || typeof text !== 'string' || !text.trim()) return null
-    const t = targetsOf(targets)
-    return append(
-      makeMessage({ role, text: text.slice(0, MAX_TEXT), ...(t.length ? { targets: t } : {}) })
-    )
-  })
+  ipcMain.handle(
+    'chief:append',
+    (_evt, role: unknown, text: unknown, targets: unknown, link: unknown) => {
+      if ((role !== 'you' && role !== 'note') || typeof text !== 'string' || !text.trim())
+        return null
+      const t = targetsOf(targets)
+      const l = link as { word?: unknown; url?: unknown } | null
+      const linked =
+        l &&
+        typeof l.word === 'string' &&
+        typeof l.url === 'string' &&
+        /^https:\/\//.test(l.url) &&
+        text.includes(l.word)
+          ? { word: l.word, url: l.url }
+          : null
+      return append(
+        makeMessage({
+          role,
+          text: text.slice(0, MAX_TEXT),
+          ...(t.length ? { targets: t } : {}),
+          ...(linked ? { link: linked } : {})
+        })
+      )
+    }
+  )
 
   // A free question. Records the question, then the answer.
   ipcMain.handle('chief:ask', async (_evt, question: unknown): Promise<ChiefMessage | null> => {

@@ -226,6 +226,10 @@ writeFileSync(join(repoPath, 'src', 'index.js'), "console.log('staged change')\n
 git(['add', 'src/index.js'], repoPath)
 writeFileSync(join(repoPath, 'README.md'), '# fixture-project\n\nUnstaged edit for the Git tab.\n')
 writeFileSync(join(repoPath, 'NOTES.txt'), 'untracked file for the Git tab\n')
+// An untracked folder, like a copy of prod's dbt manifest: git lists it as
+// "prod-target/", and the Git tab must show its name, not a nameless row.
+mkdirSync(join(repoPath, 'prod-target'), { recursive: true })
+writeFileSync(join(repoPath, 'prod-target', 'manifest.json'), '{}\n')
 
 // Real worktrees for the sessions that need one on disk (Files/Git tabs
 // operate on the main checkout, but Overview lists these against `sessions`).
@@ -244,6 +248,10 @@ for (const [dirName, branch] of Object.entries(worktreeBranches)) {
   const wtPath = join(worktreeRoot, dirName)
   git(['worktree', 'add', '-q', '-b', `fixture/${branch}`, wtPath, 'main'], repoPath)
 }
+
+// The "missing" session's folder is gone but its branch is still here, and its
+// commits are already in main: the Git tab lists it as "Folder removed".
+git(['branch', 'fixture/missing', 'main~1'], repoPath)
 
 // One commit on the ready session's branch, so its Ship button shows. That
 // session is the one with an open pull request (CR_PR_FIXTURE), so the gate
@@ -295,6 +303,27 @@ for (const [dirName, branch] of Object.entries(worktreeBranches)) {
   git(['add', '-A'], wtPath)
   git(['commit', '-q', '-m', 'A long file, so the diff overflows'], wtPath)
   writeFileSync(join(wtPath, 'scratch.txt'), 'untracked scratch file\n')
+}
+
+// The Idle session finished with real work, and what real worktrees leave
+// around it, for the Review tab: two edited files and a new source file
+// (shown), tool folders and editor settings (hidden), and a private key
+// (a warning, never committed).
+{
+  const wtPath = join(worktreeRoot, 'feature-idle')
+  writeFileSync(join(wtPath, 'src', 'index.js'), "console.log('idle branch change')\n")
+  writeFileSync(join(wtPath, 'README.md'), '# fixture-project\n\nWhat the idle session wrote.\n')
+  writeFileSync(join(wtPath, 'src', 'helpers.js'), 'export const helper = () => 1\n')
+  for (const junk of [
+    '.venv/bin/python',
+    'prod-target/manifest.json',
+    '.vscode/settings.json',
+    '__pycache__/x.pyc'
+  ]) {
+    mkdirSync(dirname(join(wtPath, junk)), { recursive: true })
+    writeFileSync(join(wtPath, junk), 'junk\n')
+  }
+  writeFileSync(join(wtPath, 'omni_key.p8'), 'not a real key\n')
 }
 
 // A small dbt project on the errored session's branch, for the lineage panel,
@@ -372,6 +401,8 @@ interface RecordInput {
   dirName: string
   worktreePath: string
   claudeSessionId: string | null
+  /** Which project owns the session; the main fixture project when left out. */
+  projectId?: string
 }
 
 function record({
@@ -380,11 +411,12 @@ function record({
   branch,
   dirName,
   worktreePath,
-  claudeSessionId
+  claudeSessionId,
+  projectId
 }: RecordInput): Record<string, unknown> {
   return {
     id,
-    projectId: project.id,
+    projectId: projectId ?? project.id,
     title,
     branch,
     dirName,
@@ -500,6 +532,27 @@ const sessions = [
   ),
   // missing: registered, but the worktree directory was never created —
   // simulates `wtrm` running behind the app's back.
+  // Two busy sessions in the other projects, so the Orbit map has slices to
+  // draw. Their folders are plain directories, not git worktrees, so the
+  // main project's worktree lists keep their counts.
+  record({
+    id: 'fixture-rec-data-working',
+    projectId: 'fixture-long-name',
+    title: 'Data pipeline session',
+    branch: 'fixture/data-working',
+    dirName: 'other-data',
+    worktreePath: join(worktreeRoot, 'other-data'),
+    claudeSessionId: 'fixture-data-working'
+  }),
+  record({
+    id: 'fixture-rec-web-working',
+    projectId: 'fixture-web',
+    title: 'Web session',
+    branch: 'fixture/web-working',
+    dirName: 'other-web',
+    worktreePath: join(worktreeRoot, 'other-web'),
+    claudeSessionId: 'fixture-web-working'
+  }),
   record({
     id: 'fixture-rec-missing',
     title: 'Missing session',
@@ -515,7 +568,13 @@ const state = {
   // A second project whose name is long enough to stress the composer's chip
   // row. Every shot used "fixture-project", which is short enough that a row
   // too narrow for a real project name still looked fine.
-  projects: [project, { ...project, id: 'fixture-long-name', name: 'data-infrastructure' }],
+  // The three projects share one repo. Sessions are spread across them so the
+  // Orbit map has slices to draw; the rest stay on the main one.
+  projects: [
+    project,
+    { ...project, id: 'fixture-long-name', name: 'data-infrastructure' },
+    { ...project, id: 'fixture-web', name: 'web-app' }
+  ],
   sessions,
   settings: {
     hookPort: 47821,
@@ -627,6 +686,27 @@ sessionFile('idle', {
   status: 'idle',
   statusUpdatedAt: now - 8 * 60 * 1000,
   name: 'fixture-idle'
+})
+
+mkdirSync(join(worktreeRoot, 'other-data'), { recursive: true })
+mkdirSync(join(worktreeRoot, 'other-web'), { recursive: true })
+sessionFile('data-working', {
+  pid: 1,
+  sessionId: 'fixture-data-working',
+  cwd: join(worktreeRoot, 'other-data'),
+  startedAt: now - 12 * 60 * 1000,
+  status: 'busy',
+  statusUpdatedAt: now - 6000,
+  name: 'fixture-data-working'
+})
+sessionFile('web-working', {
+  pid: 1,
+  sessionId: 'fixture-web-working',
+  cwd: join(worktreeRoot, 'other-web'),
+  startedAt: now - 14 * 60 * 1000,
+  status: 'busy',
+  statusUpdatedAt: now - 7000,
+  name: 'fixture-web-working'
 })
 
 sessionFile('errored', {
@@ -981,6 +1061,9 @@ function claudeSaidMore(sessionId: string, lines: string[]): void {
       .join('\n') + '\n'
   )
 }
+claudeSaidMore('fixture-idle', [
+  '## Done\n\nRefunds now come through the subscription models, and the README says how. I added a helper for the amounts.'
+])
 claudeSaid('fixture-ready', [
   'Looking at the worktree tests first.',
   '## Done\n\nThe worktree tests pass now. I moved the fixture setup into `beforeEach` so each test gets a clean repo. Want me to open a PR?'

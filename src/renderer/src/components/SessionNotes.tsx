@@ -10,7 +10,7 @@ import './session-notes.css'
 /**
  * A session's own notes (⌘J): a small Markdown pane over the terminal or
  * chat. Saved with the session; the hover peek and the hand-off note show
- * them. [[DSD-718]] opens that ticket, [[session name]] opens that session.
+ * them. [[PROJ-101]] opens that ticket, [[session name]] opens that session.
  */
 export default function SessionNotes({
   record,
@@ -55,7 +55,7 @@ export default function SessionNotes({
         save={(text) => setSessionNotes(record.id, text)}
         heading="Notes"
         ariaLabel="Session notes, Markdown"
-        emptyText="Jot a decision, or what to check later. Link a ticket with [[DSD-718]]."
+        emptyText="Jot a decision, or what to check later. Link a ticket with [[PROJ-101]]."
         startEditing={(record.notes ?? '') === ''}
         onLink={follow}
         compact

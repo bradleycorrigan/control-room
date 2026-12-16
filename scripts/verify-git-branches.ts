@@ -4,6 +4,7 @@
 import type { SessionBranch, WorktreePullRequest } from '../src/renderer/src/api'
 import {
   branchGroup,
+  isMerged,
   branchStateWords,
   groupBranches,
   matchesFilter,
@@ -30,6 +31,9 @@ const branch = (over: Partial<SessionBranch>): SessionBranch => ({
   forkedAt: now - 5 * DAY,
   commitTimes: [],
   behindBase: 0,
+  inBase: false,
+  worktreeGone: false,
+  lastActivityAt: now - 5 * DAY,
   createdAt: now - 5 * DAY,
   ...over
 })
@@ -94,6 +98,22 @@ check(
   line.ticks.length > 0 &&
     line.ticks.length <= 6 &&
     line.ticks.every((t, i, a) => i === 0 || a[i - 1].t < t.t)
+)
+
+const gone = branch({ branch: 'gone', worktreeGone: true, changed: 0 })
+check('a gone folder sits in its own group', branchGroup(gone, undefined) === 'gone')
+check(
+  'a merged branch with nothing changed is quiet, even with commits to push',
+  branchGroup(branch({ branch: 'm', unpushed: 3 }), pr('MERGED')) === 'quiet' &&
+    isMerged(branch({ inBase: true }), undefined)
+)
+const older = branch({ branch: 'older', changed: 1, lastActivityAt: now - 9 * DAY })
+const newer = branch({ branch: 'newer', changed: 1, lastActivityAt: now - 1 * DAY })
+check(
+  'each group lists the most recent activity first',
+  groupBranches([older, newer], {})
+    .changed.map((b) => b.branch)
+    .join() === 'newer,older'
 )
 
 if (failures) {

@@ -668,8 +668,43 @@ export interface SessionBranch {
   commitTimes: number[]
   /** Commits on the base branch this branch doesn't have yet. */
   behindBase: number | null
+  /** All its commits are already in the main branch (and it is not just level with it). */
+  inBase: boolean
+  /** Its worktree folder is gone; the branch is still here. */
+  worktreeGone: boolean
+  /** The newer of its last commit and its last file edit, epoch ms. */
+  lastActivityAt: number
   /** When the session started, epoch ms. */
   createdAt: number
+}
+
+export interface CleanupPreview {
+  ok: boolean
+  error?: string
+  branch?: string
+  /** A folder is still there to remove. */
+  folder?: boolean
+  /** A session still has the folder open. */
+  inUse?: boolean
+  changed?: number
+  unpushed?: number
+}
+
+/** What cleaning up a session's worktree and branch would remove. */
+export function previewCleanup(sessionId: string): Promise<CleanupPreview> {
+  return window.api.invoke<CleanupPreview>('git:cleanupPreview', sessionId)
+}
+
+/** Removes the session's worktree folder and deletes its local branch. */
+export function cleanupSessionBranch(
+  sessionId: string,
+  opts: { discardChanges: boolean; closeSession: boolean }
+): Promise<{ ok: boolean; error?: string; inUse?: boolean }> {
+  return window.api.invoke<{ ok: boolean; error?: string; inUse?: boolean }>(
+    'git:cleanup',
+    sessionId,
+    opts
+  )
 }
 
 /** Every session of the project that has a branch of its own, with where it stands. */
@@ -1335,9 +1370,13 @@ export function pinArtifact(url: string, pin: boolean): Promise<void> {
 }
 export function createArtifactFolder(
   name: string,
-  parent: string | null
+  parent: string | null,
+  colour?: string
 ): Promise<FolderRow | null> {
-  return window.api.invoke<FolderRow | null>('artifacts:folder:create', name, parent)
+  return window.api.invoke<FolderRow | null>('artifacts:folder:create', name, parent, colour)
+}
+export function colourArtifactFolder(id: string, colour: string): Promise<void> {
+  return window.api.invoke('artifacts:folder:colour', id, colour)
 }
 export function renameArtifactFolder(id: string, name: string): Promise<void> {
   return window.api.invoke('artifacts:folder:rename', id, name)
@@ -1450,13 +1489,15 @@ export function onChiefChanged(
 export function addChiefMessage(
   role: 'you' | 'note',
   text: string,
-  sessionIds: string[] = []
+  sessionIds: string[] = [],
+  link?: { word: string; url: string }
 ): Promise<import('../../main/engine/chiefLogic').ChiefMessage | null> {
   return window.api.invoke(
     'chief:append',
     role,
     text,
-    sessionIds.map((sessionId) => ({ sessionId }))
+    sessionIds.map((sessionId) => ({ sessionId })),
+    link ?? null
   )
 }
 

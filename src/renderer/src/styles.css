@@ -725,3 +725,94 @@
     transition: none;
   }
 }
+
+/* The chief column: the right-hand frame sidebar Home docks the chief in. It sits
+   on the window frame like the left sidebar and the ticket column, with a gap
+   of frame between it and the main panel. */
+.chief-column {
+  position: relative;
+  display: flex;
+  flex: 0 0 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: flex-basis var(--motion-medium) var(--motion-easing);
+}
+
+.chief-column[data-chief-column='docked'],
+.chief-column[data-chief-column='collapsed'] {
+  padding-left: var(--space-8);
+}
+
+:root[data-sidebar-resizing] .chief-column {
+  transition: none;
+}
+
+.chief-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.chief-slot[hidden] {
+  display: none;
+}
+
+/* Drag the inner (left) edge. Same look as the sidebar's handle. */
+.chief-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color var(--motion-fast) var(--motion-easing);
+  z-index: var(--layer-raised);
+}
+
+.chief-resize-handle:hover,
+.chief-resize-handle:active {
+  background: var(--accent);
+}
+
+/* Folded: a thin strip with the waiting count and the name. */
+.chief-strip {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chief-strip:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.chief-strip-count {
+  font-size: var(--text-label-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.chief-strip-label {
+  writing-mode: vertical-rl;
+  font-size: var(--text-caption-size);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chief-resize-handle {
+    transition: none;
+  }
+}

@@ -5,9 +5,6 @@
   background: var(--term-bg);
   color: var(--term-fg);
 }
-.home-screen--term .day-dock {
-  border-left-color: color-mix(in srgb, var(--term-fg) 20%, transparent);
-}
 .day-column--term {
   max-width: 920px;
   gap: var(--space-24);
@@ -222,4 +219,55 @@
 .home-screen--term .day-notes-hint {
   font-family: var(--font-mono);
   color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+
+/* Build your own, in the terminal look: widgets lose their cards and set
+   their text in the same mono face and colours as the day above. */
+.home-screen--term .day-grid {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  line-height: 1.6;
+  color: var(--term-fg);
+}
+.home-screen--term .day-widget {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.home-screen--term .day-grid--editing .day-widget {
+  border: 1px dashed color-mix(in srgb, var(--term-fg) 30%, transparent);
+}
+.home-screen--term .day-widget-bar {
+  background: none;
+  border-bottom-color: color-mix(in srgb, var(--term-fg) 30%, transparent);
+}
+.home-screen--term .day-widget-handle,
+.home-screen--term .day-title,
+.home-screen--term .day-section-title,
+.home-screen--term .day-widget-empty,
+.home-screen--term .day-w-text,
+.home-screen--term .day-w-meta,
+.home-screen--term .day-line-text,
+.home-screen--term .day-key,
+.home-screen--term .chief,
+.home-screen--term .chief-title,
+.home-screen--term .chief-caption {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--term-fg);
+}
+.home-screen--term .day-widget-empty,
+.home-screen--term .day-w-meta,
+.home-screen--term .chief-caption {
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.home-screen--term button.day-w-row:hover {
+  background: var(--term-selection);
+}
+.home-screen--term .day-line:hover,
+.home-screen--term .day-line:focus-within {
+  background: var(--term-selection);
+}
+.home-screen--term .day-widget[data-widget='chief'] .chief {
+  background: none;
 }

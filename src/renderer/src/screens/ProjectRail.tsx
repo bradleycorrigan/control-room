@@ -1,4 +1,5 @@
 import { attentionRank, wantsYou, type Project, type LiveSession } from '../../../main/store/types'
+import { needsYou } from '../lib/needsYou'
 import { acknowledgeSession, addProject } from '../api'
 import Icon from '../components/primitives/Icon'
 import { IconButton } from '../components/primitives'
@@ -289,17 +290,6 @@ export default function ProjectRail({
       )}
     </div>
   )
-}
-
-/**
- * Whether a session belongs in the sidebar's "needs you" box. A question
- * always does. A finished turn does until you've read it, and never once the
- * session is marked done: it has nothing left to ask of you.
- */
-function needsYou(s: LiveSession): boolean {
-  if (s.status === 'needs_attention') return true
-  if (s.status !== 'ready' && s.status !== 'done') return false
-  return s.unread && !s.record?.archivedAt
 }
 
 /**

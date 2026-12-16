@@ -3,19 +3,23 @@
 import type { InboxItem } from '../src/main/engine/inboxEvents'
 import {
   addMessage,
+  buildThread,
   chiefKinds,
   dayKey,
   feedFromInbox,
+  handledLine,
   matchingSessions,
   mentionQuery,
   mergeTimeline,
   messageBody,
   parseChiefAnswer,
   parseMentions,
+  parseTicketRequest,
   pruneDays,
   sessionSummaryText,
   waitingOn,
-  type ChiefMessage
+  type ChiefMessage,
+  type FeedItem
 } from '../src/main/engine/chiefLogic'
 
 let failed = 0
@@ -40,26 +44,37 @@ const row = (over: Partial<InboxItem>): InboxItem => ({
   ...over
 })
 
+const msg = (id: string, at: number, role: ChiefMessage['role'] = 'you'): ChiefMessage => ({
+  id,
+  at,
+  role,
+  text: id
+})
+
 // ---- kinds ----
 const defaults = chiefKinds(undefined)
 check(
   'defaults: questions, errors and ready on; finished turns off',
   defaults.questions && defaults.errors && defaults.ready && !defaults.finished
 )
+const sess = (k: string): Partial<InboxItem> => ({ sessionKey: k, sessionId: k })
+const prRow = (over: Partial<InboxItem>): InboxItem =>
+  row({ kind: 'pr', sessionKey: 's-pr', sessionId: 's-pr', ...over })
 const items = [
-  row({ id: 'q', kind: 'question', at: 5, detail: 'Which table?' }),
-  row({ id: 'e', kind: 'failed', at: 4, detail: 'Stopped with an error' }),
-  row({ id: 'f-work', kind: 'finished', at: 3, sessionId: 'has-files' }),
-  row({ id: 'f-plain', kind: 'finished', at: 2, sessionId: 'no-files' }),
-  row({
+  row({ id: 'q', kind: 'question', at: 5, detail: 'Which table?', ...sess('a') }),
+  row({ id: 'e', kind: 'failed', at: 4, detail: 'Stopped with an error', ...sess('b') }),
+  row({ id: 'f-work', kind: 'finished', at: 3, ...sess('has-files') }),
+  row({ id: 'f-plain', kind: 'finished', at: 2, ...sess('no-files') }),
+  prRow({
     id: 'pr-ok',
-    kind: 'pr',
     at: 6,
     detail: 'Checks passing',
     prNumber: 12,
-    url: 'https://x/12'
+    url: 'https://x/12',
+    prReview: 'approved',
+    prChecks: 'passing'
   }),
-  row({ id: 'pr-merged', kind: 'pr', at: 7, detail: 'Merged', prNumber: 12 }),
+  row({ id: 'pr-merged', kind: 'pr', at: 7, detail: 'Merged', prNumber: 99, url: 'https://x/99' }),
   row({ id: 't', kind: 'ticket', at: 8, detail: 'Moved from A to B' })
 ]
 const ctx = { changedFiles: { 'has-files': 2 } }
@@ -68,8 +83,8 @@ const ids = (kinds = defaults): string =>
     .map((f) => `${f.id}:${f.kind}`)
     .join(',')
 check(
-  'the feed keeps questions, errors and ready, newest first, and drops other rows',
-  ids() === 'pr-ok:ready,q:question,e:error,f-work:ready',
+  'the feed keeps questions, errors, ready work and pull requests that need you, newest first',
+  ids() === 'pr-ok:pr,q:question,e:error,f-work:ready',
   ids()
 )
 check(
@@ -86,26 +101,182 @@ check(
   'a kind switched off leaves the feed',
   !ids({ ...defaults, errors: false }).includes('e:error') &&
     !ids({ ...defaults, questions: false }).includes('q:question') &&
-    !ids({ ...defaults, ready: false }).includes('ready')
+    !ids({ ...defaults, ready: false }).includes('pr')
 )
 check(
   'waiting is what is not handled yet',
   waitingOn(
     feedFromInbox(
-      [row({ id: 'a', kind: 'question' }), row({ id: 'b', kind: 'question', read: true })],
+      [
+        row({ id: 'a', kind: 'question', ...sess('x') }),
+        row({ id: 'b', kind: 'question', read: true, ...sess('y') })
+      ],
       ctx,
       defaults
     )
   ).length === 1
 )
 
-// ---- merging by time ----
-const msg = (id: string, at: number, role: ChiefMessage['role'] = 'you'): ChiefMessage => ({
-  id,
-  at,
-  role,
-  text: id
+// ---- one item per piece of work ----
+const url = 'https://x/1654'
+const dup = feedFromInbox(
+  [
+    prRow({
+      id: 'p1',
+      at: 1,
+      detail: 'Checks passing',
+      prNumber: 1654,
+      url,
+      prReview: 'approved',
+      prChecks: 'passing'
+    }),
+    prRow({
+      id: 'p2',
+      at: 2,
+      detail: 'Approved',
+      prNumber: 1654,
+      url,
+      prReview: 'approved',
+      prChecks: 'passing'
+    }),
+    prRow({
+      id: 'p3',
+      at: 3,
+      detail: 'Checks passing',
+      prNumber: 1654,
+      url,
+      prReview: 'approved',
+      prChecks: 'passing'
+    })
+  ],
+  ctx,
+  defaults
+)
+check(
+  'three events for one pull request are one item that stands for all three rows',
+  dup.length === 1 && dup[0].ids.join() === 'p1,p2,p3' && dup[0].pr === 'merge',
+  JSON.stringify(dup.map((d) => d.ids))
+)
+const sessionDup = feedFromInbox(
+  [
+    row({ id: 'sq', kind: 'question', at: 1, ...sess('s1') }),
+    row({ id: 'sf', kind: 'finished', at: 2, ...sess('s1') })
+  ],
+  ctx,
+  { ...defaults, finished: true }
+)
+check(
+  'a session that asked and then finished is one item, the later one',
+  sessionDup.length === 1 && sessionDup[0].kind === 'finished' && sessionDup[0].ids.length === 2
+)
+check(
+  'a pull request ready to merge and then merged is gone',
+  feedFromInbox(
+    [
+      prRow({ id: 'a', at: 1, detail: 'Checks passing', url, prNumber: 1, prReview: 'approved' }),
+      prRow({ id: 'b', at: 2, detail: 'Merged', url, prNumber: 1 })
+    ],
+    ctx,
+    defaults
+  ).length === 0
+)
+
+// ---- pull requests show only when you have something to do ----
+const need = (over: Partial<InboxItem>): string | null =>
+  feedFromInbox([prRow({ url, prNumber: 5, ...over })], ctx, defaults)[0]?.pr ?? null
+check(
+  'checks passing with no approval yet is not shown: it waits on someone else',
+  need({ detail: 'Checks passing', prReview: 'required', prChecks: 'passing' }) === null &&
+    need({ detail: 'Checks passing', prReview: null, prChecks: 'passing' }) === null
+)
+check(
+  'approved with checks passing is ready to merge, and approval after checks counts too',
+  need({ detail: 'Checks passing', prReview: 'approved', prChecks: 'passing' }) === 'merge' &&
+    need({ detail: 'Approved', prReview: 'approved', prChecks: 'passing' }) === 'merge'
+)
+check(
+  'approved while checks still run is not shown yet',
+  need({ detail: 'Approved', prReview: 'approved', prChecks: 'running' }) === null
+)
+check(
+  'failed checks and review comments are shown',
+  need({ detail: 'Checks failing', prChecks: 'failing' }) === 'failed' &&
+    need({ detail: 'Changes requested', prReview: 'changes' }) === 'comments'
+)
+
+// ---- the chat ----
+const day0 = new Date(2026, 11, 16, 12).getTime()
+const hour = 60 * 60 * 1000
+const asItem = (over: Partial<FeedItem>): FeedItem => ({
+  id: 'i',
+  ids: ['i'],
+  kind: 'question',
+  pr: null,
+  at: day0 - hour,
+  title: 'Grants',
+  detail: 'Which table?',
+  sessionKey: 'g',
+  sessionId: 'g',
+  url: null,
+  prNumber: null,
+  handled: false,
+  ...over
 })
+const readyPr = (n: number, handled = false): FeedItem =>
+  asItem({
+    id: `pr${n}`,
+    ids: [`pr${n}`],
+    kind: 'pr',
+    pr: 'merge',
+    prNumber: n,
+    url: `https://x/${n}`,
+    title: `PR ${n}`,
+    handled,
+    at: day0 - hour + n
+  })
+const thread = buildThread(
+  [
+    readyPr(1654),
+    readyPr(1655),
+    readyPr(1656),
+    readyPr(1659),
+    asItem({ id: 'q1', at: day0 - 2 * hour }),
+    asItem({ id: 'q2', ids: ['q2'], title: 'Done one', handled: true, at: day0 - 3 * hour }),
+    asItem({ id: 'old1', ids: ['old1'], title: 'Yesterday', at: day0 - 26 * hour }),
+    asItem({ id: 'old2', ids: ['old2'], title: 'Old handled', handled: true, at: day0 - 27 * hour })
+  ],
+  [msg('m1', day0 - 30 * 60_000, 'chief')],
+  day0
+)
+check(
+  'the chat starts with one "Earlier" block holding only yesterday’s unhandled items',
+  thread[0].type === 'earlier' && thread[0].items.map((i) => i.id).join() === 'old1',
+  thread.map((t) => t.type).join()
+)
+const group = thread.find((t) => t.type === 'prs')
+check(
+  'four ready pull requests are one block, in number order',
+  group?.type === 'prs' &&
+    group.items.map((i) => i.prNumber).join() === '1654,1655,1656,1659' &&
+    thread.filter((t) => t.type === 'prs').length === 1
+)
+check(
+  'what you handled today is one line; handled items from earlier days are left out',
+  thread.filter((t) => t.type === 'done').length === 1 &&
+    handledLine(asItem({ title: 'grants', handled: true })) === '✓ Answered grants' &&
+    !thread.some((t) => t.type === 'earlier' && t.items.some((i) => i.id === 'old2'))
+)
+check(
+  'blocks and messages run oldest first after "Earlier"',
+  thread.slice(1).every((t, i, all) => i === 0 || all[i - 1].at <= t.at),
+  thread.map((t) => t.type).join()
+)
+check(
+  'a handled pull request adds no line of its own',
+  buildThread([readyPr(1, true)], [], day0).length === 0
+)
+
+// ---- merging by time ----
 const merged = mergeTimeline(feedFromInbox(items, ctx, defaults), [msg('m1', 3.5), msg('m2', 10)])
 check(
   'the feed and the conversation merge oldest first',
@@ -131,6 +302,41 @@ check(
 check(
   'pruneDays drops what is older than the window',
   Object.keys(pruneDays(kept, now + 3 * day)).length === 1
+)
+
+// ---- asking for a ticket ----
+const tsess = [
+  { sessionId: 'g', title: 'Grants' },
+  { sessionId: 's', title: 'Stripe refunds' }
+]
+check(
+  '"make a ticket for ..." takes the rest as the title',
+  parseTicketRequest('make a ticket for the stripe refunds rename', tsess)?.title ===
+    'The stripe refunds rename'
+)
+check(
+  '"ticket: ..." works, and so does "create a ticket to ..."',
+  parseTicketRequest('ticket: fix grants on restricted models', tsess)?.title ===
+    'Fix grants on restricted models' &&
+    parseTicketRequest('Please create a ticket to fix it', tsess)?.title === 'Fix it'
+)
+const named = parseTicketRequest(
+  'make a ticket for the rename on the stripe refunds session',
+  tsess
+)
+check(
+  'a named session is linked and leaves the title',
+  named?.session?.sessionId === 's' && named.title === 'The rename',
+  JSON.stringify(named)
+)
+check(
+  'an @name links too',
+  parseTicketRequest('ticket: fix it @grants', tsess)?.session?.sessionId === 'g'
+)
+check(
+  'other messages and an empty ask are not ticket requests',
+  parseTicketRequest('which ticket is blocked?', tsess) === null &&
+    parseTicketRequest('make a ticket', tsess) === null
 )
 
 // ---- @names ----

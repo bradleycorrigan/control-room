@@ -326,6 +326,7 @@ const PAGE_SHARDS = [
     'Chat view',
     'Saved messages',
     'Message search',
+    'Command palette search',
     'Command palette and title bar',
     'Ticket panel fields',
     'Ticket sidebar'
@@ -339,6 +340,8 @@ const PAGE_SHARDS = [
     'Projects tidy',
     'Rules tab',
     'Git tab',
+    'Git tab clean-up',
+    'Project sidebar',
     'Review queue',
     'Chief',
     'Skills: sections',

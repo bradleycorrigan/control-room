@@ -12,6 +12,7 @@ import {
   layoutOrbit,
   neighbour,
   relatedTo,
+  relatedWhy,
   ringOf,
   type OrbitInput
 } from '../src/renderer/src/lib/orbit'
@@ -41,21 +42,26 @@ check(
   'working and shell are the middle ring',
   ringOf('working') === 'working' && ringOf('shell') === 'working'
 )
+const NOW = 1_000_000_000_000
+const OLD = NOW - 2 * 60 * 60_000
 check(
-  'done, idle, ready, stopped are the outer ring',
-  (['done', 'idle', 'ready', 'stopped'] as SessionStatus[]).every((s) => ringOf(s) === 'quiet')
+  'your turn (done, idle, ready) is the inner ring while fresh, quiet once old',
+  (['done', 'idle', 'ready'] as SessionStatus[]).every(
+    (s) => ringOf(s, NOW - 60_000, NOW) === 'needs' && ringOf(s, OLD, NOW) === 'quiet'
+  )
 )
+check('stopped is the outer ring', ringOf('stopped') === 'quiet')
 
 const items: OrbitInput[] = [
   mk('a1', 'alpha', 'needs_attention', { ticketKey: 'PROJ-1', branch: 'fix/one' }),
   mk('a2', 'alpha', 'working', { ticketKey: 'PROJ-1' }),
-  mk('a3', 'alpha', 'done'),
+  mk('a3', 'alpha', 'done', { activityAt: OLD }),
   mk('b1', 'beta', 'errored', { branch: 'fix/one' }),
   mk('b2', 'beta', 'working'),
-  mk('b3', 'beta', 'idle'),
+  mk('b3', 'beta', 'idle', { activityAt: OLD }),
   mk('c1', 'gamma', 'stopped')
 ]
-const lay = layoutOrbit(items)
+const lay = layoutOrbit(items, NOW)
 const at = (l: typeof lay, k: string): (typeof lay)['placed'][number] =>
   l.placed.find((p) => p.key === k)!
 const dist = (p: { x: number; y: number }): number => Math.hypot(p.x, p.y)
@@ -87,9 +93,10 @@ check(
 const crowd: OrbitInput[] = []
 for (let i = 0; i < 30; i++)
   crowd.push(mk(`w${String(i).padStart(2, '0')}`, 'alpha', 'working', { events: i * 3 }))
-for (let i = 0; i < 20; i++) crowd.push(mk(`q${String(i).padStart(2, '0')}`, 'beta', 'done'))
+for (let i = 0; i < 20; i++)
+  crowd.push(mk(`q${String(i).padStart(2, '0')}`, 'beta', 'done', { activityAt: OLD }))
 for (let i = 0; i < 6; i++) crowd.push(mk(`n${i}`, 'beta', 'needs_attention'))
-const big = layoutOrbit(crowd)
+const big = layoutOrbit(crowd, NOW)
 let minGap = Infinity
 for (let i = 0; i < big.placed.length; i++)
   for (let j = i + 1; j < big.placed.length; j++) {
@@ -99,20 +106,12 @@ for (let i = 0; i < big.placed.length; i++)
   }
 check('no two dots touch, even crowded', minGap > 0, `closest gap ${minGap.toFixed(1)}`)
 
-// Titles that show never touch a dot or each other.
-const shown = big.placed.filter((p) => p.label)
-check(
-  'some titles show in a crowd, not all',
-  shown.length > 0 && shown.length < big.placed.length,
-  `${shown.length}`
-)
-const alone = layoutOrbit([mk('x', 'alpha', 'working')])
-check('a lone session shows its title', alone.placed[0]!.label)
-
 // Stable: another project's session changing status moves nothing outside its own cells.
-const before = layoutOrbit(items)
-const changed = items.map((i) => (i.key === 'b2' ? { ...i, status: 'done' as SessionStatus } : i))
-const after = layoutOrbit(changed)
+const before = layoutOrbit(items, NOW)
+const changed = items.map((i) =>
+  i.key === 'b2' ? { ...i, status: 'done' as SessionStatus, activityAt: OLD } : i
+)
+const after = layoutOrbit(changed, NOW)
 const moved = items.filter((i) => {
   const p = at(before, i.key)
   const q = at(after, i.key)
@@ -127,8 +126,8 @@ check(
   'wedges stay put when a status changes',
   JSON.stringify(before.wedges) === JSON.stringify(after.wedges)
 )
-check('same input, same layout', JSON.stringify(layoutOrbit(items)) === JSON.stringify(before))
-const reordered = layoutOrbit([...items].reverse())
+check('same input, same layout', JSON.stringify(layoutOrbit(items, NOW)) === JSON.stringify(before))
+const reordered = layoutOrbit([...items].reverse(), NOW)
 check(
   'input order does not matter',
   JSON.stringify(reordered.placed.map((p) => [p.key, p.x, p.y]).sort()) ===
@@ -145,6 +144,15 @@ check(
 // Related sessions and arrow keys.
 check('related: same ticket or same branch', relatedTo(items, 'a1').sort().join() === 'a2,b1')
 check('related: none when nothing is shared', relatedTo(items, 'c1').length === 0)
+check(
+  'related lines say why',
+  relatedWhy(items, 'a1').find((r) => r.key === 'a2')?.why === 'shares PROJ-1' &&
+    relatedWhy(items, 'a1').find((r) => r.key === 'b1')?.why === 'same branch'
+)
+check(
+  'dot size spans a real range: a busy session is at least twice the width of a quiet one',
+  dotRadius(60) >= dotRadius(0) * 2
+)
 const right = neighbour(lay.placed, 'a1', 'right')
 check(
   'arrow keys find a neighbour or stop at the edge',

@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { LiveSession, Project, SessionRecord } from '../../../main/store/types'
-import Tabs, { type TabItem } from '../components/Tabs'
 import {
   Button,
   Disclosure,
-  Icon,
-  IconButton,
   Input,
   Row,
   SegmentedControl,
@@ -13,6 +10,11 @@ import {
   useConfirm
 } from '../components/primitives'
 import GitTab from './tabs/GitTab'
+import MainTab from './tabs/MainTab'
+import { BranchGraph, type CheckoutPick } from './tabs/GitBranches'
+import ProjectSidebar, { type ProjectPane } from './ProjectSidebar'
+import { useProjectBranches } from '../state/useProjectBranches'
+import { useStoredState } from '../state/useStoredState'
 import FilesTab from './tabs/FilesTab'
 import SkillsTab from './tabs/SkillsTab'
 import RulesTab from './tabs/RulesTab'
@@ -32,6 +34,8 @@ import { useTicketKeys } from '../state/useTicketKeys'
 import { formatHomePath } from '../lib/format-path'
 import { relativeTime } from '../lib/format-time'
 import {
+  getMainStatus,
+  openProjectInIde,
   getProjectDefaultBranch,
   revealProjectInFinder,
   undoWorktreeTidy,
@@ -43,6 +47,9 @@ import ProjectNotes from '../components/ProjectNotes'
 import { useWorktreeSizes } from '../state/useWorktreeSizes'
 import {
   createSession,
+  getGitStatus,
+  listRules,
+  listSkills,
   listAllWorktrees,
   adoptWorktree,
   removeWorktree,
@@ -55,14 +62,6 @@ import {
   type WorktreeDefaultsPatch
 } from '../api'
 import type { PushToast } from '../state/useToasts'
-
-const TABS: TabItem[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'git', label: 'Git' },
-  { id: 'files', label: 'Files' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'rules', label: 'Rules' }
-]
 
 function isLive(status: LiveSession['status']): boolean {
   return status !== 'stopped' && status !== 'missing'
@@ -85,6 +84,14 @@ interface Props {
   onOpenTicket?: (key: string, list?: string[]) => void
 }
 
+// What the shot harness and the Overview's links call a pane.
+function toPane(id: string | undefined): ProjectPane {
+  if (id === 'git') return 'branch'
+  return ['main', 'overview', 'files', 'skills', 'rules', 'branch', 'graph'].includes(id ?? '')
+    ? (id as ProjectPane)
+    : 'overview'
+}
+
 export default function ProjectDetail({
   project,
   sessions,
@@ -97,111 +104,159 @@ export default function ProjectDetail({
   initialTab,
   initialHistoryTab
 }: Props): React.JSX.Element {
-  const homeDir = useHomeDir()
-  const displayPath = formatHomePath(project.repoPath, homeDir)
-
-  const handleCopyPath = (): void => {
-    void navigator.clipboard
-      .writeText(project.repoPath)
-      .then(() => {
-        pushToast('Copied')
-      })
-      .catch(() => {
-        pushToast('Could not copy the path')
-      })
+  // What the page shows, and which branch when it shows one: both remembered
+  // per project.
+  const [storedPane, setStoredPane] = useStoredState<ProjectPane>(
+    `cr:project-pane:${project.id}`,
+    'overview'
+  )
+  const [storedPick, setStoredPick] = useStoredState<string>(
+    `cr:project-branch:${project.id}`,
+    'project'
+  )
+  const [pane, setPaneState] = useState<ProjectPane>(initialTab ? toPane(initialTab) : storedPane)
+  const setPane = (next: ProjectPane): void => {
+    setPaneState(next)
+    setStoredPane(next)
   }
-
-  const handleReveal = async (): Promise<void> => {
-    const error = await revealProjectInFinder(project.id)
-    if (error) pushToast(error)
-  }
-
-  const [activeTab, setActiveTab] = useState(initialTab ?? 'overview')
   // Only used by the dev shot harness: when a caller re-renders this screen
-  // with a different `initialTab` for the same project (switching which shot
-  // screen is being captured), follow it rather than staying stuck on
-  // whichever tab was active first. Adjusted during render (React's own
-  // pattern for "state derived from a changed prop") rather than an effect,
-  // so it never causes an extra commit.
+  // with a different `initialTab` for the same project, follow it. Adjusted
+  // during render (React's own pattern for state derived from a changed
+  // prop) so it never causes an extra commit.
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab)
   if (initialTab !== prevInitialTab) {
     setPrevInitialTab(initialTab)
-    setActiveTab(initialTab ?? 'overview')
+    setPaneState(toPane(initialTab))
   }
+  const pick: CheckoutPick =
+    storedPick === 'project' ? { kind: 'project' } : { kind: 'session', id: storedPick }
+  const setPick = (next: CheckoutPick): void =>
+    setStoredPick(next.kind === 'project' ? 'project' : next.id)
+
+  const { branches, prs, cleaning, cleanUp, confirmNode } = useProjectBranches(project.id, {
+    pushToast,
+    onSessionsChanged,
+    // A branch you just cleaned up is no longer a page to show.
+    onCleaned: (id) => {
+      if (pick.kind === 'session' && pick.id === id) setPick({ kind: 'project' })
+    }
+  })
+  // A remembered branch that is gone falls back to the project's own checkout.
+  const pickGone =
+    pick.kind === 'session' && branches !== null && !branches.some((b) => b.sessionId === pick.id)
+  const shownPick: CheckoutPick = pickGone ? { kind: 'project' } : pick
+
+  // Counts for the sidebar rows and the default branch's words, read again
+  // whenever the page changes, since adding a rule or moving main changes them.
+  const [counts, setCounts] = useState<{ skills: number | null; rules: number | null }>({
+    skills: null,
+    rules: null
+  })
+  const [mainRead, setMainRead] = useState<{
+    words: string
+    state: 'ok' | 'behind' | 'changed'
+  } | null>(null)
+  const [projectChanged, setProjectChanged] = useState<number | null>(null)
+  const readMain = (): void => {
+    void getMainStatus(project.id)
+      .then((m) => setMainRead(m ? { words: m.words, state: m.state } : null))
+      .catch(() => undefined)
+  }
+  useEffect(() => {
+    let cancelled = false
+    void Promise.all([
+      listSkills(project.id).catch(() => null),
+      listRules(project.id).catch(() => null)
+    ]).then(([skills, rules]) => {
+      if (!cancelled) setCounts({ skills: skills?.length ?? null, rules: rules?.length ?? null })
+    })
+    void getGitStatus(project.id)
+      .then((r) => {
+        if (!cancelled) setProjectChanged(r ? r.files.length : null)
+      })
+      .catch(() => undefined)
+    readMain()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, pane])
+
+  const [now] = useState(() => Date.now())
+  const openBranchSession = (id: string): void => onOpenSession(`record:${id}`)
 
   return (
-    <div className="project-detail">
-      <div className="project-detail-header">
-        <button
-          type="button"
-          className="project-detail-back"
-          onClick={onBack}
-          title="Back to projects"
-          aria-label="Back to projects"
-        >
-          ←
-        </button>
-        <span className="project-detail-folder" aria-hidden="true">
-          <Icon name={project.id === 'general' ? 'Terminal' : 'Folder'} size={16} />
-        </span>
-        <div className="project-detail-title">
-          <h2>{project.name}</h2>
-          <span className="project-detail-path-row">
-            <button
-              type="button"
-              className="project-detail-path"
-              onClick={handleCopyPath}
-              title={`${project.repoPath} - click to copy`}
-            >
-              <bdi>{displayPath}</bdi>
-            </button>
-            <IconButton
-              icon="FolderOpen"
-              label="Reveal in Finder"
-              size={28}
-              variant="ghost"
-              onClick={handleReveal}
+    <div className="project-detail" data-pane={pane}>
+      {confirmNode}
+      <ProjectSidebar
+        projectName={project.name}
+        pane={pane}
+        onPane={setPane}
+        onBack={onBack}
+        counts={counts}
+        mainWords={mainRead?.words ?? null}
+        mainState={mainRead?.state ?? null}
+        branches={branches}
+        prs={prs}
+        pick={shownPick}
+        onPick={setPick}
+        projectChanged={projectChanged}
+        onOpenSession={openBranchSession}
+        onCleanUp={(id) => void cleanUp(id)}
+      />
+
+      <div className="project-detail-pane">
+        {pane === 'overview' && (
+          <div className="project-detail-body project-detail-scroll">
+            <OverviewTab
+              project={project}
+              sessions={sessions}
+              onSessionsChanged={onSessionsChanged}
+              onProjectsChanged={onProjectsChanged}
+              onOpenSession={onOpenSession}
+              pushToast={pushToast}
+              onOpenTicket={onOpenTicket}
+              initialHistoryTab={initialHistoryTab}
             />
-          </span>
-        </div>
-      </div>
-
-      <Tabs tabs={TABS} activeId={activeTab} onSelect={setActiveTab} />
-
-      <div className="project-detail-body">
-        {activeTab === 'overview' && (
-          <OverviewTab
-            project={project}
-            sessions={sessions}
-            onSessionsChanged={onSessionsChanged}
-            onProjectsChanged={onProjectsChanged}
-            onOpenSession={onOpenSession}
-            pushToast={pushToast}
-            onOpenTicket={onOpenTicket}
-            initialHistoryTab={initialHistoryTab}
-            onOpenTab={setActiveTab}
-          />
+          </div>
         )}
-        {activeTab === 'git' && (
-          <GitTab
+        {pane === 'main' && (
+          <MainTab
             projectId={project.id}
-            projectPath={project.repoPath}
             pushToast={pushToast}
-            onOpenSession={(id) => onOpenSession(`record:${id}`)}
-            // Every session of this project that has a branch of its own —
-            // which is every one started on a worktree.
-            worktrees={sessions
-              .filter((s) => s.record && s.record.projectId === project.id && s.record.branch)
-              .map((s) => ({
-                id: s.record!.id,
-                title: s.record!.title,
-                branch: s.record!.branch
-              }))}
+            onOpenSession={openBranchSession}
+            onChanged={readMain}
           />
         )}
-        {activeTab === 'files' && <FilesTab projectId={project.id} />}
-        {activeTab === 'skills' && <SkillsTab projectId={project.id} pushToast={pushToast} />}
-        {activeTab === 'rules' && <RulesTab projectId={project.id} pushToast={pushToast} />}
+        {pane === 'branch' && (
+          <GitTab
+            key={shownPick.kind === 'project' ? 'project' : shownPick.id}
+            projectId={project.id}
+            sessionId={shownPick.kind === 'session' ? shownPick.id : undefined}
+            branches={branches}
+            prs={prs}
+            cleaning={cleaning}
+            onCleanUp={(id) => void cleanUp(id)}
+            pushToast={pushToast}
+            onOpenSession={openBranchSession}
+          />
+        )}
+        {pane === 'graph' && (
+          <div className="project-detail-scroll project-detail-graph">
+            <BranchGraph
+              branches={branches}
+              prs={prs}
+              now={now}
+              onPick={(id) => {
+                setPick({ kind: 'session', id })
+                setPane('branch')
+              }}
+            />
+          </div>
+        )}
+        {pane === 'files' && <FilesTab projectId={project.id} />}
+        {pane === 'skills' && <SkillsTab projectId={project.id} pushToast={pushToast} />}
+        {pane === 'rules' && <RulesTab projectId={project.id} pushToast={pushToast} />}
       </div>
     </div>
   )
@@ -215,8 +270,7 @@ function OverviewTab({
   onOpenSession,
   pushToast,
   onOpenTicket,
-  initialHistoryTab,
-  onOpenTab
+  initialHistoryTab
 }: {
   project: Project
   sessions: LiveSession[]
@@ -226,7 +280,6 @@ function OverviewTab({
   pushToast: PushToast
   onOpenTicket?: (key: string, list?: string[]) => void
   initialHistoryTab?: 'recent' | 'cli'
-  onOpenTab: (id: 'git' | 'files' | 'skills' | 'rules') => void
 }): React.JSX.Element {
   const worktreeHomeDir = useHomeDir()
   const [confirmNode, confirm] = useConfirm()
@@ -496,7 +549,23 @@ function OverviewTab({
           projectSessions.filter((s) => s.alive && s.status !== 'shell' && isLive(s.status)).length
         }
         lastActivityAt={lastActivityAt}
-        onOpenTab={onOpenTab}
+        path={formatHomePath(project.repoPath, worktreeHomeDir)}
+        onCopyPath={() => {
+          void navigator.clipboard
+            .writeText(project.repoPath)
+            .then(() => pushToast('Copied'))
+            .catch(() => pushToast('Could not copy the path'))
+        }}
+        onReveal={() => {
+          void revealProjectInFinder(project.id).then((error) => {
+            if (error) pushToast(error)
+          })
+        }}
+        onOpenInEditor={() => {
+          void openProjectInIde(project.id).then((r) => {
+            if (!r.ok) pushToast(r.error ?? 'Could not open the editor.')
+          })
+        }}
       />
 
       {/* The same composer as Home and the New session sheet, locked to this

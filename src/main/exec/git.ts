@@ -25,7 +25,23 @@ export interface GitWorktree {
   prunable: boolean
 }
 
-export async function listWorktrees(repoPath: string): Promise<GitWorktree[]> {
+/** The folder under `<project>.worktrees` that holds the project's clean copy of main. */
+export const CLEAN_MAIN_DIR = '_main'
+
+/** True for the app's own clean-main worktree, which is never a session's. */
+export function isCleanMainPath(path: string): boolean {
+  return path.endsWith(`.worktrees/${CLEAN_MAIN_DIR}`)
+}
+
+/**
+ * Every worktree git lists. The clean-main worktree (see exec/cleanMain.ts) is
+ * left out unless asked for, so it never shows as a stray worktree in the
+ * overview, the clean-up dialog or the tidy job.
+ */
+export async function listWorktrees(
+  repoPath: string,
+  opts: { withCleanMain?: boolean } = {}
+): Promise<GitWorktree[]> {
   const res = await run('git', ['-C', repoPath, 'worktree', 'list', '--porcelain'])
   if (res.code !== 0) return []
 
@@ -63,7 +79,7 @@ export async function listWorktrees(repoPath: string): Promise<GitWorktree[]> {
   }
   push()
 
-  return worktrees
+  return opts.withCleanMain ? worktrees : worktrees.filter((w) => !isCleanMainPath(w.path))
 }
 
 export async function branchOfWorktree(worktreePath: string): Promise<string | null> {

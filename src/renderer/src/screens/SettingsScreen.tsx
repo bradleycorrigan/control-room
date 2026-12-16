@@ -384,7 +384,7 @@ export default function SettingsScreen({
               </Item>
               <Item
                 label="Look"
-                note="Terminal draws the day and the chief as text. It applies to the document."
+                note="Terminal draws Home as monospace text, in the day and in your own widgets."
               >
                 <SegmentedControl
                   value={settings.homeLook ?? 'standard'}

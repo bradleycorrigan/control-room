@@ -14,6 +14,7 @@ import { resolveClaudeBinary } from './exec/claude'
 import { readSessionActivity } from './exec/sessionActivity'
 import {
   addArtifact,
+  colourArtifactFolder,
   createArtifactFolder,
   deleteArtifactFolder,
   fileArtifacts,
@@ -78,6 +79,8 @@ import {
   type MergeMethod
 } from './exec/prActions'
 import { currentBranch } from './engine/sessionBranch'
+import { isSecretPath } from './exec/reviewFilter'
+import { discardChanges, moveChangesToNewBranch, reviewBranchState } from './exec/reviewBranch'
 import { capturePane, chooseOption, deliverPrompt, interruptPane } from './exec/tmux'
 import {
   parseActivity,
@@ -262,9 +265,16 @@ export function registerSessionsIpc(): void {
   ipcMain.handle('artifacts:pin', (_evt, url: unknown, pin: unknown) => {
     if (str(url)) pinArtifact(url, pin !== false)
   })
-  ipcMain.handle('artifacts:folder:create', (_evt, name: unknown, parent: unknown) =>
-    str(name) ? createArtifactFolder(name, str(parent) ? parent : null) : null
+  ipcMain.handle(
+    'artifacts:folder:create',
+    (_evt, name: unknown, parent: unknown, colour: unknown) =>
+      str(name)
+        ? createArtifactFolder(name, str(parent) ? parent : null, str(colour) ? colour : undefined)
+        : null
   )
+  ipcMain.handle('artifacts:folder:colour', (_evt, id: unknown, colour: unknown) => {
+    if (str(id) && str(colour)) colourArtifactFolder(id, colour)
+  })
   ipcMain.handle('artifacts:folder:rename', (_evt, id: unknown, name: unknown) => {
     if (str(id) && str(name)) renameArtifactFolder(id, name)
   })
@@ -333,6 +343,79 @@ export function registerSessionsIpc(): void {
       if (numbers.length > 0) out[record.id] = numbers
     }
     return out
+  })
+
+  // Which of these sessions already have an open pull request, on their own
+  // branch or in another repo. Those wait on other people, not on you.
+  ipcMain.handle('sessions:withOpenPr', async (_evt, ids: string[]): Promise<string[]> => {
+    const wanted = Array.isArray(ids) ? ids : []
+    const records = getState().sessions.filter((s) => wanted.includes(s.id))
+    const open = await Promise.all(
+      records.map(async (record) => {
+        const branch = record.investigation ? null : await currentBranch(record)
+        const [own, linked] = await Promise.all([
+          branch ? pullRequestFor(record.id, record.worktreePath, branch) : Promise.resolve(null),
+          linkedPullRequests(prLinksOf(record))
+        ])
+        const ownOpen = own !== null && own.state === 'OPEN'
+        // A linked PR gh couldn't read (state null) still counts as open.
+        const linkedOpen = linked.some((l) => l.state !== 'MERGED' && l.state !== 'CLOSED')
+        return ownOpen || linkedOpen ? record.id : null
+      })
+    )
+    return open.filter((id): id is string => id !== null)
+  })
+
+  // Review: where each branch stands against the default branch.
+  ipcMain.handle('review:branchStates', async (_evt, ids: string[]) => {
+    const out: Record<string, Awaited<ReturnType<typeof reviewBranchState>>> = {}
+    const wanted = Array.isArray(ids) ? ids : []
+    await Promise.all(
+      getState()
+        .sessions.filter((s) => wanted.includes(s.id))
+        .map(async (record) => {
+          const project = getState().projects.find((p) => p.id === record.projectId)
+          const branch = record.investigation ? null : await currentBranch(record)
+          const pr = branch ? await pullRequestFor(record.id, record.worktreePath, branch) : null
+          out[record.id] = await reviewBranchState(
+            record.worktreePath,
+            project?.baseRef ?? 'origin/main',
+            branch,
+            pr ? { state: pr.state, number: pr.number } : null
+          )
+        })
+    )
+    return out
+  })
+
+  // The two ways out for edits left on a merged branch. Same path rules as commitPush.
+  const reviewPaths = (
+    id: string,
+    paths: unknown
+  ): { record: SessionRecord; paths: string[] } | string => {
+    const record = getState().sessions.find((s) => s.id === id)
+    if (!record) return 'Session not found.'
+    if (!Array.isArray(paths) || paths.length === 0) return 'Nothing to change.'
+    if (paths.some((p) => typeof p !== 'string' || !resolveProjectPath([record.worktreePath], p))) {
+      return "A file is outside this session's worktree."
+    }
+    return { record, paths: paths as string[] }
+  }
+  ipcMain.handle('review:moveToNewBranch', async (_evt, id: string, paths: string[]) => {
+    const r = reviewPaths(id, paths)
+    if (typeof r === 'string') return { ok: false, error: r }
+    const project = getState().projects.find((p) => p.id === r.record.projectId)
+    return moveChangesToNewBranch(
+      r.record.worktreePath,
+      project?.baseRef ?? 'origin/main',
+      r.record.title,
+      r.paths
+    )
+  })
+  ipcMain.handle('review:discard', async (_evt, id: string, paths: string[]) => {
+    const r = reviewPaths(id, paths)
+    if (typeof r === 'string') return { ok: false, error: r }
+    return discardChanges(r.record.worktreePath, r.paths)
   })
 
   ipcMain.handle('sessions:linkedPrsAll', async () => {
@@ -565,6 +648,8 @@ export function registerSessionsIpc(): void {
       ) {
         return { ok: false, error: "A file is outside this session's worktree." }
       }
+      const key = paths.find(isSecretPath)
+      if (key) return { ok: false, error: `${key} looks like a key file. Not committed.` }
       const text = typeof message === 'string' ? message.trim() : ''
       if (!text) return { ok: false, error: 'Write a commit message first.' }
       const branch = await currentBranch(record)

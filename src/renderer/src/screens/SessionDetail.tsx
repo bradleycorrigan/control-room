@@ -71,7 +71,7 @@ import type { PrPanelTarget } from '../components/prPanelTarget'
 import { useDismissible } from '../keyboard'
 import { CreateTicket } from './backlog/CreateTicket'
 import { MenuItems, type MenuItem } from '../components/MenuItems'
-import { Picker, type PickerOption } from './backlog/Picker'
+import { TicketPicker } from './backlog/TicketPicker'
 import { useEditorName } from '../state/useEditorName'
 import type { PushToast } from '../state/useToasts'
 import { isLiveStatus } from '../lib/gridLayout'
@@ -165,7 +165,6 @@ function terminalStatusOf(session: LiveSession): TerminalStatus {
  * else a key from one of your Jira projects in its title or branch.
  */
 /** The Create or link menu's first option: make a new ticket rather than link one. */
-const CREATE_TICKET = '__create__'
 
 function useTicketKey(
   session: LiveSession,
@@ -732,33 +731,12 @@ export default function SessionDetail({
       style={{ '--session-accent': accent } as React.CSSProperties}
     >
       {ticketMenu && ticketBoard && ticketBoard !== 'loading' && (
-        <Picker
+        <TicketPicker
           anchor={ticketMenu}
-          title="Create or link a ticket"
-          options={[
-            ...(jiraProjects.length > 0
-              ? [
-                  {
-                    value: CREATE_TICKET,
-                    label: 'Create a new ticket',
-                    icon: <Icon name="Plus" size={12} />
-                  }
-                ]
-              : []),
-            ...ticketBoard.issues
-              .filter((i) => !i.isEpic && i.statusCategory !== 'done')
-              .map((i): PickerOption => ({
-                value: i.key,
-                label: `${i.key} ${i.summary}`
-              }))
-          ]}
-          emptyText="No tickets match. Type a key, like PROJ-123"
-          custom={(text) =>
-            /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(text) ? `Link ${text.toUpperCase()}` : null
-          }
-          onPick={(value) =>
-            value === CREATE_TICKET ? setCreatingTicket(true) : linkTicket(value.toUpperCase())
-          }
+          board={ticketBoard}
+          canCreate={jiraProjects.length > 0}
+          onLink={linkTicket}
+          onCreate={() => setCreatingTicket(true)}
           onClose={() => setTicketMenu(null)}
         />
       )}

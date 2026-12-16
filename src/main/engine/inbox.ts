@@ -192,6 +192,7 @@ async function scanPullRequests(): Promise<PrSnapshot[]> {
     title: d.title,
     state: d.state,
     checks: d.checks ?? null,
+    review: d.review ?? null,
     sessionId: found.get(d.url)?.sessionId ?? null,
     sessionKey: found.get(d.url)?.sessionKey ?? null
   }))

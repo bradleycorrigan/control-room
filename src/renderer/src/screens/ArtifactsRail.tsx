@@ -5,6 +5,9 @@ import Icon from '../components/primitives/Icon'
 import type { IconName } from '../components/primitives'
 import type { MenuItem } from '../components/MenuItems'
 import { OverflowMenu } from './SessionsScreen'
+import { GroupSwatch } from '../components/TabGroupPill'
+import { LABEL_IDS } from '../theme/themes'
+import { LABEL_NAMES } from '../lib/tabLayout'
 import type { ArtifactFolder } from '../api'
 import {
   DRAG_ARTIFACT,
@@ -24,9 +27,10 @@ const same = (a: Place, b: Place): boolean =>
   (a.type !== 'tag' || (b.type === 'tag' && a.tag === b.tag))
 
 /**
- * The Artifacts screen's side panel, a small file explorer: everything,
- * what's unfiled, your folders (nested; drop a card or a folder on one to
- * move it there), your tags, and what you hid. Built from the Sessions
+ * The Artifacts screen's side panel, a small file explorer: count tiles for
+ * everything, what's unfiled and your saved messages, your folders (coloured,
+ * nested; drop a card or a folder on one to move it there), your tags, and
+ * what you hid at the bottom. Built from the Sessions
  * panel's own pieces so the two read as one app.
  */
 export default function ArtifactsRail(): React.JSX.Element {
@@ -84,7 +88,7 @@ export default function ArtifactsRail(): React.JSX.Element {
 
   const item = (
     place: Place,
-    icon: IconName,
+    icon: IconName | React.ReactNode,
     label: string,
     count: number,
     extra: Partial<React.ButtonHTMLAttributes<HTMLButtonElement>> = {}
@@ -100,7 +104,7 @@ export default function ArtifactsRail(): React.JSX.Element {
       {...extra}
     >
       <span className="projects-rail-label-wrapper">
-        <Icon name={icon} size={16} />
+        {typeof icon === 'string' ? <Icon name={icon as IconName} size={14} /> : icon}
         <span className="projects-rail-label">{label}</span>
       </span>
       <span className="projects-rail-count-wrapper">
@@ -108,6 +112,42 @@ export default function ArtifactsRail(): React.JSX.Element {
       </span>
     </button>
   )
+
+  /** A count tile: a view of the library as a button. */
+  const tile = (
+    place: Place,
+    icon: IconName,
+    label: string,
+    count: number,
+    wide = false
+  ): React.JSX.Element => {
+    const selected = same(lib.place, place)
+    return (
+      <button
+        type="button"
+        className={[
+          'projects-rail-item',
+          'artifacts-tile',
+          wide && 'artifacts-tile--wide',
+          selected && 'projects-rail-item-selected'
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        aria-label={label}
+        aria-pressed={selected}
+        data-tile={place.type}
+        onClick={() => lib.setPlace(place)}
+      >
+        <span className="artifacts-tile-icon">
+          <Icon name={icon} size={14} filled={wide} />
+        </span>
+        <span className="artifacts-tile-count">{count}</span>
+        <span className="artifacts-tile-label">{wide ? label : label.split(' ')[0]}</span>
+      </button>
+    )
+  }
+
+  const swatch = (id: string): React.JSX.Element => <GroupSwatch colour={lib.colourOf(id)} />
 
   const nameField = (initial: string, onDone: (name: string | null) => void): React.JSX.Element => (
     <input
@@ -130,12 +170,12 @@ export default function ArtifactsRail(): React.JSX.Element {
     />
   )
 
-  const newRow = (parent: string | null, depth: number): React.JSX.Element | null =>
+  const newRow = (parent: string | null): React.JSX.Element | null =>
     naming?.kind === 'new' && naming.parent === parent ? (
-      <div className="projects-rail-row" style={{ paddingLeft: depth * 14 }}>
+      <div className="projects-rail-row">
         <span className="projects-rail-disclosure-slot" />
         <span className="artifacts-rail-naming">
-          <Icon name="FolderPlus" size={16} />
+          <span className="artifacts-rail-new-swatch" aria-hidden="true" />
           {nameField('', (name) => {
             setNaming(null)
             if (name)
@@ -169,6 +209,17 @@ export default function ArtifactsRail(): React.JSX.Element {
   const folderActions = (f: ArtifactFolder): MenuItem[] => [
     { label: 'New folder inside', icon: 'FolderPlus', onClick: () => startNew(f.id) },
     { label: 'Rename', icon: 'Pencil', onClick: () => setNaming({ kind: 'rename', id: f.id }) },
+    {
+      label: 'Colour',
+      icon: 'Palette',
+      onClick: () => undefined,
+      submenu: LABEL_IDS.map((c) => ({
+        label: LABEL_NAMES[c],
+        lead: <GroupSwatch colour={c} />,
+        icon: lib.colourOf(f.id) === c ? ('Check' as const) : undefined,
+        onClick: () => void lib.colourFolder(f.id, c)
+      }))
+    },
     ...(above(f)
       ? [
           {
@@ -216,7 +267,7 @@ export default function ArtifactsRail(): React.JSX.Element {
     })
   }
 
-  const folderRow = (f: ArtifactFolder, depth: number): React.JSX.Element => {
+  const folderRow = (f: ArtifactFolder): React.JSX.Element => {
     const kids = children(f.id)
     const open = expanded.includes(f.id)
     const actions = folderActions(f)
@@ -224,7 +275,8 @@ export default function ArtifactsRail(): React.JSX.Element {
       <div key={f.id} className="projects-rail-project" data-artifact-folder={f.id}>
         <div
           className="projects-rail-row artifacts-rail-folder"
-          style={{ paddingLeft: depth * 14 }}
+          data-folder-colour={lib.colourOf(f.id)}
+          style={{ '--folder-colour': `var(--label-${lib.colourOf(f.id)})` } as React.CSSProperties}
           {...dropProps(f.id, f.id)}
         >
           <span className="projects-rail-disclosure-slot">
@@ -244,42 +296,36 @@ export default function ArtifactsRail(): React.JSX.Element {
           </span>
           {naming?.kind === 'rename' && naming.id === f.id ? (
             <span className="artifacts-rail-naming">
-              <Icon name="Folder" size={16} />
+              {swatch(f.id)}
               {nameField(f.name, (name) => {
                 setNaming(null)
                 if (name && name !== f.name) void lib.renameFolder(f.id, name)
               })}
             </span>
           ) : (
-            item(
-              { type: 'folder', id: f.id },
-              open ? 'FolderOpen' : 'Folder',
-              f.name,
-              deepCount(f.id),
-              {
-                draggable: true,
-                'aria-keyshortcuts': 'Meta+ArrowRight Meta+ArrowLeft',
-                onKeyDown: (e) => {
-                  if (!e.metaKey) return
-                  if (e.key === 'ArrowRight') {
-                    e.preventDefault()
-                    moveIn(f)
-                  } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault()
-                    moveOut(f)
-                  }
-                },
-                title:
-                  directCount(f.id) !== deepCount(f.id)
-                    ? `${directCount(f.id)} here, ${deepCount(f.id)} with the folders inside`
-                    : undefined,
-                onDragStart: (e) => {
-                  e.dataTransfer.setData(DRAG_FOLDER, f.id)
-                  dragChip(e, f.name, 'folder')
-                  e.dataTransfer.effectAllowed = 'move'
+            item({ type: 'folder', id: f.id }, swatch(f.id), f.name, deepCount(f.id), {
+              draggable: true,
+              'aria-keyshortcuts': 'Meta+ArrowRight Meta+ArrowLeft',
+              onKeyDown: (e) => {
+                if (!e.metaKey) return
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  moveIn(f)
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault()
+                  moveOut(f)
                 }
+              },
+              title:
+                directCount(f.id) !== deepCount(f.id)
+                  ? `${directCount(f.id)} here, ${deepCount(f.id)} with the folders inside`
+                  : undefined,
+              onDragStart: (e) => {
+                e.dataTransfer.setData(DRAG_FOLDER, f.id)
+                dragChip(e, f.name, 'folder')
+                e.dataTransfer.effectAllowed = 'move'
               }
-            )
+            })
           )}
           <OverflowMenu
             actions={actions}
@@ -288,10 +334,10 @@ export default function ArtifactsRail(): React.JSX.Element {
           />
         </div>
         {(open || (naming?.kind === 'new' && naming.parent === f.id)) && (
-          <>
-            {kids.map((k) => folderRow(k, depth + 1))}
-            {newRow(f.id, depth + 1)}
-          </>
+          <div className="artifacts-rail-kids">
+            {kids.map((k) => folderRow(k))}
+            {newRow(f.id)}
+          </div>
         )}
       </div>
     )
@@ -324,25 +370,11 @@ export default function ArtifactsRail(): React.JSX.Element {
       <span className="cr-visually-hidden" role="status" aria-live="polite">
         {said}
       </span>
-      <div className="projects-rail-header">
-        <h2 className="projects-rail-title">Library</h2>
-        <button
-          className="projects-rail-add-button"
-          onClick={() => startNew(null)}
-          title="New folder"
-          aria-label="New folder"
-        >
-          <Icon name="FolderPlus" size={16} />
-        </button>
-      </div>
       <div className="projects-rail-items">
-        <div className="projects-rail-row" {...dropProps(null, '__top')}>
-          <span className="projects-rail-disclosure-slot" />
-          {item({ type: 'all' }, 'LayoutGrid', 'All artifacts', visible.length)}
-        </div>
-        <div className="projects-rail-row">
-          <span className="projects-rail-disclosure-slot" />
-          {item({ type: 'unfiled' }, 'Inbox', 'Unfiled', visible.filter((a) => !a.folder).length)}
+        <div className="artifacts-tiles" {...dropProps(null, '__top')}>
+          {tile({ type: 'all' }, 'LayoutGrid', 'All artifacts', visible.length)}
+          {tile({ type: 'unfiled' }, 'Inbox', 'Unfiled', visible.filter((a) => !a.folder).length)}
+          {tile({ type: 'saved' }, 'Star', 'Saved messages', savedCount, true)}
         </div>
 
         {(pinned > 0 || lib.place.type === 'pinned') && (
@@ -352,14 +384,20 @@ export default function ArtifactsRail(): React.JSX.Element {
           </div>
         )}
 
-        <div className="projects-rail-row">
-          <span className="projects-rail-disclosure-slot" />
-          {item({ type: 'saved' }, 'Star', 'Saved messages', savedCount)}
+        <div className="artifacts-rail-heading">
+          <h3 className="artifacts-rail-section">Folders</h3>
+          <button
+            type="button"
+            className="artifacts-rail-add"
+            onClick={() => startNew(null)}
+            title="New folder"
+            aria-label="New folder"
+          >
+            <Icon name="Plus" size={14} />
+          </button>
         </div>
-
-        <h3 className="artifacts-rail-section">Folders</h3>
-        {children(null).map((f) => folderRow(f, 0))}
-        {newRow(null, 0)}
+        {children(null).map((f) => folderRow(f))}
+        {newRow(null)}
         {lib.folders.length === 0 && naming === null && (
           <button type="button" className="artifacts-rail-hint" onClick={() => startNew(null)}>
             <Icon name="FolderPlus" size={14} />

@@ -81,7 +81,13 @@ export interface ArtifactFolder {
   id: string
   name: string
   parent: string | null
+  /** A label colour id ("blue"); the renderer owns the palette. Older folders have none. */
+  colour?: string
 }
+
+/** A colour id from the palette: lowercase letters only, so nothing odd gets stored. */
+const cleanColour = (c: unknown): string | undefined =>
+  typeof c === 'string' && /^[a-z]{3,12}$/.test(c) ? c : undefined
 
 const EMPTY = (): Saved => ({
   added: [],
@@ -284,7 +290,11 @@ export function listArtifactFolders(): ArtifactFolder[] {
 }
 
 /** A new folder, at the top or inside another. */
-export function createArtifactFolder(name: string, parent: string | null): ArtifactFolder | null {
+export function createArtifactFolder(
+  name: string,
+  parent: string | null,
+  colour?: string
+): ArtifactFolder | null {
   const clean = name.trim().slice(0, 80)
   if (!clean) return null
   const saved = readSaved()
@@ -293,6 +303,8 @@ export function createArtifactFolder(name: string, parent: string | null): Artif
     name: clean,
     parent: parent && saved.folders.some((f) => f.id === parent) ? parent : null
   }
+  const c = cleanColour(colour)
+  if (c) folder.colour = c
   saved.folders.push(folder)
   writeSaved(saved)
   return folder
@@ -305,6 +317,16 @@ export function renameArtifactFolder(id: string, name: string): void {
   const f = saved.folders.find((x) => x.id === id)
   if (!f) return
   f.name = clean
+  writeSaved(saved)
+}
+
+export function colourArtifactFolder(id: string, colour: string): void {
+  const c = cleanColour(colour)
+  if (!c) return
+  const saved = readSaved()
+  const f = saved.folders.find((x) => x.id === id)
+  if (!f) return
+  f.colour = c
   writeSaved(saved)
 }
 

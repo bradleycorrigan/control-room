@@ -8,7 +8,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg);
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--accent) 7%, color-mix(in srgb, var(--surface) 80%, var(--bg))) 0,
+    var(--bg) 66%
+  );
   overflow: hidden;
 }
 
@@ -18,8 +22,10 @@
 
 .orbit-stage {
   position: relative;
-  width: min(100cqw, 100cqh);
-  height: min(100cqw, 100cqh);
+  /* Fills the height, less a line at the bottom for the key. */
+  width: min(100cqw, calc(100cqh - 40px));
+  height: min(100cqw, calc(100cqh - 40px));
+  margin-bottom: 36px;
   container-type: size;
 }
 
@@ -33,19 +39,59 @@
 
 .orbit-ring {
   fill: none;
-  stroke: var(--border);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--border) 75%, transparent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+/* The inner ring is your to-do: a warm tint and edge. */
+.orbit-ring--inner {
+  fill: color-mix(in srgb, var(--status-attention) 6%, transparent);
+  stroke: color-mix(in srgb, var(--status-attention) 38%, var(--border));
 }
 
 .orbit-spoke {
-  stroke: var(--border);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--border) 75%, transparent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.orbit-tint {
+  fill: color-mix(in srgb, var(--text) 2.5%, transparent);
 }
 
 .orbit-link {
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-dasharray: 6 5;
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.orbit-link-caption {
+  font-family: var(--font-ui);
+  font-size: 19px;
+  fill: var(--text-muted);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+/* Ring names sit on each ring's line at the top, like a radar. */
+.orbit-ring-name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 var(--space-4);
+  font-family: var(--font-ui);
+  font-size: var(--text-micro-size);
+  line-height: var(--text-micro-line);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--bg);
+  pointer-events: none;
+}
+.orbit-ring-name[data-orbit-ring-name='needs'] {
+  color: var(--accent);
 }
 
 .orbit-wedge-label {
@@ -53,17 +99,16 @@
   font-family: var(--font-ui);
   font-size: clamp(10px, 1.45cqmin, 12px);
   line-height: var(--text-micro-line);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 500;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* A long name wraps after a hyphen instead of being cut off. */
+  width: max-content;
+  text-align: center;
   transform: translate(-50%, -50%);
 }
 .orbit-wedge-label[data-align='start'] {
   transform: translate(0, -50%);
+  text-align: left;
 }
 .orbit-wedge-label[data-align='end'] {
   transform: translate(-100%, -50%);
@@ -78,25 +123,28 @@
   height: 0;
   transition:
     left var(--motion-medium) var(--motion-easing),
-    top var(--motion-medium) var(--motion-easing);
+    top var(--motion-medium) var(--motion-easing),
+    opacity var(--motion-medium) var(--motion-easing);
+}
+/* Hovering a session: everything it is not related to steps back. */
+.orbit-view[data-hovering] .orbit-node:not([data-active]):not([data-linked]) {
+  opacity: 0.22;
 }
 .orbit-node:hover,
 .orbit-node:focus-within,
 .orbit-node[data-active] {
   z-index: var(--layer-raised);
 }
-.orbit-node[data-status='working'] {
-  --orbit-tone: var(--status-working);
-}
-.orbit-node[data-status='needs_attention'] {
+.orbit-node[data-tone='attention'] {
   --orbit-tone: var(--status-attention);
 }
-.orbit-node[data-status='errored'] {
+.orbit-node[data-tone='error'] {
   --orbit-tone: var(--status-error);
 }
-.orbit-node[data-status='ready'],
-.orbit-node[data-status='done'],
-.orbit-node[data-status='idle'] {
+.orbit-node[data-tone='working'] {
+  --orbit-tone: var(--status-working);
+}
+.orbit-node[data-tone='done'] {
   --orbit-tone: var(--status-done);
 }
 
@@ -112,7 +160,10 @@
   border-radius: 50%;
   background: var(--orbit-tone);
   cursor: pointer;
-  transition: transform var(--motion-fast) var(--motion-easing);
+  transition:
+    transform var(--motion-fast) var(--motion-easing),
+    width var(--motion-medium) var(--motion-easing),
+    height var(--motion-medium) var(--motion-easing);
 }
 .orbit-dot:hover,
 .orbit-node[data-active] .orbit-dot {
@@ -126,30 +177,70 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.orbit-node[data-ring='needs'] .orbit-dot {
-  box-shadow:
-    0 0 0 0.5cqmin color-mix(in srgb, var(--orbit-tone) 28%, transparent),
-    0 0 2.6cqmin color-mix(in srgb, var(--orbit-tone) 55%, transparent);
+/* Inner ring: a strong halo in the session's own colour. */
+.orbit-glow .orbit-dot {
+  box-shadow: 0 0 26px 8px color-mix(in srgb, var(--orbit-tone) 50%, transparent);
+}
+/* A session asking a question breathes. */
+.orbit-asking .orbit-dot {
+  animation: orbit-pulse 2.4s ease-in-out infinite;
+}
+@keyframes orbit-pulse {
+  50% {
+    box-shadow: 0 0 34px 11px color-mix(in srgb, var(--orbit-tone) 55%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbit-asking .orbit-dot {
+    animation: none;
+  }
 }
 
 .orbit-label {
   position: absolute;
   top: 0;
-  transform: translateY(-50%);
+  transform: translateY(calc(-50% + var(--orbit-dy, 0px)));
   font-family: var(--font-ui);
   font-size: clamp(10px, 1.45cqmin, 12px);
   line-height: var(--text-meta-line);
-  color: var(--text);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
+  /* The ring and slice lines run under a title; the halo keeps it readable. */
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 3px var(--bg),
+    0 0 6px var(--bg);
+}
+.orbit-name {
+  color: inherit;
+}
+.orbit-state {
+  color: var(--orbit-tone);
+  font-weight: 600;
+}
+/* Quiet sessions: smaller, faded, no state word. */
+.orbit-node[data-ring='quiet'] .orbit-label {
+  font-size: clamp(9px, 1.2cqmin, 11px);
+  opacity: 0.7;
+}
+.orbit-node[data-ring='quiet'] .orbit-dot {
+  opacity: 0.8;
+}
+.orbit-label[data-shown='false'] {
+  visibility: hidden;
+}
+.orbit-glow .orbit-label,
+.orbit-node[data-ring='working'] .orbit-label {
+  color: var(--text);
 }
 .orbit-label[data-side='right'] {
-  left: calc(var(--orbit-d) / 2 + 0.6cqmin);
+  left: calc(var(--orbit-d) / 2 + 6px);
 }
 .orbit-label[data-side='left'] {
-  right: calc(var(--orbit-d) / 2 + 0.6cqmin);
+  right: calc(var(--orbit-d) / 2 + 6px);
   text-align: right;
 }
 
@@ -211,48 +302,24 @@
   margin-top: var(--space-4);
 }
 
-.orbit-legend {
+.orbit-key {
   position: absolute;
-  top: var(--space-16);
-  left: var(--space-16);
-  max-width: 260px;
-  padding: var(--space-12) var(--space-16);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  left: 0;
+  right: 0;
+  bottom: var(--space-12);
+  margin: 0;
+  text-align: center;
   font-family: var(--font-ui);
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line);
   color: var(--text-muted);
-}
-.orbit-legend-title {
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: var(--space-4);
-}
-.orbit-legend ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.orbit-legend b {
-  font-weight: 600;
-  color: var(--text);
-}
-.orbit-legend-rings {
-  display: flex;
-  flex-direction: column;
-  margin-top: var(--space-8);
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--border);
+  pointer-events: none;
 }
 
 .orbit-hint {
   position: absolute;
   right: var(--space-16);
-  bottom: var(--space-16);
+  bottom: var(--space-12);
   display: flex;
   align-items: center;
   gap: var(--space-6);

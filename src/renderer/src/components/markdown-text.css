@@ -156,7 +156,7 @@
   border-bottom: none;
 }
 
-/* [[DSD-718]] and [[session name]] in a note. A quiet chip, not an underline,
+/* [[PROJ-101]] and [[session name]] in a note. A quiet chip, not an underline,
    so it reads as a link to something inside the app rather than the web. */
 .md-wikilink {
   padding: 0 var(--space-4);

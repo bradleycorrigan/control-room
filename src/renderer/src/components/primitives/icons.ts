@@ -110,6 +110,7 @@ export {
   PanelLeftOpen,
   PanelRight,
   PanelRightClose,
+  PanelRightOpen,
   Paperclip,
   Pencil,
   Pin,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getFileTree,
   readFile,
@@ -141,39 +141,7 @@ function FileResult({
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'error'
 
 export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Element {
-  // The shared `.project-detail-body` ancestor has no bounded height (it's a
-  // plain padded block), so a CSS `height: 100%` two-pane layout collapses to
-  // the content's own height instead of a fixed panel. Rather than touch that
-  // shared file (a sequential-milestone file per CLAUDE.md), measure the
-  // available viewport space ourselves and apply it as an explicit pixel
-  // height, independent of whatever the ancestor chain does.
   const containerRef = useRef<HTMLDivElement>(null)
-  const [panelHeight, setPanelHeight] = useState<number | null>(null)
-
-  useLayoutEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-
-    const BOTTOM_MARGIN = 24
-    const MIN_HEIGHT = 320
-
-    const recompute = (): void => {
-      const top = el.getBoundingClientRect().top
-      const available = window.innerHeight - top - BOTTOM_MARGIN
-      setPanelHeight(Math.max(MIN_HEIGHT, Math.round(available)))
-    }
-
-    recompute()
-    // The header above can still be settling on the first frame, so measure
-    // once more after it has laid out.
-    const frame = requestAnimationFrame(recompute)
-    window.addEventListener('resize', recompute)
-    return () => {
-      cancelAnimationFrame(frame)
-      window.removeEventListener('resize', recompute)
-    }
-  }, [])
-
   // The tree's width: dragged on its right edge, kept between sessions.
   const [treeWidth, setTreeWidth] = useState(readTreeWidth)
   const [dragging, setDragging] = useState(false)
@@ -420,11 +388,7 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
   const dirty = saveState === 'dirty'
 
   return (
-    <div
-      className="files-tab"
-      ref={containerRef}
-      style={panelHeight != null ? { height: panelHeight } : undefined}
-    >
+    <div className="files-tab" ref={containerRef}>
       <div className="files-tab-tree-pane" style={{ width: treeWidth }}>
         <div className="files-tab-search">
           <Input

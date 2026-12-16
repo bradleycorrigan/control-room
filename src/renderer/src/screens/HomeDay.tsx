@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ChiefDockContext } from '../components/chiefDockContext'
 import type { AppSettings, LiveSession } from '../../../main/store/types'
 import {
   carryCandidates,
@@ -31,7 +33,15 @@ import {
   setAppSettings,
   type JiraBoardData
 } from '../api'
-import { Button, Disclosure, Icon, IconButton, Popover, StatusDot } from '../components/primitives'
+import {
+  Button,
+  Disclosure,
+  Icon,
+  IconButton,
+  Popover,
+  SegmentedControl,
+  StatusDot
+} from '../components/primitives'
 import { statusWord } from '../lib/statusWords'
 import { sessionTitle } from '../lib/session-title'
 import { useProjects } from '../state/useProjects'
@@ -39,10 +49,15 @@ import { useStoredState } from '../state/useStoredState'
 import type { PushToast } from '../state/useToasts'
 import type { ComposerSeed } from './backlog/ticketSessions'
 import { Picker } from './backlog/Picker'
+import { TicketPicker } from './backlog/TicketPicker'
+import TabGroupPill, { GroupSwatch } from '../components/TabGroupPill'
+import { useTabLayoutInfo } from '../state/TabLayoutContext'
+import type { TabGroup } from '../lib/tabLayout'
 import { CreateTicket } from './backlog/CreateTicket'
 import HomeRecent from './HomeRecent'
 import HomeNotes from './HomeNotes'
 import HomeGrid from './HomeGrid'
+import { getAllSessionPrNumbers } from '../api-sessions'
 import ChiefPanel from './ChiefPanel'
 import { NeedsYouWidget, SavedWidget, ThisCycleWidget, WorkingNowWidget } from './HomeWidgets'
 import { TermChief, TermDay, type TermActions, type TermRow } from './HomeTerminal'
@@ -118,14 +133,20 @@ export default function HomeDay({
   // The page's own width, not the window's: the sidebar takes some of it.
   const [rootEl, setRootEl] = useState<HTMLElement | null>(null)
   const [narrow, setNarrow] = useState(false)
+  // Where the grid puts Edit layout: on the date's row.
+  const [actionsEl, setActionsEl] = useState<HTMLElement | null>(null)
+  // The chief column takes room from this page, so count it back in: the page
+  // is narrow when it would be without the column.
+  const dockCol = useContext(ChiefDockContext)
+  const dockRoom = dockCol.width
   useEffect(() => {
     if (!rootEl) return
-    const measure = (): void => setNarrow(rootEl.clientWidth < NARROW_BELOW)
+    const measure = (): void => setNarrow(rootEl.clientWidth + dockRoom < NARROW_BELOW)
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(rootEl)
     return () => ro.disconnect()
-  }, [rootEl])
+  }, [rootEl, dockRoom])
   // Terminal look: which side single keys belong to.
   const [zone, setZone] = useState<'list' | 'chief'>('list')
 
@@ -316,6 +337,29 @@ export default function HomeDay({
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [ticketFor, setTicketFor] = useState<DayLine | null>(null)
+  const [ticketPick, setTicketPick] = useState<{ line: DayLine; anchor: HTMLElement } | null>(null)
+  const [groupPick, setGroupPick] = useState<{ line: DayLine; anchor: HTMLElement } | null>(null)
+
+  // ---- Groups: the tab groups from the Open sidebar ----
+  const tabLayout = useTabLayoutInfo()
+  const [grouped, setGrouped] = useStoredState<boolean>('home-day-grouped', true)
+  const groupById = (id: string | undefined): TabGroup | null =>
+    id ? (tabLayout.groups.find((g) => g.id === id) ?? null) : null
+  // A line's group: the one picked by hand ('' is none), else its session's,
+  // else that of a session linked to its ticket.
+  const groupOfLine = (line: DayLine): TabGroup | null => {
+    if (line.groupId !== undefined) return groupById(line.groupId)
+    const own = linked(line)
+      .map((s) => groupById(tabLayout.groupOf[s.key]))
+      .find(Boolean)
+    if (own) return own
+    if (!line.ticketKey) return null
+    const viaTicket = sessions
+      .filter((s) => s.record && ticketLinks[s.record.id] === line.ticketKey)
+      .map((s) => groupById(tabLayout.groupOf[s.key]))
+      .find(Boolean)
+    return viaTicket ?? null
+  }
 
   // ---- Copy for standup ----
   const [copied, setCopied] = useState<string | null>(null)
@@ -328,7 +372,19 @@ export default function HomeDay({
         return s === 'needs_attention' || s === 'errored'
       })
       .map((l) => l.id)
-    const text = standupText({ yesterday: previous?.day ?? null, today: day, blockedLineIds })
+    // A done line's newest pull request, from the sessions linked to it.
+    const bySession = await getAllSessionPrNumbers().catch(() => ({}) as Record<string, number[]>)
+    const linePrs: Record<string, number> = {}
+    for (const l of [...(previous?.day.lines ?? []), ...day.lines]) {
+      const numbers = l.sessionIds.flatMap((id) => bySession[id] ?? [])
+      if (l.done && numbers.length > 0) linePrs[l.id] = Math.max(...numbers)
+    }
+    const text = standupText({
+      yesterday: previous?.day ?? null,
+      today: day,
+      blockedLineIds,
+      linePrs
+    })
     const r = await copyText(text)
     if (!r.ok) {
       pushToast?.(`Could not copy: ${r.error ?? 'unknown error'}`)
@@ -350,18 +406,31 @@ export default function HomeDay({
   )
   const showDock = layout === 'document' && Boolean(dock) && chiefOn && !narrow
   const inGrid = layout === 'grid'
-  const terminal = look === 'terminal' && layout === 'document'
+  // The terminal look restyles the grid's widgets too; only the document is rebuilt as text.
+  const termLook = look === 'terminal'
+  const terminal = termLook && layout === 'document'
   // A docked chief is on screen: the title bar's chief button and ⌘J go to its
   // box instead of sliding a second copy over the page.
   const chiefDocked = showDock || (inGrid && widgets.some((w) => w.kind === 'chief'))
   const { mode: chiefMode, setMode: setChiefMode } = chiefUi
+  // Home hands the docked chief to the column on the right of the frame.
+  const { claim: claimDock, collapsed: dockFolded, setCollapsed: setDockFolded } = dockCol
+  useEffect(() => {
+    if (!showDock) return
+    claimDock(true)
+    return () => claimDock(false)
+  }, [showDock, claimDock])
   useEffect(() => {
     if (!chiefDocked || chiefMode !== 'panel') return
     setChiefMode('closed')
+    if (showDock && dockFolded) {
+      setDockFolded(false)
+      return
+    }
     document
       .querySelector<HTMLElement>('.chief--docked .chief-input, .term--chief .term-input')
       ?.focus()
-  }, [chiefDocked, chiefMode, setChiefMode])
+  }, [chiefDocked, chiefMode, setChiefMode, showDock, dockFolded, setDockFolded])
 
   const saveGrid = useCallback((next: HomeWidget[]): void => {
     setSettings((cur) => ({ ...cur, homeGrid: next }))
@@ -446,29 +515,93 @@ export default function HomeDay({
     </section>
   )
 
+  const copyButton = (
+    <Button
+      variant="ghost"
+      size="compact"
+      data-day-standup
+      onClick={(e) => void copyStandup(e.currentTarget)}
+    >
+      <Icon name="Copy" size={14} />
+      Copy for standup
+    </Button>
+  )
+
+  const renderLine = (line: DayLine): React.JSX.Element => (
+    <DayRow
+      key={line.id}
+      group={groupOfLine(line)}
+      line={line}
+      sessions={linked(line)}
+      status={statusOf(line)}
+      ticketMerged={issueOf(line.ticketKey)?.pullRequests === 'merged'}
+      editing={editingId === line.id}
+      allSessions={sessions}
+      onToggleDone={() => toggleDone(line)}
+      onEdit={() => setEditingId(line.id)}
+      onCancelEdit={() => setEditingId(null)}
+      onSaveEdit={(text, sessionIds) => saveEdit(line, text, sessionIds)}
+      onDelete={() => removeLine(line)}
+      onStart={(anchor) => startSession(line.id, line.text, anchor)}
+      onOpenSession={(s) => onOpenSession?.(s.key)}
+      onOpenTicket={(key) => onOpenTicket?.(key)}
+      canLinkTicket={Boolean(board)}
+      hasGroups={tabLayout.groups.length > 0}
+      onTicket={(anchor) => setTicketPick({ line, anchor })}
+      onGroup={(anchor) => setGroupPick({ line, anchor })}
+    />
+  )
+
+  // Grouped: each group's lines under its heading, in the order the groups
+  // appear in the sidebar, then the lines with no group. As written: one list.
+  const anyGrouped = day.lines.some((l) => groupOfLine(l))
+  const sections: { group: TabGroup | null; lines: DayLine[] }[] =
+    grouped && anyGrouped
+      ? [
+          ...tabLayout.groups
+            .map((g) => ({ group: g, lines: day.lines.filter((l) => groupOfLine(l)?.id === g.id) }))
+            .filter((x) => x.lines.length > 0),
+          { group: null, lines: day.lines.filter((l) => !groupOfLine(l)) }
+        ].filter((x) => x.group || x.lines.length > 0)
+      : [{ group: null, lines: day.lines }]
+
   const todayList = (
     <section className="day-list" aria-label="Today">
-      <h2 className="day-section-title">Today</h2>
-      {day.lines.map((line) => (
-        <DayRow
-          key={line.id}
-          line={line}
-          sessions={linked(line)}
-          status={statusOf(line)}
-          ticketMerged={issueOf(line.ticketKey)?.pullRequests === 'merged'}
-          editing={editingId === line.id}
-          allSessions={sessions}
-          canMakeTicket={Boolean(board && jiraProjects.length > 0)}
-          onToggleDone={() => toggleDone(line)}
-          onEdit={() => setEditingId(line.id)}
-          onCancelEdit={() => setEditingId(null)}
-          onSaveEdit={(text, sessionIds) => saveEdit(line, text, sessionIds)}
-          onDelete={() => removeLine(line)}
-          onStart={(anchor) => startSession(line.id, line.text, anchor)}
-          onOpenSession={(s) => onOpenSession?.(s.key)}
-          onOpenTicket={(key) => onOpenTicket?.(key)}
-          onMakeTicket={() => setTicketFor(line)}
-        />
+      <div className="day-section-head">
+        <h2 className="day-section-title">Today</h2>
+        <div className="day-section-tools">
+          {anyGrouped && (
+            <SegmentedControl
+              aria-label="Today order"
+              value={grouped ? 'grouped' : 'written'}
+              onChange={(v) => setGrouped(v === 'grouped')}
+              options={[
+                { value: 'grouped' as const, label: 'Grouped' },
+                { value: 'written' as const, label: 'As written' }
+              ]}
+            />
+          )}
+          {copyButton}
+        </div>
+      </div>
+      {sections.map((sec) => (
+        <div
+          key={sec.group?.id ?? 'none'}
+          className="day-group"
+          data-day-group={sec.group?.id}
+          style={
+            sec.group
+              ? ({ '--tab-colour': `var(--label-${sec.group.colour})` } as React.CSSProperties)
+              : undefined
+          }
+        >
+          {sec.group && (
+            <div className="day-group-head">
+              <TabGroupPill group={sec.group} hidden={[]} />
+            </div>
+          )}
+          {sec.lines.map(renderLine)}
+        </div>
       ))}
       <NewLine
         sessions={sessions}
@@ -508,18 +641,6 @@ export default function HomeDay({
     </Disclosure>
   )
 
-  const copyButton = (
-    <Button
-      variant="outlined"
-      size="compact"
-      data-day-standup
-      onClick={(e) => void copyStandup(e.currentTarget)}
-    >
-      <Icon name="Copy" size={14} />
-      Copy for standup
-    </Button>
-  )
-
   // The Chief button for a page too narrow to dock it.
   const chiefButton = dock && chiefOn && narrow && !inGrid && (
     <Button variant="outlined" size="compact" data-day-chief onClick={() => setChiefMode('panel')}>
@@ -531,9 +652,8 @@ export default function HomeDay({
   const header = (
     <header className="day-header">
       <h1 className="day-title">{heading}</h1>
-      <div className="day-header-actions">
+      <div className="day-header-actions" ref={setActionsEl}>
         {chiefButton}
-        {copyButton}
       </div>
     </header>
   )
@@ -547,7 +667,7 @@ export default function HomeDay({
       case 'chief':
         return <ChiefPanel variant="docked" />
       case 'needs':
-        return <NeedsYouWidget />
+        return <NeedsYouWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
       case 'working':
         return <WorkingNowWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
       case 'cycle':
@@ -629,7 +749,7 @@ export default function HomeDay({
         }
         active={zone === 'list' || !showDock}
         onActivate={() => setZone('list')}
-        onGoChief={showDock ? () => setZone('chief') : undefined}
+        onGoChief={showDock && !dockFolded ? () => setZone('chief') : undefined}
       />
     </div>
   ) : inGrid ? (
@@ -640,6 +760,7 @@ export default function HomeDay({
       <HomeGrid
         widgets={widgets}
         onChange={saveGrid}
+        toolbarHost={actionsEl}
         render={renderWidget}
         available={(k) => k !== 'cycle' || cycleReady}
       />
@@ -658,12 +779,16 @@ export default function HomeDay({
   return (
     <div
       ref={setRootEl}
-      className={`home-screen home-screen--day${showDock ? ' home-screen--docked' : ''}${terminal ? ' home-screen--term' : ''}`}
+      className={`home-screen home-screen--day${showDock ? ' home-screen--docked' : ''}${termLook ? ' home-screen--term' : ''}`}
     >
       <div className="day-page" data-home-day data-home-layout={layout} data-home-look={look}>
         {body}
-        {showDock && (
-          <aside className="day-dock">
+      </div>
+      {showDock &&
+        !dockFolded &&
+        dockCol.slot &&
+        createPortal(
+          <aside className={`chief-dock-panel${terminal ? ' chief-dock-panel--term' : ''}`}>
             {terminal ? (
               <TermChief
                 active={zone === 'chief'}
@@ -673,9 +798,9 @@ export default function HomeDay({
             ) : (
               dock
             )}
-          </aside>
+          </aside>,
+          dockCol.slot
         )}
-      </div>
 
       {projectAsk && (
         <Picker
@@ -709,6 +834,41 @@ export default function HomeDay({
         </pre>
       </Popover>
 
+      {ticketPick && board && (
+        <TicketPicker
+          anchor={ticketPick.anchor}
+          board={board}
+          canCreate={jiraProjects.length > 0}
+          onLink={(key) => {
+            patchLine(ticketPick.line.id, { ticketKey: key })
+            pushToast?.(`Linked ${key}`)
+          }}
+          onCreate={() => setTicketFor(ticketPick.line)}
+          onClose={() => setTicketPick(null)}
+        />
+      )}
+      {groupPick && (
+        <Picker
+          anchor={groupPick.anchor}
+          title="Group"
+          options={[
+            ...tabLayout.groups.map((g) => ({
+              value: g.id,
+              label: g.name.trim() || g.colour,
+              icon: <GroupSwatch colour={g.colour} />,
+              checked: groupPick.line.groupId === g.id
+            })),
+            { value: '', label: 'No group', checked: groupPick.line.groupId === '' },
+            ...(groupPick.line.groupId !== undefined
+              ? [{ value: AUTO_GROUP, label: 'Automatic' }]
+              : [])
+          ]}
+          onPick={(value) =>
+            patchLine(groupPick.line.id, { groupId: value === AUTO_GROUP ? undefined : value })
+          }
+          onClose={() => setGroupPick(null)}
+        />
+      )}
       {ticketFor && board && (
         <CreateTicket
           projects={jiraProjects}
@@ -731,6 +891,8 @@ export default function HomeDay({
   )
 }
 
+const AUTO_GROUP = '__auto__'
+
 // ---- One line ------------------------------------------------------------
 
 function DayRow({
@@ -740,7 +902,9 @@ function DayRow({
   ticketMerged,
   editing,
   allSessions,
-  canMakeTicket,
+  canLinkTicket,
+  hasGroups,
+  group,
   onToggleDone,
   onEdit,
   onCancelEdit,
@@ -749,7 +913,8 @@ function DayRow({
   onStart,
   onOpenSession,
   onOpenTicket,
-  onMakeTicket
+  onTicket,
+  onGroup
 }: {
   line: DayLine
   sessions: LiveSession[]
@@ -757,7 +922,9 @@ function DayRow({
   ticketMerged: boolean
   editing: boolean
   allSessions: LiveSession[]
-  canMakeTicket: boolean
+  canLinkTicket: boolean
+  hasGroups: boolean
+  group: TabGroup | null
   onToggleDone: () => void
   onEdit: () => void
   onCancelEdit: () => void
@@ -766,7 +933,8 @@ function DayRow({
   onStart: (anchor: HTMLElement) => void
   onOpenSession: (s: LiveSession) => void
   onOpenTicket: (key: string) => void
-  onMakeTicket: () => void
+  onTicket: (anchor: HTMLElement) => void
+  onGroup: (anchor: HTMLElement) => void
 }): React.JSX.Element {
   const menuAnchor = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -779,7 +947,9 @@ function DayRow({
   if (editing) {
     return (
       <div className="day-line day-line--editing" data-day-line>
-        <span className={`day-dot${line.done ? ' day-dot--done' : ''}`} aria-hidden />
+        <span className="day-dot-button" aria-hidden>
+          <span className={`day-dot${line.done ? ' day-dot--done' : ''}`} />
+        </span>
         <LineInput
           initialText={line.text}
           initialSessionIds={line.sessionIds}
@@ -793,7 +963,11 @@ function DayRow({
   }
 
   return (
-    <div className={`day-line${line.done ? ' day-line--done' : ''}`} data-day-line>
+    <div
+      className={`day-line${line.done ? ' day-line--done' : ''}`}
+      data-day-line
+      data-day-line-group={group?.id}
+    >
       <button
         type="button"
         className="day-dot-button"
@@ -890,11 +1064,26 @@ function DayRow({
             Open {line.ticketKey}
           </Button>
         ) : (
-          canMakeTicket && (
-            <Button variant="ghost" size="compact" onClick={onMakeTicket}>
-              Make a ticket
+          canLinkTicket && (
+            <Button
+              variant="ghost"
+              size="compact"
+              data-day-ticket
+              onClick={(e) => onTicket(e.currentTarget)}
+            >
+              Ticket
             </Button>
           )
+        )}
+        {hasGroups && (
+          <Button
+            variant="ghost"
+            size="compact"
+            data-day-group-pick
+            onClick={(e) => onGroup(e.currentTarget)}
+          >
+            Group
+          </Button>
         )}
       </div>
     </div>
@@ -914,7 +1103,9 @@ function NewLine({
 }): React.JSX.Element {
   return (
     <div className="day-line day-line--new">
-      <span className="day-dot" aria-hidden />
+      <span className="day-dot-button" aria-hidden>
+        <span className="day-dot" />
+      </span>
       <LineInput
         placeholder="Add something for today"
         sessions={sessions}

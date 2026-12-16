@@ -16,6 +16,7 @@ import InboxTray from './screens/InboxPanel'
 import { useInbox } from './state/useInbox'
 import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
 import ChiefPanel from './screens/ChiefPanel'
+import { ChiefDockContext } from './components/chiefDockContext'
 import { applyPreset, PRESETS } from '../../main/homeGrid'
 import AppShell, { type AppView, type MainView } from './components/AppShell'
 import CommandPalette from './components/CommandPalette'
@@ -86,6 +87,10 @@ const TICKET_DOCK_MIN_WINDOW = 1000
 // rounded corners show against it. Matches --space-8 in styles.css.
 const TICKET_GAP = 8
 
+// The chief's column on Home, on the right of the frame like the ticket column.
+const CHIEF_DOCK_MIN = 300
+const CHIEF_DOCK_COLLAPSED = 44
+
 function App(): React.JSX.Element {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [openProjectId, setOpenProjectId] = useState<string | null>(null)
@@ -145,7 +150,8 @@ function App(): React.JSX.Element {
     () => ({ slot: sidebarSlot, claim: claimSidebar }),
     [sidebarSlot, claimSidebar]
   )
-  const hostedSidebar = (view === 'backlog' || view === 'settings') && sidebarClaims > 0
+  const hostedSidebar =
+    (view === 'backlog' || view === 'settings' || view === 'projects') && sidebarClaims > 0
 
   // The ticket column: a ticket opened on Tickets, or peeked at over another
   // screen, docks here and the main panel shrinks to make room.
@@ -182,6 +188,84 @@ function App(): React.JSX.Element {
   const ticketMax = Math.max(TICKET_MIN, Math.floor(windowWidth / 2))
   const ticketWidth = Math.min(ticketMax, Math.max(TICKET_MIN, ticketWidthPref))
   const ticketDocked = ticketClaims > 0
+
+  // The chief column: Home draws the docked chief into it. Its width and
+  // whether it is folded are settings, so they survive a restart.
+  const [chiefDockSlot, setChiefDockSlot] = useState<HTMLElement | null>(null)
+  const [chiefDockClaims, setChiefDockClaims] = useState(0)
+  const claimChiefDock = useCallback((claimed: boolean) => {
+    setChiefDockClaims((n) => Math.max(0, n + (claimed ? 1 : -1)))
+  }, [])
+  const [chiefDockPref, setChiefDockPref] = useState<number | null>(null)
+  const [chiefDockCollapsed, setChiefDockCollapsedState] = useState(false)
+  useEffect(() => {
+    void getAppSettings().then((s) => {
+      setChiefDockPref(s.chiefDockWidth ?? null)
+      setChiefDockCollapsedState(s.chiefDockCollapsed === true)
+    })
+  }, [])
+  const setChiefDockCollapsed = useCallback((collapsed: boolean) => {
+    setChiefDockCollapsedState(collapsed)
+    void setAppSettings({ chiefDockCollapsed: collapsed })
+  }, [])
+  const chiefDockMax = Math.max(CHIEF_DOCK_MIN, Math.floor(windowWidth * 0.6))
+  const chiefDockDefault = Math.min(480, Math.max(340, Math.round(windowWidth / 3)))
+  const chiefDockWidth = Math.min(
+    chiefDockMax,
+    Math.max(CHIEF_DOCK_MIN, chiefDockPref ?? chiefDockDefault)
+  )
+  const chiefDockDocked = chiefDockClaims > 0
+  const chiefDockBasis = !chiefDockDocked
+    ? 0
+    : (chiefDockCollapsed ? CHIEF_DOCK_COLLAPSED : chiefDockWidth) + TICKET_GAP
+  const startChiefDockResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      const handle = event.currentTarget
+      handle.setPointerCapture(event.pointerId)
+      const startX = event.clientX
+      const startWidth = chiefDockWidth
+      document.documentElement.dataset.sidebarResizing = '1'
+      let latest = startWidth
+      // The handle is on the column's inner (left) edge: dragging left widens it.
+      const onMove = (move: PointerEvent): void => {
+        latest = Math.min(
+          chiefDockMax,
+          Math.max(CHIEF_DOCK_MIN, startWidth + startX - move.clientX)
+        )
+        setChiefDockPref(latest)
+      }
+      const onUp = (up: PointerEvent): void => {
+        onMove(up)
+        delete document.documentElement.dataset.sidebarResizing
+        void setAppSettings({ chiefDockWidth: latest })
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        if (handle.isConnected && handle.hasPointerCapture(event.pointerId))
+          handle.releasePointerCapture(event.pointerId)
+      }
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+    },
+    [chiefDockWidth, chiefDockMax]
+  )
+  const chiefDockValue = useMemo(
+    () => ({
+      slot: chiefDockSlot,
+      claim: claimChiefDock,
+      collapsed: chiefDockCollapsed,
+      setCollapsed: setChiefDockCollapsed,
+      width: chiefDockDocked ? chiefDockBasis : 0
+    }),
+    [
+      chiefDockSlot,
+      claimChiefDock,
+      chiefDockCollapsed,
+      setChiefDockCollapsed,
+      chiefDockDocked,
+      chiefDockBasis
+    ]
+  )
   const ticketDockValue = useMemo(
     () => ({
       slot: ticketSlot,
@@ -334,7 +418,7 @@ function App(): React.JSX.Element {
   const { projects, refresh: refreshProjects } = useProjects()
   const { sessions, refresh: refreshSessions } = useSessions()
   const inbox = useInbox()
-  const reviewQueue = useReviewQueue(projects)
+  const reviewQueue = useReviewQueue(projects, sessions)
   const chiefFeed = useChief(inbox, sessions, reviewQueue)
   const toastController = useToasts()
   const { push: pushToast } = toastController
@@ -504,6 +588,11 @@ function App(): React.JSX.Element {
     openReview: () => {
       setChiefMode('closed')
       setView('review')
+    },
+    inboxUnread: inbox.view.unread,
+    openInbox: () => {
+      setChiefMode('closed')
+      setInboxOpen(true)
     }
   }
 
@@ -921,11 +1010,12 @@ function App(): React.JSX.Element {
         kind: string,
         title: string,
         detail: string,
-        age: number
+        age: number,
+        extra: Record<string, unknown> = {}
       ): unknown => ({
         id,
         kind,
-        at: at - age,
+        at: Math.max(at - age, new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 1000),
         title,
         detail,
         sessionKey: null,
@@ -934,8 +1024,17 @@ function App(): React.JSX.Element {
         ticketKey: null,
         prNumber: null,
         read: false,
-        cleared: false
+        cleared: false,
+        ...extra
       })
+      const pr = (n: number, age: number): unknown =>
+        row(`shot-pr-${n}`, 'pr', `Pull request ${n}`, 'Checks passing', age, {
+          url: `https://github.com/example/app/pull/${n}`,
+          prNumber: n,
+          sessionId: 'fixture-rec-ready',
+          prReview: 'approved',
+          prChecks: 'passing'
+        })
       await invoke(
         'dev:inbox-seed',
         [
@@ -944,15 +1043,21 @@ function App(): React.JSX.Element {
             'question',
             'Waiting session',
             'Which table should the export read from?',
-            120000
+            12 * 60_000,
+            { sessionId: 'fixture-rec-waiting' }
           ),
           row(
             'shot-e',
             'failed',
             'Errored session',
-            'Stopped with an error: migration timed out',
-            600000
-          )
+            'dbt build exited with code 1: column refund_amt does not exist',
+            40 * 60_000
+          ),
+          pr(1654, 90 * 60_000),
+          pr(1655, 89 * 60_000),
+          pr(1656, 88 * 60_000),
+          pr(1659, 87 * 60_000),
+          row('shot-h', 'question', 'Grants', 'Run passed?', 3 * 3600_000, { read: true })
         ],
         null
       ).catch(() => null)
@@ -977,11 +1082,42 @@ function App(): React.JSX.Element {
       await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(PRESETS[0]) })
       await showHome()
     })
+    registerShotScreen('home-grid-terminal', async () => {
+      await setAppSettings({
+        homeLayout: 'grid',
+        homeLook: 'terminal',
+        homeGrid: applyPreset(PRESETS[0])
+      })
+      await showHome()
+    })
     registerShotScreen('home-grid-edit', async () => {
       await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(PRESETS[0]) })
       await showHome()
       document.querySelector<HTMLElement>('[data-grid-edit]')?.click()
       await new Promise((r) => setTimeout(r, 300))
+    })
+    // Edit layout with the Today widget held two rows down: the lifted widget, the
+    // ghost where it lands, the others moved aside.
+    registerShotScreen('home-grid-drag', async () => {
+      await setAppSettings({
+        homeLayout: 'grid',
+        homeLook: 'standard',
+        homeGrid: applyPreset(PRESETS[0])
+      })
+      await showHome()
+      document.querySelector<HTMLElement>('[data-grid-edit]')?.click()
+      await new Promise((r) => setTimeout(r, 300))
+      const grip = document.querySelector<HTMLElement>('[data-widget="notes"] [data-widget-handle]')
+      if (!grip) return
+      const r = grip.getBoundingClientRect()
+      const at = (type: string, target: EventTarget, x: number, y: number): void => {
+        target.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 })
+        )
+      }
+      at('pointerdown', grip, r.left + 20, r.top + 10)
+      at('pointermove', window, r.left + 60, r.top - 190)
+      await new Promise((res) => setTimeout(res, 500))
     })
     registerShotScreen('home-day-hover', async () => {
       await seedDay()
@@ -1027,7 +1163,7 @@ function App(): React.JSX.Element {
       setView('projects')
       setOpenSessionKey(null)
       setPaletteOpen(false)
-      setShotProjectTab(tab)
+      setShotProjectTab(tab ?? 'overview')
       setShotHistoryTab(historyTab)
       // React's own project list may not have finished its first IPC round
       // trip yet at shot time — fetch fresh rather than trust a possibly
@@ -1038,7 +1174,15 @@ function App(): React.JSX.Element {
       setOpenProjectId(list[0]?.id ?? null)
     }
     registerShotScreen('project-detail', () => landOnProjectDetail(undefined))
-    registerShotScreen('project-detail-git', () => landOnProjectDetail('git'))
+    registerShotScreen('project-detail-git', async () => {
+      await landOnProjectDetail('git')
+      // The branch list loads after the tab; wait for it, then pick a worktree.
+      for (let i = 0; i < 60 && !document.querySelector('[data-session-branch]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-session-branch="fixture/working"]')?.click()
+      await new Promise((resolve) => setTimeout(resolve, 800))
+    })
     // The Active board's per-tile actions — the surface that could open a
     // session but never act on one.
     registerShotScreen('project-detail-card-menu', async () => {
@@ -1738,6 +1882,17 @@ function App(): React.JSX.Element {
         },
         refreshSessions: async () => {
           refreshSessions()
+          await new Promise((r) => setTimeout(r, 400))
+        },
+        groupSessions: async (keys, name, colour) => {
+          // The sessions open as tabs in one group, as if you had grouped them in the Open sidebar.
+          setOpenTabs(keys)
+          replaceTabLayout({
+            pinned: [],
+            colour: {},
+            groups: keys.length ? [{ id: 'check-group', name, colour, collapsed: false }] : [],
+            groupOf: Object.fromEntries(keys.map((k) => [k, 'check-group']))
+          })
           await new Promise((r) => setTimeout(r, 400))
         },
         crashScreen: async () => {
@@ -3209,6 +3364,34 @@ function App(): React.JSX.Element {
       setOpenSessionKey(null)
       setPaletteOpen(true)
     })
+    // The palette with a query, its filters and the preview of the first result.
+    const typeInPalette = async (text: string): Promise<HTMLInputElement | null> => {
+      const input = document.querySelector<HTMLInputElement>('.command-palette-input')
+      if (input) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      return input
+    }
+    registerShotScreen('palette-preview', async () => {
+      setView('sessions')
+      setOpenSessionKey(null)
+      setPaletteOpen(true)
+      await new Promise((r) => setTimeout(r, 400))
+      await typeInPalette('session')
+      await new Promise((r) => setTimeout(r, 1500))
+    })
+    // A question to the chief, answered inline.
+    registerShotScreen('palette-ask', async () => {
+      setView('sessions')
+      setOpenSessionKey(null)
+      setPaletteOpen(true)
+      await new Promise((r) => setTimeout(r, 400))
+      const input = await typeInPalette('which sessions need me?')
+      await new Promise((r) => setTimeout(r, 400))
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await new Promise((r) => setTimeout(r, 2500))
+    })
     // The palette with a word typed that two messages of the Waiting session hold.
     registerShotScreen('message-search', async () => {
       setView('sessions')
@@ -3433,6 +3616,9 @@ function App(): React.JSX.Element {
           chiefWaiting={chiefFeed.waiting}
           chiefOpen={chiefMode !== 'closed'}
           onToggleChief={() => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed'))}
+          chiefDockAvailable={view === 'home' && chiefDockDocked}
+          chiefDockHidden={chiefDockCollapsed}
+          onToggleChiefDock={() => setChiefDockCollapsed(!chiefDockCollapsed)}
           onToggleSidebar={toggleSidebar}
           sidebarHidden={sidebarHidden}
           sidebarAvailable={view === 'sessions' || view === 'artifacts' || hostedSidebar}
@@ -3451,6 +3637,7 @@ function App(): React.JSX.Element {
         />
 
         <ArtifactLibraryProvider active={view === 'artifacts'}>
+          <ChiefDockContext.Provider value={chiefDockValue}>
           <SidebarSlotContext.Provider value={sidebarSlotValue}>
             <TicketDockContext.Provider value={ticketDockValue}>
               <div className="app-layout">
@@ -3468,7 +3655,7 @@ function App(): React.JSX.Element {
                     data-sidebar
                   >
                     <div className="sidebar-column-inner" style={{ width: `${sidebarWidth}px` }}>
-                      {view === 'backlog' || view === 'settings' ? (
+                      {view === 'backlog' || view === 'settings' || view === 'projects' ? (
                         <div className="sidebar-slot" ref={setSidebarSlot} />
                       ) : view === 'artifacts' ? (
                         <ArtifactsRail />
@@ -3589,6 +3776,7 @@ function App(): React.JSX.Element {
                     ) : view === 'projects' ? (
                       openProjectId && projects.find((p) => p.id === openProjectId) ? (
                         <ProjectDetail
+                          key={openProjectId}
                           project={projects.find((p) => p.id === openProjectId)!}
                           sessions={sessions}
                           onBack={() => setOpenProjectId(null)}
@@ -3767,6 +3955,49 @@ function App(): React.JSX.Element {
                   )}
                   <div className="ticket-slot" ref={setTicketSlot} />
                 </div>
+
+                {/* The chief column: Home's docked chief, folded to a strip when hidden. */}
+                <div
+                  className="chief-column"
+                  style={{ flexBasis: chiefDockBasis }}
+                  data-chief-column={
+                    !chiefDockDocked ? 'closed' : chiefDockCollapsed ? 'collapsed' : 'docked'
+                  }
+                >
+                  {chiefDockDocked && !chiefDockCollapsed && (
+                    <div
+                      className="chief-resize-handle"
+                      onPointerDown={startChiefDockResize}
+                      onDoubleClick={() => {
+                        setChiefDockPref(chiefDockDefault)
+                        void setAppSettings({ chiefDockWidth: chiefDockDefault })
+                      }}
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label="Resize chief"
+                      data-chief-resize
+                    />
+                  )}
+                  {chiefDockDocked && chiefDockCollapsed && (
+                    <button
+                      type="button"
+                      className="chief-strip"
+                      data-chief-strip
+                      aria-label="Show chief"
+                      onClick={() => setChiefDockCollapsed(false)}
+                    >
+                      <span className="chief-strip-count" data-chief-strip-count>
+                        {chiefFeed.waiting}
+                      </span>
+                      <span className="chief-strip-label">Chief</span>
+                    </button>
+                  )}
+                  <div
+                    className="chief-slot"
+                    ref={setChiefDockSlot}
+                    hidden={chiefDockCollapsed}
+                  />
+                </div>
               </div>
               {/* A ticket's panel over whatever's on screen: a session's ticket, or
           one from Home. The Backlog shows its own. */}
@@ -3775,7 +4006,12 @@ function App(): React.JSX.Element {
                   panelOnly
                   sessions={sessions}
                   pushToast={pushToast}
-                  onOpenSession={openSessionByKey}
+                  // Opening a session from the panel means leaving the ticket:
+                  // close the panel, or it sits over the session you asked for.
+                  onOpenSession={(key) => {
+                    setPeekTicket(null)
+                    openSessionByKey(key)
+                  }}
                   openTicket={peekTicket}
                   stepKeys={peekList}
                   onStepTo={setPeekTicket}
@@ -3796,6 +4032,7 @@ function App(): React.JSX.Element {
               )}
             </TicketDockContext.Provider>
           </SidebarSlotContext.Provider>
+          </ChiefDockContext.Provider>
         </ArtifactLibraryProvider>
 
         {inboxOpen && (
@@ -3912,6 +4149,9 @@ function App(): React.JSX.Element {
           openTabKeys={tabSessions.map((s) => s.key)}
           onReopenClosedTab={reopenableKey ? reopenClosedTab : undefined}
           onSelectProject={handleSelectProject}
+          onOpenInBackground={openInBackground}
+          onOpenReview={() => setView('review')}
+          onCloseTab={closeTab}
           currentThemeId={theme.themeId}
           onSelectTheme={theme.setTheme}
           onPreviewTheme={theme.previewTheme}
@@ -3929,6 +4169,12 @@ function App(): React.JSX.Element {
             setGridView((v) => !v)
           }}
           gridViewActive={gridView}
+          onAskChiefTicket={(text) => {
+            // The chief's own reply path, so the draft appears in its panel.
+            setPaletteOpen(false)
+            setChiefMode((m) => (m === 'closed' ? 'panel' : m))
+            void chiefFeed.submit(text)
+          }}
           onSelectTicket={(key) => {
             // Same path as a session header's ticket pill (onOpenTicket below).
             setOpenTicket(key)

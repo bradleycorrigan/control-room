@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { continueWithSession } from '../api'
-import { commitAndPushSessionFiles, openSessionPullRequest } from '../api-sessions'
+import {
+  commitAndPushSessionFiles,
+  discardSessionChanges,
+  moveChangesToNewBranch,
+  openSessionPullRequest
+} from '../api-sessions'
 import { lineClass, splitPatchByFile } from '../lib/patch'
-import { Button, EmptyState, Icon } from '../components/primitives'
+import { Button, Disclosure, EmptyState, Icon } from '../components/primitives'
+import { useConfirm } from '../components/primitives/useConfirm'
+import { relativeTime } from '../lib/format-time'
 import type { ReviewFile, ReviewGroup, ReviewQueue } from '../state/useReviewQueue'
 import type { PushToast } from '../state/useToasts'
 import './tabs/GitTab.css'
@@ -23,10 +30,20 @@ interface Pick {
   path: string
 }
 
-const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+const mergedNote = (pr: number | null): string =>
+  pr
+    ? `This branch was merged in #${pr}. These changes were made after.`
+    : 'This branch was already merged. These changes were made after.'
+const fileCount = (n: number): string => `${n} file${n === 1 ? '' : 's'}`
+// An untracked folder comes from git as "dir/": show its name with the slash.
+const baseName = (path: string): string => {
+  const bare = path.replace(/\/+$/, '')
+  return bare.slice(bare.lastIndexOf('/') + 1) + (bare === path ? '' : '/')
+}
 const dirName = (path: string): string => {
-  const i = path.lastIndexOf('/')
-  return i > 0 ? path.slice(0, i) : ''
+  const bare = path.replace(/\/+$/, '')
+  const i = bare.lastIndexOf('/')
+  return i > 0 ? bare.slice(0, i) : ''
 }
 
 /** One line per comment: "path: comment". A comment's own line breaks become spaces. */
@@ -40,26 +57,37 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
-/** Every session with work waiting on you, one file's diff at a time. */
+/** Finished sessions with changes waiting on you: one entry each, one file's diff at a time. */
 export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Element {
   const { groups, loaded, isMarked, setMarked, refresh } = queue
+  // Sessions whose folded "New files" list is open.
+  const [newOpen, setNewOpen] = useState<Record<string, boolean>>({})
   const [picked, setPicked] = useState<Pick | null>(null)
   // Comments wait here per session until you send them.
   const [comments, setComments] = useState<Record<string, Comment[]>>({})
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirmDialog, confirm] = useConfirm()
 
   const flat = useMemo(
-    () => groups.flatMap((g) => g.files.map((f) => ({ sessionId: g.sessionId, path: f.path }))),
-    [groups]
+    () =>
+      groups.flatMap((g) =>
+        [...g.files, ...(newOpen[g.sessionId] ? g.newFiles : [])].map((f) => ({
+          sessionId: g.sessionId,
+          path: f.path
+        }))
+      ),
+    [groups, newOpen]
   )
   const current =
     (picked && flat.find((f) => f.sessionId === picked.sessionId && f.path === picked.path)) ??
     flat[0] ??
     null
   const currentGroup = current ? groups.find((g) => g.sessionId === current.sessionId) : undefined
-  const currentFile = currentGroup?.files.find((f) => f.path === current?.path)
+  const currentFile = [...(currentGroup?.files ?? []), ...(currentGroup?.newFiles ?? [])].find(
+    (f) => f.path === current?.path
+  )
 
   const step = useCallback(
     (delta: number): void => {
@@ -108,14 +136,19 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
     }
   }
 
-  const markGood = (group: ReviewGroup, file: ReviewFile): void => {
-    const was = isMarked(group.sessionId, file)
-    setMarked(group.sessionId, file, !was)
+  // Marks the whole session reviewed, sends what you said about it, and
+  // moves on to the next session's first file.
+  const markGood = (group: ReviewGroup): void => {
+    const was = isMarked(group)
+    setMarked(group, !was)
     if (was) return
-    const allDone = group.files.every((f) => f.path === file.path || isMarked(group.sessionId, f))
-    // The last file marked sends what you said about the others.
-    if (allDone) void sendComments(group)
-    step(1)
+    void sendComments(group)
+    const i = groups.findIndex((g) => g.sessionId === group.sessionId)
+    const next = groups[i + 1]
+    const first = next && (next.files[0] ?? next.newFiles[0])
+    if (next && first) setPicked({ sessionId: next.sessionId, path: first.path })
+    setComposing(false)
+    setDraft('')
   }
 
   const addComment = (group: ReviewGroup, file: ReviewFile): void => {
@@ -132,13 +165,44 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
   const commitAndPush = async (group: ReviewGroup): Promise<void> => {
     setBusy(`commit:${group.sessionId}`)
     try {
-      const r = await commitAndPushSessionFiles(
-        group.sessionId,
-        group.files.map((f) => f.path),
-        group.title
-      )
+      const r = await commitAndPushSessionFiles(group.sessionId, changedPaths(group), group.title)
       if (!r.ok) pushToast(r.error ?? 'Could not commit and push.', { tone: 'error' })
       else pushToast('Committed and pushed.')
+      refresh()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const changedPaths = (group: ReviewGroup): string[] =>
+    [...group.files, ...group.newFiles].map((f) => f.path.replace(/\/+$/, ''))
+
+  const moveToNewBranch = async (group: ReviewGroup): Promise<void> => {
+    setBusy(`move:${group.sessionId}`)
+    try {
+      const r = await moveChangesToNewBranch(group.sessionId, changedPaths(group))
+      if (!r.ok) pushToast(r.error ?? 'Could not move the changes.', { tone: 'error' })
+      else pushToast('Moved to a new branch and opened a pull request.')
+      refresh()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const discard = async (group: ReviewGroup): Promise<void> => {
+    const ok = await confirm({
+      title: 'Discard these changes?',
+      body: `This deletes ${group.files.length + group.newFiles.length} changed file${
+        group.files.length + group.newFiles.length === 1 ? '' : 's'
+      } in "${group.title}". It cannot be undone.`,
+      confirmLabel: 'Discard changes',
+      danger: true
+    })
+    if (!ok) return
+    setBusy(`discard:${group.sessionId}`)
+    try {
+      const r = await discardSessionChanges(group.sessionId, changedPaths(group))
+      if (!r.ok) pushToast(r.error ?? 'Could not discard the changes.', { tone: 'error' })
       refresh()
     } finally {
       setBusy(null)
@@ -162,8 +226,8 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
       <div className="review-screen">
         <EmptyState
           icon="CircleCheck"
-          title="Nothing waiting for review."
-          body="Sessions with uncommitted changes show up here."
+          title="Nothing finished is waiting on you."
+          body="A session shows up here when it stops with changes and no pull request."
         />
       </div>
     )
@@ -173,19 +237,70 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
     ? ([...splitPatchByFile(currentFile.patch).values()][0] ?? [])
     : null
   const fileComments = (currentGroup && comments[currentGroup.sessionId]) || []
-  const marked = currentGroup && currentFile ? isMarked(currentGroup.sessionId, currentFile) : false
+  const marked = currentGroup ? isMarked(currentGroup) : false
+
+  const fileRow = (g: ReviewGroup, f: ReviewFile): React.JSX.Element => {
+    const isCurrent = current?.sessionId === g.sessionId && current.path === f.path
+    const n = (comments[g.sessionId] ?? []).filter((c) => c.path === f.path).length
+    return (
+      <li
+        key={f.path}
+        className="git-changes-file"
+        data-selected={isCurrent || undefined}
+        data-review-file={f.path}
+      >
+        <button
+          type="button"
+          className="git-changes-file-name"
+          title={f.path}
+          onClick={() => {
+            setPicked({ sessionId: g.sessionId, path: f.path })
+            setComposing(false)
+            setDraft('')
+          }}
+        >
+          <span
+            className="git-changes-code"
+            data-status={
+              f.code === 'A' || f.code === 'U' ? 'added' : f.code === 'D' ? 'deleted' : 'modified'
+            }
+          >
+            {f.code}
+          </span>
+          <span className="git-changes-path">
+            <span className="git-changes-base">{baseName(f.path)}</span>
+            <span className="git-changes-dir">{dirName(f.path)}</span>
+          </span>
+        </button>
+        {n > 0 && (
+          <span className="review-file-comments" title={`${n} comment${n === 1 ? '' : 's'} queued`}>
+            <Icon name="MessageSquare" size={12} />
+            {n}
+          </span>
+        )}
+      </li>
+    )
+  }
 
   return (
     <div className="review-screen" data-review-screen>
+      {confirmDialog}
       <div className="git-tab-checkout review-panel">
         <header className="git-checkout-head review-head">
           <div className="git-checkout-name">
-            <span className="git-tab-checkout-title">
-              {currentFile ? baseName(currentFile.path) : 'Review'}
+            <span className="git-tab-checkout-title" data-review-head-title>
+              {currentGroup
+                ? `${currentGroup.title} · ${fileCount(currentGroup.files.length)}`
+                : 'Review'}
             </span>
-            {currentFile && currentGroup && (
-              <span className="git-checkout-sub">
-                {currentFile.path} · {currentGroup.title}
+            {currentGroup?.merged && (
+              <span className="review-head-merged" data-review-merged>
+                {mergedNote(currentGroup.mergedPr)}
+              </span>
+            )}
+            {currentGroup && (
+              <span className="review-head-summary" data-review-summary>
+                {currentGroup.summary}
               </span>
             )}
           </div>
@@ -198,7 +313,7 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
                 variant="filled"
                 data-review-good
                 aria-pressed={marked}
-                onClick={() => markGood(currentGroup, currentFile)}
+                onClick={() => markGood(currentGroup)}
               >
                 <Icon name="Check" size={14} /> Looks good
               </Button>
@@ -215,80 +330,59 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
         <div className="review-body">
           <div className="git-changes-side review-side">
             {groups.map((g) => {
-              const done = g.files.filter((f) => isMarked(g.sessionId, f)).length
-              const all = done === g.files.length
               const queued = comments[g.sessionId] ?? []
+              const reviewed = isMarked(g)
+              const hasKey = g.keyFiles.length > 0
               return (
-                <section key={g.sessionId} className="review-group" data-review-group={g.sessionId}>
+                <section
+                  key={g.sessionId}
+                  className="review-group"
+                  data-review-group={g.sessionId}
+                  data-selected={current?.sessionId === g.sessionId || undefined}
+                  data-marked={reviewed || undefined}
+                >
                   <div className="review-group-head">
                     <span className="review-group-title">{g.title}</span>
                     <span className="review-group-sub">
-                      {g.projectName} · {done} of {g.files.length} looked at
+                      {g.projectName} · finished {relativeTime(g.finishedAt)}
+                      {g.files.length > 0 && (
+                        <>
+                          {' '}
+                          · <span className="review-added">+{g.added}</span>{' '}
+                          <span className="review-removed">−{g.removed}</span>
+                        </>
+                      )}
+                      {reviewed && (
+                        <span className="review-reviewed">
+                          <Icon name="Check" size={12} aria-label="Looks good" /> looks good
+                        </span>
+                      )}
                     </span>
                   </div>
-                  <ul className="git-changes-files">
-                    {g.files.map((f) => {
-                      const isCurrent =
-                        current?.sessionId === g.sessionId && current.path === f.path
-                      const fileMarked = isMarked(g.sessionId, f)
-                      const n = queued.filter((c) => c.path === f.path).length
-                      return (
-                        <li
-                          key={f.path}
-                          className="git-changes-file"
-                          data-selected={isCurrent || undefined}
-                          data-review-file={f.path}
-                          data-marked={fileMarked || undefined}
-                        >
-                          <button
-                            type="button"
-                            className="git-changes-file-name"
-                            title={f.path}
-                            onClick={() => {
-                              setPicked({ sessionId: g.sessionId, path: f.path })
-                              setComposing(false)
-                              setDraft('')
-                            }}
-                          >
-                            <span
-                              className="git-changes-code"
-                              data-status={
-                                f.code === 'A' || f.code === 'U'
-                                  ? 'added'
-                                  : f.code === 'D'
-                                    ? 'deleted'
-                                    : 'modified'
-                              }
-                            >
-                              {f.code}
-                            </span>
-                            <span className="git-changes-path">
-                              <span className="git-changes-base">{baseName(f.path)}</span>
-                              <span className="git-changes-dir">{dirName(f.path)}</span>
-                            </span>
-                          </button>
-                          {n > 0 && (
-                            <span
-                              className="review-file-comments"
-                              title={`${n} comment${n === 1 ? '' : 's'} queued`}
-                            >
-                              <Icon name="MessageSquare" size={12} />
-                              {n}
-                            </span>
-                          )}
-                          {fileMarked && (
-                            <Icon
-                              name="Check"
-                              size={14}
-                              className="review-file-mark"
-                              aria-label="Looks good"
-                            />
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                  {(queued.length > 0 || all) && (
+                  {g.files.length > 0 && (
+                    <ul className="git-changes-files">{g.files.map((f) => fileRow(g, f))}</ul>
+                  )}
+                  {g.newFiles.length > 0 && (
+                    <Disclosure
+                      className="review-new-files"
+                      label="New files"
+                      hint={g.newFiles.length}
+                      open={newOpen[g.sessionId] === true}
+                      onToggle={(open) => setNewOpen((prev) => ({ ...prev, [g.sessionId]: open }))}
+                    >
+                      <ul className="git-changes-files">{g.newFiles.map((f) => fileRow(g, f))}</ul>
+                    </Disclosure>
+                  )}
+                  {hasKey && (
+                    <div className="review-key-warning" data-review-key-warning role="note">
+                      <Icon name="TriangleAlert" size={14} className="review-key-warning-icon" />
+                      <span>
+                        This folder holds a key file ({g.keyFiles.join(', ')}). Commit it yourself
+                        after removing it.
+                      </span>
+                    </div>
+                  )}
+                  {(queued.length > 0 || g.merged || (reviewed && !hasKey)) && (
                     <div className="review-group-actions">
                       {queued.length > 0 && (
                         <Button
@@ -301,27 +395,55 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
                           Send {queued.length} comment{queued.length === 1 ? '' : 's'}
                         </Button>
                       )}
-                      {all && (
+                      {g.merged ? (
                         <>
+                          {!hasKey && (
+                            <Button
+                              variant="outlined"
+                              size="compact"
+                              data-review-move
+                              disabled={busy === `move:${g.sessionId}`}
+                              onClick={() => void moveToNewBranch(g)}
+                            >
+                              Move to a new branch
+                            </Button>
+                          )}
                           <Button
                             variant="outlined"
                             size="compact"
-                            data-review-commit
-                            disabled={busy === `commit:${g.sessionId}`}
-                            onClick={() => void commitAndPush(g)}
+                            data-review-discard
+                            disabled={busy === `discard:${g.sessionId}`}
+                            onClick={() => void discard(g)}
                           >
-                            Commit and push
-                          </Button>
-                          <Button
-                            variant="outlined"
-                            size="compact"
-                            data-review-pr
-                            disabled={busy === `pr:${g.sessionId}`}
-                            onClick={() => void openPr(g)}
-                          >
-                            Open pull request
+                            Discard changes
                           </Button>
                         </>
+                      ) : (
+                        reviewed &&
+                        !hasKey && (
+                          <>
+                            <Button
+                              variant="outlined"
+                              size="compact"
+                              data-review-commit
+                              disabled={busy === `commit:${g.sessionId}`}
+                              onClick={() => void commitAndPush(g)}
+                            >
+                              Commit and push
+                            </Button>
+                            {g.ahead > 0 && (
+                              <Button
+                                variant="outlined"
+                                size="compact"
+                                data-review-pr
+                                disabled={busy === `pr:${g.sessionId}`}
+                                onClick={() => void openPr(g)}
+                              >
+                                Open pull request
+                              </Button>
+                            )}
+                          </>
+                        )
                       )}
                     </div>
                   )}
@@ -330,6 +452,11 @@ export default function ReviewScreen({ queue, pushToast }: Props): React.JSX.Ele
             })}
           </div>
           <div className="git-changes-diff review-diff" data-git-diff>
+            {currentFile && (
+              <div className="review-diff-path" data-review-diff-path>
+                {currentFile.path}
+              </div>
+            )}
             {composing && currentGroup && currentFile && (
               <div className="review-compose">
                 <textarea

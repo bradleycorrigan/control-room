@@ -70,9 +70,11 @@ export interface LinkedPullRequest {
   isDraft: boolean
   /** Worst check state, from the same gh call that gives the state. Null when unknown or no checks. */
   checks?: 'passing' | 'running' | 'failing' | null
+  /** Where the review stands, from the same gh call. Null when none is asked for or gh couldn't say. */
+  review?: 'approved' | 'changes' | 'required' | null
 }
 
-type PrDetails = Pick<LinkedPullRequest, 'state' | 'title' | 'isDraft' | 'checks'>
+type PrDetails = Pick<LinkedPullRequest, 'state' | 'title' | 'isDraft' | 'checks' | 'review'>
 
 // A PR's state changes rarely; the header asks every time the agent finishes
 // a turn. An answer under a minute old is used as is; one under an hour old
@@ -84,11 +86,17 @@ function pullRequestDetails(url: string): Promise<PrDetails> {
 }
 
 async function fetchPullRequestDetails(url: string): Promise<PrDetails> {
-  const details: PrDetails = { state: null, title: null, isDraft: false, checks: null }
+  const details: PrDetails = {
+    state: null,
+    title: null,
+    isDraft: false,
+    checks: null,
+    review: null
+  }
   // gh takes a PR's URL from any directory, so no checkout of its repo is needed.
   const res = await run(
     'gh',
-    ['pr', 'view', url, '--json', 'state,title,isDraft,statusCheckRollup'],
+    ['pr', 'view', url, '--json', 'state,title,isDraft,statusCheckRollup,reviewDecision'],
     {
       timeoutMs: 10_000
     }
@@ -100,11 +108,20 @@ async function fetchPullRequestDetails(url: string): Promise<PrDetails> {
         title?: string
         isDraft?: boolean
         statusCheckRollup?: unknown
+        reviewDecision?: string
       }
       if (j.state === 'OPEN' || j.state === 'MERGED' || j.state === 'CLOSED')
         details.state = j.state
       if (typeof j.title === 'string' && j.title) details.title = j.title
       details.isDraft = j.isDraft === true
+      details.review =
+        j.reviewDecision === 'APPROVED'
+          ? 'approved'
+          : j.reviewDecision === 'CHANGES_REQUESTED'
+            ? 'changes'
+            : j.reviewDecision === 'REVIEW_REQUIRED'
+              ? 'required'
+              : null
       const state = prStatusChips({ statusCheckRollup: j.statusCheckRollup }).checkState
       details.checks = state === 'none' ? null : state
     } catch {

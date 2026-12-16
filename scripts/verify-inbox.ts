@@ -74,6 +74,20 @@ const pr = (
 })
 const first = prEvents({}, [pr('OPEN', 'running')], 1)
 check('the first look at a pull request records it and says nothing', first.items.length === 0)
+const waiting = prEvents({}, [{ ...pr('OPEN', 'passing'), review: 'required' }], 1)
+const approved = prEvents(waiting.memory, [{ ...pr('OPEN', 'passing'), review: 'approved' }], 2)
+check(
+  'an approval is a row that carries the review and the checks',
+  approved.items.length === 1 &&
+    approved.items[0].detail === 'Approved' &&
+    approved.items[0].prReview === 'approved' &&
+    approved.items[0].prChecks === 'passing'
+)
+check(
+  'a review that asks for changes is a row',
+  prEvents(waiting.memory, [{ ...pr('OPEN', 'passing'), review: 'changes' }], 2).items[0]
+    ?.detail === 'Changes requested'
+)
 check(
   'a merge is a row',
   prEvents(first.memory, [pr('MERGED', null)], 2).items[0]?.detail === 'Merged'

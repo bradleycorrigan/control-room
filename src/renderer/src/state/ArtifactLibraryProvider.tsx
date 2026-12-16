@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  colourArtifactFolder,
   createArtifactFolder,
   deleteArtifactFolder,
   fileArtifacts,
@@ -13,6 +14,7 @@ import {
   type Artifact,
   type ArtifactFolder
 } from '../api'
+import { LABEL_IDS, type LabelId } from '../theme/themes'
 import { useStoredState } from './useStoredState'
 import { LibraryContext, type Library, type Place } from './artifactLibrary'
 
@@ -80,6 +82,20 @@ export function ArtifactLibraryProvider({
       }
       return names.join(' / ')
     }
+    // A folder's own colour, else one by its place in the list, so older
+    // folders still get a steady colour.
+    const colourOf = (id: string): LabelId => {
+      const at = folders.findIndex((f) => f.id === id)
+      const own = folders[at]?.colour as LabelId | undefined
+      return own && LABEL_IDS.includes(own) ? own : LABEL_IDS[Math.max(at, 0) % LABEL_IDS.length]
+    }
+    // The colour a new folder starts with: the first no folder has, else round again.
+    const nextColour = (): LabelId => {
+      const taken = folders.map((f) => colourOf(f.id))
+      return (
+        LABEL_IDS.find((c) => !taken.includes(c)) ?? LABEL_IDS[folders.length % LABEL_IDS.length]
+      )
+    }
     const counts = new Map<string, number>()
     for (const a of artifacts ?? [])
       if (!a.hidden) for (const t of a.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
@@ -104,11 +120,13 @@ export function ArtifactLibraryProvider({
       file: (urls, folder) => after(fileArtifacts(urls, folder)),
       setTags: (url, t) => after(setArtifactTags(url, t)),
       createFolder: async (name, parent) => {
-        const f = await createArtifactFolder(name, parent)
+        const f = await createArtifactFolder(name, parent, nextColour())
         refresh()
         return f
       },
       renameFolder: (id, name) => after(renameArtifactFolder(id, name)),
+      colourFolder: (id, colour) => after(colourArtifactFolder(id, colour)),
+      colourOf,
       moveFolder: (id, parent) => after(moveArtifactFolder(id, parent)),
       deleteFolder: (id) => after(deleteArtifactFolder(id))
     }

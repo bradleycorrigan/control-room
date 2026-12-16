@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { LiveSession, Project } from '../../../main/store/types'
+import { attentionRank, type LiveSession, type Project } from '../../../main/store/types'
 import { allThemes } from '../theme/themes'
 import {
   findTicket,
@@ -10,12 +10,27 @@ import {
   type MessageSearchResult
 } from '../api-palette'
 import { jumpWhenOpened } from '../state/savedMessages'
-import { getJiraStatus, listWorktreePullRequests } from '../api'
+import {
+  askChief,
+  getJiraStatus,
+  getSessionTicketLinks,
+  listWorktreePullRequests,
+  loadJiraBoard,
+  type ChiefMessage
+} from '../api'
 import { getAllSessionPrNumbers } from '../api-sessions'
 import { useEditorName } from '../state/useEditorName'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
+import { relativeTime } from '../lib/format-time'
+import { needsYou } from '../lib/needsYou'
+import { parseTicketRequest } from '../../../main/engine/chiefLogic'
 import { matchRanges, matchScore, shortcutKeys, splitByRanges } from '../lib/paletteMatch'
-import { Icon } from './primitives'
+import { sessionTitle } from '../lib/session-title'
+import { statusWord } from '../lib/statusWords'
+import type { PaletteItem, PaletteTicket, SectionId } from './commandPaletteTypes'
+import PalettePreview from './PalettePreview'
+import { Icon, IconTile, StatusDot } from './primitives'
+import './command-palette.css'
 
 interface Props {
   open: boolean
@@ -47,40 +62,107 @@ interface Props {
   onSelectTicket: (key: string) => void
   /** A branch, picked from any project — opens the New session composer on it. */
   onSelectBranch: (projectId: string, branch: string) => void
+  /** ⌘↵ on a session: opens it as a tab without leaving where you are. */
+  onOpenInBackground?: (liveKey: string) => void
+  /** Opens the Review page. */
+  onOpenReview?: () => void
+  /** Closes a session's tab. */
+  onCloseTab?: (liveKey: string) => void
+  /** Sends "make a ticket for …" to the chief and opens it, so the draft shows. */
+  onAskChiefTicket?: (text: string) => void
 }
 
-type SectionId =
-  'tickets' | 'tabs' | 'sessions' | 'projects' | 'commands' | 'branches' | 'messages' | 'themes'
+type FilterId = 'all' | 'sessions' | 'tickets' | 'messages' | 'branches' | 'projects' | 'commands'
 
-// The order the groups appear in. A resolved ticket is the most deliberate
-// match there is, so it leads; branches need 3+ characters, so they trail.
-const SECTIONS: Array<{ id: SectionId; title: string }> = [
-  { id: 'tickets', title: 'Tickets' },
-  { id: 'tabs', title: 'Open tabs' },
-  { id: 'sessions', title: 'Sessions' },
-  { id: 'projects', title: 'Projects' },
-  { id: 'commands', title: 'Commands' },
-  { id: 'branches', title: 'Branches' },
-  { id: 'messages', title: 'Messages' },
-  { id: 'themes', title: 'Themes' }
+const FILTERS: Array<{ id: FilterId; title: string; sections: SectionId[] }> = [
+  { id: 'all', title: 'All', sections: [] },
+  { id: 'sessions', title: 'Sessions', sections: ['tabs', 'sessions'] },
+  { id: 'tickets', title: 'Tickets', sections: ['tickets'] },
+  { id: 'messages', title: 'Messages', sections: ['messages'] },
+  { id: 'branches', title: 'Branches', sections: ['branches'] },
+  { id: 'projects', title: 'Projects', sections: ['projects'] },
+  { id: 'commands', title: 'Commands', sections: ['commands'] }
 ]
 
-/** The keyboard map's combo for an action, where it has one. */
+const TITLES: Record<SectionId, string> = {
+  ask: 'Ask the chief',
+  tickets: 'Tickets',
+  tabs: 'Open tabs',
+  sessions: 'Sessions',
+  projects: 'Projects',
+  commands: 'Commands',
+  branches: 'Branches',
+  messages: 'Messages',
+  themes: 'Themes',
+  needs: 'Needs you',
+  recent: 'Recent sessions',
+  mine: 'My tickets',
+  do: 'Do something'
+}
+
+// The order the groups appear in: a question for the chief leads, then the
+// things you have open or running, then everything else. A resolved ticket
+// key is the most deliberate match there is, so it moves to the front.
+const ORDER: SectionId[] = [
+  'ask',
+  'tabs',
+  'sessions',
+  'tickets',
+  'projects',
+  'commands',
+  'branches',
+  'messages',
+  'themes'
+]
+const LAUNCHPAD_ORDER: SectionId[] = ['needs', 'recent', 'mine', 'do']
+
+const KIND_ICON = {
+  session: 'Terminal',
+  ticket: 'Ticket',
+  message: 'MessageSquare',
+  branch: 'GitBranch',
+  project: 'FolderGit2',
+  command: 'Command',
+  theme: 'Palette',
+  ask: 'Sparkles'
+} as const
+
+/** The tile colour for a session, from its status. */
+function sessionTone(status: LiveSession['status']): string {
+  if (status === 'needs_attention') return 'var(--status-attention)'
+  if (status === 'errored') return 'var(--status-error)'
+  if (status === 'working') return 'var(--status-working)'
+  if (status === 'ready' || status === 'idle') return 'var(--status-done)'
+  return 'var(--text-muted)'
+}
+
+const QUESTION_WORDS = /^(who|what|which|when|why|how|did|is|are|can|show|list|find)\b/i
+
+/** Reads like a question for the chief: ends with "?", or opens with a question word and has at least three words, so "show grid" still finds the command. */
+function readsLikeQuestion(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 2) return false
+  if (t.endsWith('?')) return true
+  return QUESTION_WORDS.test(t) && t.split(/\s+/).length >= 3
+}
+
+/** The chief's answer for a question, with the sessions it names so each can be opened. */
+interface AskState {
+  question: string
+  phase: 'asking' | 'done'
+  text: string
+  failed: boolean
+  links: Array<{ key: string; title: string }>
+}
+
+/** The comboFor helper: a keyboard-map combo for an action, where it has one. */
 const comboFor = (id: KeyboardActionId): string | undefined =>
   KEYBOARD_MAP.find((e) => e.id === id)?.combo
 
-interface PaletteItem {
+interface PaletteAction {
   id: string
-  section: SectionId
   label: string
-  sublabel?: string
-  searchText: string
-  /** Shown as key chips on the right. */
-  shortcut?: string
-  /** Choosing it opens something inside the palette, so the palette stays open. */
-  stay?: boolean
-  /** A message that matched: drawn as a title line over a snippet. */
-  message?: MessageHit
+  keys?: string
   run: () => void
 }
 
@@ -156,7 +238,11 @@ export default function CommandPalette({
   openTabKeys,
   onReopenClosedTab,
   onSelectTicket,
-  onSelectBranch
+  onAskChiefTicket,
+  onSelectBranch,
+  onOpenInBackground,
+  onOpenReview,
+  onCloseTab
 }: Props): React.JSX.Element | null {
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
@@ -164,6 +250,13 @@ export default function CommandPalette({
   const [themeMode, setThemeMode] = useState(false)
   // "Show all" under Messages swaps the list for every message that matched.
   const [messagesMode, setMessagesMode] = useState(false)
+  // The chip under the input that narrows results to one kind.
+  const [filter, setFilter] = useState<FilterId>('all')
+  // ⌘K on a result: its action list, over the results.
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [actionAt, setActionAt] = useState(0)
+  // The chief's answer to the question in the box.
+  const [ask, setAsk] = useState<AskState | null>(null)
   // Branch listings still on their way, one per project.
   const [branchesPending, setBranchesPending] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -191,6 +284,9 @@ export default function CommandPalette({
     key: string
     result: Awaited<ReturnType<typeof findTicket>> | null
   } | null>(null)
+  // The tickets on the loaded board, and which session each one is linked to.
+  const [board, setBoard] = useState<Array<PaletteTicket & { mine: boolean }>>([])
+  const [ticketLinks, setTicketLinks] = useState<Record<string, string>>({})
 
   // What was said, found for the query it was searched with.
   const [messageSearch, setMessageSearch] = useState<{
@@ -216,6 +312,9 @@ export default function CommandPalette({
       setFocusAsk((n) => n + 1)
       setBranchCache([])
       setTicketLookup(null)
+      setFilter('all')
+      setActionsOpen(false)
+      setAsk(null)
     }
   }
 
@@ -257,6 +356,43 @@ export default function CommandPalette({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  // The board (from main's cache) and the session-to-ticket links, once per
+  // open: they feed ticket results, "My tickets" and the preview.
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    void loadJiraBoard()
+      .then((res) => {
+        if (!live || !res.ok) return
+        setBoard(
+          res.value.issues
+            .filter((i) => !i.isEpic)
+            .map((i) => ({
+              key: i.key,
+              summary: i.summary,
+              status: i.status,
+              statusCategory: i.statusCategory,
+              cycle: i.sprint?.name ?? null,
+              description: i.description,
+              mine: i.assignedToMe
+            }))
+        )
+      })
+      .catch(() => {
+        /* no board: ticket results come from a typed key only */
+      })
+    void getSessionTicketLinks()
+      .then((links) => {
+        if (live) setTicketLinks(links)
+      })
+      .catch(() => {
+        /* no links */
+      })
+    return () => {
+      live = false
+    }
+  }, [open])
+
   // Focus once the dialog has rendered. Not requestAnimationFrame: that never
   // fires while the window is in the background, and typing after ⌘K went
   // nowhere (same bug and fix as the terminal find bar's searchAsk).
@@ -275,6 +411,8 @@ export default function CommandPalette({
   const searchTerm = commandsOnly ? query.slice(1).trim() : query.trim()
   const wantMessages = !commandsOnly && !themeMode && searchTerm.length >= MIN_MESSAGE_QUERY
   const ticketKey = !commandsOnly ? ticketKeyIn(searchTerm, knownProjects) : null
+  // Nothing typed: the launchpad shows instead of a list.
+  const launchpad = !themeMode && !messagesMode && !commandsOnly && searchTerm === ''
 
   // Fetched once when the dialog opens — the project keys Jira is configured
   // with, so ticketKeyIn can tell "proj 101" from "tab 2".
@@ -349,6 +487,8 @@ export default function CommandPalette({
 
   const editor = useEditorName()
 
+  const boardByKey = useMemo(() => new Map(board.map((t) => [t.key, t])), [board])
+
   const ticketItem = useMemo<PaletteItem | null>(() => {
     if (!ticketKey || ticketLookup?.key !== ticketKey || !ticketLookup.result) return null
     const res = ticketLookup.result
@@ -357,11 +497,43 @@ export default function CommandPalette({
     return {
       id: `ticket:${key}`,
       section: 'tickets',
+      icon: KIND_ICON.ticket,
+      tone: 'var(--status-working)',
       label: `${key} · ${summary}`,
       searchText: key,
+      ticket: boardByKey.get(key) ?? {
+        key,
+        summary,
+        status: '',
+        statusCategory: 'new',
+        cycle: null,
+        description: ''
+      },
       run: () => onSelectTicket(key)
     }
-  }, [ticketKey, ticketLookup, onSelectTicket])
+  }, [ticketKey, ticketLookup, onSelectTicket, boardByKey])
+
+  // Tickets on the loaded board that match what you typed.
+  const boardItems = useMemo<PaletteItem[]>(() => {
+    if (commandsOnly || searchTerm.length < 2) return []
+    return board
+      .map((t) => ({ t, score: matchScore(searchTerm, `${t.key} ${t.summary}`) }))
+      .filter((s): s is { t: (typeof board)[number]; score: number } => s.score !== null)
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 5)
+      .filter(({ t }) => t.key !== ticketItem?.ticket?.key)
+      .map(({ t }) => ({
+        id: `ticket:${t.key}`,
+        section: 'tickets' as const,
+        icon: KIND_ICON.ticket,
+        tone: 'var(--status-working)',
+        label: `${t.key} · ${t.summary}`,
+        sublabel: [t.status, t.cycle].filter(Boolean).join(' · ') || undefined,
+        searchText: `${t.key} ${t.summary}`,
+        ticket: t,
+        run: () => onSelectTicket(t.key)
+      }))
+  }, [board, commandsOnly, searchTerm, ticketItem, onSelectTicket])
 
   // Fetched at most once per palette open (each project's listing does its
   // own `git fetch`, so this is not free) — and only once the query is long
@@ -410,9 +582,16 @@ export default function CommandPalette({
       .map(({ entry }) => ({
         id: `branch:${entry.projectId}:${entry.branch.name}`,
         section: 'branches' as const,
+        icon: KIND_ICON.branch,
+        tone: 'var(--status-attention)',
         label: entry.branch.name,
         sublabel: entry.projectName,
         searchText: entry.branch.name,
+        branch: {
+          projectId: entry.projectId,
+          projectName: entry.projectName,
+          entry: entry.branch
+        },
         run: () => onSelectBranch(entry.projectId, entry.branch.name)
       }))
   }, [commandsOnly, searchTerm, branchCache, onSelectBranch])
@@ -431,6 +610,8 @@ export default function CommandPalette({
     ).map((hit) => ({
       id: `message:${hit.sessionId}:${hit.entryId}`,
       section: 'messages' as const,
+      icon: KIND_ICON.message,
+      tone: 'var(--term-ansi-5)',
       label: hit.sessionTitle,
       searchText: hit.snippet.text,
       message: hit,
@@ -460,6 +641,8 @@ export default function CommandPalette({
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = []
+    const projectName = (id: string | undefined): string =>
+      projects.find((p) => p.id === id)?.name ?? ''
 
     if (!commandsOnly) {
       // Your open tabs first, in strip order: typing a name to jump to a tab
@@ -480,14 +663,25 @@ export default function CommandPalette({
         const prHit = /^\d+$/.test(prQuery)
           ? prs.find((n) => String(n).includes(prQuery))
           : undefined
-        const sublabel = [branch, prHit ? `PR #${prHit}` : ''].filter(Boolean).join(' · ')
+        const sublabel = [
+          projectName(session.record?.projectId),
+          branch,
+          prHit ? `PR #${prHit}` : ''
+        ]
+          .filter(Boolean)
+          .join(' · ')
         list.push({
           id: `session:${session.key}`,
           section: isTab ? 'tabs' : 'sessions',
+          icon: KIND_ICON.session,
+          tone: sessionTone(session.status),
           label,
           sublabel: sublabel || undefined,
           searchText: `${label} ${branch} ${prs.map((n) => `#${n}`).join(' ')}`,
-          run: () => onSelectSession(session.key)
+          session,
+          status: session.status,
+          run: () => onSelectSession(session.key),
+          runBackground: onOpenInBackground ? () => onOpenInBackground(session.key) : undefined
         })
       }
 
@@ -495,6 +689,8 @@ export default function CommandPalette({
         list.push({
           id: `project:${project.id}`,
           section: 'projects',
+          icon: KIND_ICON.project,
+          tone: 'var(--term-ansi-6)',
           label: project.name,
           sublabel: project.repoPath,
           searchText: project.name,
@@ -503,88 +699,85 @@ export default function CommandPalette({
       }
     }
 
+    const command = (c: Omit<PaletteItem, 'section' | 'icon' | 'tone'>): PaletteItem => ({
+      ...c,
+      section: 'commands',
+      icon: KIND_ICON.command,
+      tone: 'var(--text-muted)'
+    })
     if (onReopenClosedTab) {
-      list.push({
-        id: 'cmd:reopen-tab',
-        section: 'commands',
-        label: 'Reopen closed tab',
-        searchText: 'reopen closed tab undo',
-        run: onReopenClosedTab
-      })
+      list.push(
+        command({
+          id: 'cmd:reopen-tab',
+          label: 'Reopen closed tab',
+          searchText: 'reopen closed tab undo',
+          run: onReopenClosedTab
+        })
+      )
     }
     list.push(
-      {
+      command({
         id: 'cmd:new-session',
-        section: 'commands',
         label: 'New session',
         searchText: 'new session',
         shortcut: comboFor('new-session'),
         run: onNewSession
-      },
-      {
+      }),
+      command({
         id: 'cmd:open-ide',
-        section: 'commands',
         label: `Open in ${editor}`,
         searchText: `open in ide editor ${editor.toLowerCase()}`,
         shortcut: comboFor('open-ide'),
         run: onOpenInIde
-      },
-      {
+      }),
+      command({
         id: 'cmd:install-hooks',
-        section: 'commands',
         label: 'Install hooks',
         searchText: 'install hooks',
         run: onInstallHooks
-      },
-      {
+      }),
+      command({
         id: 'cmd:inbox',
-        section: 'commands',
         label: 'Inbox',
         searchText: 'inbox unread cleared finished questions pull requests tickets',
         shortcut: comboFor('inbox'),
         run: onOpenInbox
-      },
-      {
+      }),
+      command({
         id: 'cmd:settings',
-        section: 'commands',
         label: 'Settings',
         searchText: 'settings preferences',
         shortcut: comboFor('settings'),
         run: onOpenSettings
-      },
-      {
+      }),
+      command({
         id: 'cmd:open-data-folder',
-        section: 'commands',
         label: 'Open data folder',
         searchText: 'open data folder finder',
         run: onOpenDataFolder
-      },
-      {
+      }),
+      command({
         id: 'cmd:setup',
-        section: 'commands',
         label: 'Set up Control Room',
         searchText: 'setup set up editor tools hooks onboarding',
         run: onOpenSetup
-      },
-      {
+      }),
+      command({
         id: 'cmd:grid',
-        section: 'commands',
         label: gridViewActive ? 'Hide grid' : 'Show grid',
         searchText: 'show hide grid view sessions',
         shortcut: comboFor('grid'),
         run: onToggleGrid
-      },
-      {
+      }),
+      command({
         id: 'cmd:keyboard-help',
-        section: 'commands',
         label: 'Keyboard shortcuts',
         searchText: 'keyboard shortcuts help keys',
         shortcut: comboFor('help'),
         run: onOpenKeyboardHelp
-      },
-      {
+      }),
+      command({
         id: 'cmd:change-theme',
-        section: 'commands',
         label: 'Change theme…',
         searchText: 'change theme colours appearance',
         stay: true,
@@ -594,7 +787,7 @@ export default function CommandPalette({
           // A mouse click leaves focus on the button that is about to go.
           setFocusAsk((n) => n + 1)
         }
-      }
+      })
     )
 
     return list
@@ -618,7 +811,8 @@ export default function CommandPalette({
     editor,
     onOpenKeyboardHelp,
     openTabKeys,
-    onReopenClosedTab
+    onReopenClosedTab,
+    onOpenInBackground
   ])
 
   // The theme sub-list: the same filter, over the themes.
@@ -627,6 +821,8 @@ export default function CommandPalette({
       allThemes().map((theme) => ({
         id: `theme:${theme.id}`,
         section: 'themes' as const,
+        icon: KIND_ICON.theme,
+        tone: 'var(--term-ansi-5)',
         label: theme.name,
         sublabel: theme.id === currentThemeId ? 'current' : undefined,
         searchText: theme.name,
@@ -645,30 +841,241 @@ export default function CommandPalette({
     return scored.map((s) => s.item)
   }, [items, themeItems, themeMode, searchTerm])
 
+  // Asking the chief: the answer lands in the row, with a link to each
+  // session it names. The question and the answer also stay in the chief's
+  // own conversation, as every question to it does.
+  const startAsk = (question: string): void => {
+    if (ask?.question === question) return
+    setAsk({ question, phase: 'asking', text: '', failed: false, links: [] })
+    const sent = question
+    void askChief(sent)
+      .then((reply: ChiefMessage | null) => {
+        const text = reply?.text ?? 'No answer.'
+        const lower = text.toLowerCase()
+        const links = sessions
+          .filter((s) => s.record && sessionTitle(s).length >= 4)
+          .filter((s) => lower.includes(sessionTitle(s).toLowerCase()))
+          .slice(0, 4)
+          .map((s) => ({ key: s.key, title: sessionTitle(s) }))
+        setAsk((cur) =>
+          cur?.question === sent
+            ? {
+                question: sent,
+                phase: 'done',
+                text,
+                failed: !reply || Boolean(reply.failed),
+                links
+              }
+            : cur
+        )
+      })
+      .catch(() => {
+        setAsk((cur) =>
+          cur?.question === sent
+            ? {
+                question: sent,
+                phase: 'done',
+                text: 'The chief did not answer.',
+                failed: true,
+                links: []
+              }
+            : cur
+        )
+      })
+  }
+
+  const matchesBase = useMemo(
+    () => [
+      ...(ticketItem ? [ticketItem] : []),
+      ...boardItems,
+      ...filtered,
+      ...branchItems,
+      ...messageItems
+    ],
+    [ticketItem, boardItems, filtered, branchItems, messageItems]
+  )
+
+  // Chips: only the kinds that have results, each with its count.
+  const chips = useMemo(() => {
+    if (themeMode || messagesMode || commandsOnly || launchpad) return []
+    const counts = FILTERS.slice(1)
+      .map((f) => {
+        const n = matchesBase.filter(
+          (i) => f.sections.includes(i.section) && i.id !== 'messages:all'
+        ).length
+        const count = f.id === 'messages' && messageTotal > n ? messageTotal : n
+        return { ...f, count }
+      })
+      .filter((f) => f.count > 0)
+    if (counts.length < 2) return []
+    return [{ ...FILTERS[0], count: counts.reduce((sum, f) => sum + f.count, 0) }, ...counts]
+  }, [themeMode, messagesMode, commandsOnly, launchpad, matchesBase, messageTotal])
+  // A chip whose results have gone falls back to All.
+  const activeFilter: FilterId = chips.some((c) => c.id === filter) ? filter : 'all'
+
+  const wantsAsk =
+    !themeMode &&
+    !messagesMode &&
+    !commandsOnly &&
+    !launchpad &&
+    (ask?.question === searchTerm || readsLikeQuestion(searchTerm) || matchesBase.length === 0)
+
+  // "make a ticket for …" or "ticket: …" goes to the chief's ticket drafting.
+  const ticketAskItem = useMemo<PaletteItem | null>(() => {
+    if (!onAskChiefTicket || themeMode || messagesMode || commandsOnly || launchpad) return null
+    if (!parseTicketRequest(searchTerm, [])) return null
+    return {
+      id: 'ask:ticket',
+      section: 'ask',
+      icon: KIND_ICON.ticket,
+      tone: 'var(--accent)',
+      label: 'Ask the chief to make a ticket',
+      sublabel: searchTerm,
+      searchText: searchTerm,
+      run: () => onAskChiefTicket(searchTerm)
+    }
+  }, [onAskChiefTicket, themeMode, messagesMode, commandsOnly, launchpad, searchTerm])
+
+  const askItem = useMemo<PaletteItem | null>(() => {
+    if (!wantsAsk || searchTerm.length < 2) return null
+    return {
+      id: 'ask:chief',
+      section: 'ask',
+      icon: KIND_ICON.ask,
+      tone: 'var(--accent)',
+      label: searchTerm,
+      searchText: searchTerm,
+      stay: true,
+      run: () => startAsk(searchTerm)
+    }
+    // startAsk reads the sessions and the current answer; both are in the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsAsk, searchTerm, ask, sessions])
+
+  const launchItems = useMemo<PaletteItem[]>(() => {
+    if (!launchpad) return []
+    const asNeeds = (s: LiveSession): boolean =>
+      !s.record?.archivedAt && (needsYou(s) || s.status === 'errored')
+    const needs = sessions
+      .filter(asNeeds)
+      .sort(
+        (a, b) =>
+          attentionRank(a.status) - attentionRank(b.status) ||
+          (b.activityAt ?? 0) - (a.activityAt ?? 0)
+      )
+      .slice(0, 3)
+    const needKeys = new Set(needs.map((s) => s.key))
+    const recent = sessions
+      .filter((s) => s.record && !s.record.archivedAt && !needKeys.has(s.key))
+      .sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0))
+      .slice(0, 3)
+    const asSession = (s: LiveSession, section: SectionId, card: boolean): PaletteItem => ({
+      id: `${section}:${s.key}`,
+      section,
+      card,
+      icon: KIND_ICON.session,
+      tone: sessionTone(s.status),
+      label: sessionTitle(s),
+      sublabel: card
+        ? (s.waitingFor ?? (s.activityAt ? relativeTime(s.activityAt) : undefined))
+        : [projects.find((p) => p.id === s.record?.projectId)?.name, s.record?.branch]
+            .filter(Boolean)
+            .join(' · ') || undefined,
+      meta: card ? undefined : s.activityAt ? relativeTime(s.activityAt) : undefined,
+      searchText: sessionTitle(s),
+      session: s,
+      status: s.status,
+      run: () => onSelectSession(s.key),
+      runBackground: onOpenInBackground ? () => onOpenInBackground(s.key) : undefined
+    })
+    const mine = board
+      .filter((t) => t.mine && t.statusCategory !== 'done')
+      .slice(0, 2)
+      .map<PaletteItem>((t) => ({
+        id: `mine:${t.key}`,
+        section: 'mine',
+        icon: KIND_ICON.ticket,
+        tone: 'var(--status-working)',
+        label: `${t.key} · ${t.summary}`,
+        sublabel: t.status || undefined,
+        searchText: t.summary,
+        ticket: t,
+        run: () => onSelectTicket(t.key)
+      }))
+    const doIds = ['cmd:new-session', 'cmd:change-theme', 'cmd:inbox']
+    const doItems = doIds
+      .map((id) => items.find((i) => i.id === id))
+      .filter((i): i is PaletteItem => Boolean(i))
+      .map((i) => ({ ...i, section: 'do' as const }))
+    return [
+      ...needs.map((s) => asSession(s, 'needs', true)),
+      ...recent.map((s) => asSession(s, 'recent', false)),
+      ...mine,
+      ...doItems
+    ]
+  }, [
+    launchpad,
+    sessions,
+    projects,
+    board,
+    items,
+    onSelectSession,
+    onOpenInBackground,
+    onSelectTicket
+  ])
+
   // Grouped under headings in a fixed order; best match first inside each.
   const results = useMemo(() => {
+    if (launchpad)
+      return LAUNCHPAD_ORDER.flatMap((id) => launchItems.filter((item) => item.section === id))
     if (messagesMode) return messageItems
     const all = themeMode
       ? filtered
-      : [...(ticketItem ? [ticketItem] : []), ...filtered, ...branchItems, ...messageItems]
-    return SECTIONS.flatMap((sec) => all.filter((item) => item.section === sec.id))
-  }, [messagesMode, messageItems, themeMode, ticketItem, filtered, branchItems])
+      : [...(ticketAskItem ? [ticketAskItem] : []), ...(askItem ? [askItem] : []), ...matchesBase]
+    const narrowed =
+      activeFilter === 'all'
+        ? all
+        : all.filter(
+            (i) =>
+              i.section === 'ask' ||
+              FILTERS.find((f) => f.id === activeFilter)?.sections.includes(i.section)
+          )
+    const order = ticketItem
+      ? ['ask', 'tickets', ...ORDER.filter((s) => s !== 'tickets' && s !== 'ask')]
+      : ORDER
+    return (order as SectionId[]).flatMap((id) => narrowed.filter((item) => item.section === id))
+  }, [
+    launchpad,
+    launchItems,
+    messagesMode,
+    messageItems,
+    themeMode,
+    filtered,
+    askItem,
+    ticketAskItem,
+    matchesBase,
+    activeFilter,
+    ticketItem
+  ])
 
   // A lookup still running shows its heading with a spinner, so a pause reads
   // as "looking" rather than "nothing there".
-  const loading: Partial<Record<SectionId, boolean>> = themeMode
-    ? {}
-    : {
-        tickets: Boolean(ticketKey) && ticketLookup?.key !== ticketKey,
-        branches: startBranchFetch && branchesPending > 0,
-        messages:
-          wantMessages && (messageSearch?.query !== searchTerm || !messageSearch.result.complete)
-      }
+  const loading: Partial<Record<SectionId, boolean>> =
+    themeMode || launchpad
+      ? {}
+      : {
+          tickets: Boolean(ticketKey) && ticketLookup?.key !== ticketKey,
+          branches: startBranchFetch && branchesPending > 0,
+          messages:
+            wantMessages && (messageSearch?.query !== searchTerm || !messageSearch.result.complete)
+        }
 
   const [prevQuery, setPrevQuery] = useState(query)
   if (query !== prevQuery) {
     setPrevQuery(query)
     setHighlighted(0)
+    setActionsOpen(false)
+    if (ask && ask.question !== query.trim()) setAsk(null)
   }
   // The theme list opens on the theme you have, so nothing changes until you
   // move: the highlighted theme is shown at once (see below).
@@ -704,6 +1111,44 @@ export default function CommandPalette({
       ?.scrollIntoView({ block: 'nearest' })
   }, [open, highlighted, themeMode])
 
+  const current = results[highlighted] ?? null
+
+  // What ⌘K offers on the highlighted result: only things the app can do.
+  const actions = useMemo<PaletteAction[]>(() => {
+    if (!current || current.section === 'ask' || current.id === 'messages:all') return []
+    const list: PaletteAction[] = []
+    const copy =
+      (text: string): (() => void) =>
+      () =>
+        void navigator.clipboard?.writeText(text)
+    const s = current.session
+    if (s) {
+      list.push({ id: 'open', label: 'Open', keys: '↵', run: current.run })
+      if (current.runBackground)
+        list.push({ id: 'tab', label: 'Open in new tab', keys: '⌘↵', run: current.runBackground })
+      if (onOpenReview && (s.status === 'ready' || s.status === 'done'))
+        list.push({ id: 'review', label: 'Review', run: onOpenReview })
+      const linked = s.record ? ticketLinks[s.record.id] : undefined
+      if (linked)
+        list.push({ id: 'ticket', label: `Open ${linked}`, run: () => onSelectTicket(linked) })
+      if (s.record && !s.record.investigation && s.record.branch)
+        list.push({ id: 'copy', label: 'Copy branch name', run: copy(s.record.branch) })
+      if (onCloseTab && openTabKeys.includes(s.key))
+        list.push({ id: 'close', label: 'Close tab', run: () => onCloseTab(s.key) })
+    } else if (current.ticket) {
+      const key = current.ticket.key
+      list.push({ id: 'open', label: 'Open', keys: '↵', run: current.run })
+      list.push({ id: 'copy', label: 'Copy ticket key', run: copy(key) })
+    } else if (current.branch) {
+      const name = current.branch.entry.name
+      list.push({ id: 'open', label: 'Start a session here', keys: '↵', run: current.run })
+      list.push({ id: 'copy', label: 'Copy branch name', run: copy(name) })
+    } else if (current.message) {
+      list.push({ id: 'open', label: 'Open at this message', keys: '↵', run: current.run })
+    }
+    return list
+  }, [current, onOpenReview, onCloseTab, openTabKeys, ticketLinks, onSelectTicket])
+
   if (!open) return null
 
   const runItem = (item: PaletteItem): void => {
@@ -711,21 +1156,61 @@ export default function CommandPalette({
     if (!item.stay) onClose()
   }
 
+  const setFilterBy = (step: number): void => {
+    if (chips.length < 2) return
+    const at = chips.findIndex((c) => c.id === activeFilter)
+    setFilter(chips[(at + step + chips.length) % chips.length].id)
+    setHighlighted(0)
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Escape') {
       e.preventDefault()
-      // Inside the theme list, Esc steps back to the main list first.
+      // The action list closes first, then the theme list steps back to the
+      // main list, then the full message list to its search.
+      if (actionsOpen) {
+        setActionsOpen(false)
+        return
+      }
       if (themeMode) {
         setThemeMode(false)
         setQuery('')
         return
       }
-      // And out of the full message list, back to the search it came from.
       if (messagesMode) {
         setMessagesMode(false)
         return
       }
       onClose()
+      return
+    }
+    // ⌘K again closes the list it opened; the app's own ⌘K only opens.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault()
+      if (actionsOpen) setActionsOpen(false)
+      else if (actions.length > 0) {
+        setActionAt(0)
+        setActionsOpen(true)
+      }
+      return
+    }
+    if (actionsOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setActionAt((i) => Math.min(i + 1, actions.length - 1))
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setActionAt((i) => Math.max(i - 1, 0))
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        actions[actionAt]?.run()
+        onClose()
+      }
+      return
+    }
+    if (e.key === 'Tab' && chips.length > 1) {
+      e.preventDefault()
+      setFilterBy(e.shiftKey ? -1 : 1)
       return
     }
     if (e.key === 'ArrowDown') {
@@ -738,12 +1223,30 @@ export default function CommandPalette({
       setHighlighted((i) => Math.max(i - 1, 0))
       return
     }
+    // Cards sit side by side on the launchpad.
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && current?.card) {
+      e.preventDefault()
+      const step = e.key === 'ArrowRight' ? 1 : -1
+      const next = results[highlighted + step]
+      if (next?.card) setHighlighted(highlighted + step)
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       const item = results[highlighted]
-      if (item) runItem(item)
+      if (!item) return
+      if ((e.metaKey || e.ctrlKey) && item.runBackground) {
+        item.runBackground()
+        onClose()
+        return
+      }
+      runItem(item)
     }
   }
+
+  const hasPreview = !launchpad && !themeMode && !commandsOnly
+  const mode = launchpad ? 'launchpad' : hasPreview ? 'preview' : 'list'
+  const order = launchpad ? LAUNCHPAD_ORDER : ORDER
 
   return (
     <div className="command-palette-backdrop" onClick={onClose}>
@@ -752,94 +1255,360 @@ export default function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
+        data-palette-mode={mode}
         onClick={(e) => e.stopPropagation()}
       >
-        <input
-          ref={inputRef}
-          className="command-palette-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={
-            themeMode
-              ? 'Change theme…'
-              : messagesMode
-                ? 'Search messages…'
-                : commandsOnly
-                  ? 'Commands…'
-                  : 'Search sessions and projects, or type > for commands'
-          }
-        />
-        <div className="command-palette-list" role="listbox">
-          {results.length === 0 && !Object.values(loading).some(Boolean) && (
-            <div className="command-palette-empty">No matches.</div>
-          )}
-          {SECTIONS.map((sec) => {
-            const rows = results
-              .map((item, index) => ({ item, index }))
-              .filter(({ item }) => item.section === sec.id)
-            if (rows.length === 0 && !loading[sec.id]) return null
-            return (
-              <div key={sec.id} role="group" aria-label={sec.title} data-palette-section={sec.id}>
-                <div className="command-palette-heading">
-                  <span>{sec.title}</span>
-                  {loading[sec.id] && (
-                    <Icon
-                      name="Loader2"
-                      size={12}
-                      className="command-palette-spinner"
-                      aria-label="Looking"
-                    />
+        <div className="command-palette-search">
+          <Icon name="Search" size={18} className="command-palette-search-icon" />
+          <input
+            ref={inputRef}
+            className="command-palette-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              themeMode
+                ? 'Change theme…'
+                : messagesMode
+                  ? 'Search messages…'
+                  : commandsOnly
+                    ? 'Commands…'
+                    : 'Search, or ask the chief a question'
+            }
+          />
+          <kbd className="command-palette-key command-palette-esc">esc</kbd>
+        </div>
+        {chips.length > 0 && (
+          <div className="command-palette-chips" role="tablist" aria-label="Filter results">
+            {chips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                tabIndex={-1}
+                aria-selected={chip.id === activeFilter}
+                data-palette-chip={chip.id}
+                className={`command-palette-chip${chip.id === activeFilter ? ' command-palette-chip-active' : ''}`}
+                // Keeps typing in the box: a click here is not a move of focus.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setFilter(chip.id)
+                  setHighlighted(0)
+                }}
+              >
+                {chip.title}
+                <span className="command-palette-chip-count">{chip.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="command-palette-body">
+          <div className="command-palette-list" role="listbox">
+            {results.length === 0 && !Object.values(loading).some(Boolean) && (
+              <div className="command-palette-empty">No matches.</div>
+            )}
+            {order.map((id) => {
+              const rows = results
+                .map((item, index) => ({ item, index }))
+                .filter(({ item }) => item.section === id)
+              if (rows.length === 0 && !loading[id]) return null
+              const asCards = rows.length > 0 && rows.every(({ item }) => item.card)
+              return (
+                <div key={id} role="group" aria-label={TITLES[id]} data-palette-section={id}>
+                  {id !== 'ask' && (
+                    <div className="command-palette-heading">
+                      <span>{TITLES[id]}</span>
+                      {loading[id] && (
+                        <Icon
+                          name="Loader2"
+                          size={12}
+                          className="command-palette-spinner"
+                          aria-label="Looking"
+                        />
+                      )}
+                    </div>
                   )}
+                  <div className={asCards ? 'command-palette-cards' : undefined}>
+                    {rows.map(({ item, index }) => {
+                      const selected = index === highlighted
+                      // Only a pointer that really moved takes the highlight.
+                      // Enter fires when the list scrolls under a resting
+                      // pointer, and the browser sends a move without any
+                      // movement when a theme preview restyles the page: either
+                      // way the row under the mouse took the highlight back
+                      // from the arrow keys, and the preview with it.
+                      const onMouseMove = (e: React.MouseEvent): void => {
+                        const last = pointerAt.current
+                        pointerAt.current = { x: e.screenX, y: e.screenY }
+                        if (last && last.x === e.screenX && last.y === e.screenY) return
+                        if (index !== highlighted) setHighlighted(index)
+                      }
+                      if (item.section === 'ask' && item.id !== 'ask:ticket')
+                        return (
+                          <AskRow
+                            key={item.id}
+                            item={item}
+                            ask={ask}
+                            selected={selected}
+                            onMouseMove={onMouseMove}
+                            onRun={() => runItem(item)}
+                            onOpen={(key) => {
+                              onSelectSession(key)
+                              onClose()
+                            }}
+                          />
+                        )
+                      return (
+                        <PaletteRow
+                          key={item.id}
+                          item={item}
+                          query={searchTerm}
+                          selected={selected}
+                          onMouseMove={onMouseMove}
+                          onRun={() => runItem(item)}
+                        />
+                      )
+                    })}
+                  </div>
                 </div>
-                {rows.map(({ item, index }) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="option"
-                    aria-selected={index === highlighted}
-                    data-palette-message={item.message ? item.message.entryId : undefined}
-                    className={`command-palette-item${item.message ? ' command-palette-message' : ''}${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
-                    // Only a pointer that really moved takes the highlight.
-                    // Enter fires when the list scrolls under a resting
-                    // pointer, and the browser sends a move without any
-                    // movement when a theme preview restyles the page: either
-                    // way the row under the mouse took the highlight back
-                    // from the arrow keys, and the preview with it.
-                    onMouseMove={(e) => {
-                      const last = pointerAt.current
-                      pointerAt.current = { x: e.screenX, y: e.screenY }
-                      if (last && last.x === e.screenX && last.y === e.screenY) return
-                      if (index !== highlighted) setHighlighted(index)
-                    }}
-                    onClick={() => runItem(item)}
-                  >
-                    {item.message ? (
-                      <MessageRow hit={item.message} />
-                    ) : (
-                      <span className="command-palette-item-label">
-                        <Emphasised label={item.label} query={searchTerm} />
-                      </span>
-                    )}
-                    {item.sublabel && (
-                      <span className="command-palette-item-sublabel">{item.sublabel}</span>
-                    )}
-                    {item.shortcut && (
-                      <span className="command-palette-keys" aria-label={item.shortcut}>
-                        {shortcutKeys(item.shortcut).map((k, n) => (
-                          <kbd key={n} className="command-palette-key">
-                            {k}
-                          </kbd>
-                        ))}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
+          {hasPreview && results.length > 0 && (
+            <PalettePreview
+              item={current}
+              ticketLinks={ticketLinks}
+              tickets={boardByKey}
+              sessions={sessions}
+              onOpen={() => current && runItem(current)}
+              onReview={
+                onOpenReview
+                  ? () => {
+                      onOpenReview()
+                      onClose()
+                    }
+                  : undefined
+              }
+              onOpenTicket={(key) => {
+                onSelectTicket(key)
+                onClose()
+              }}
+            />
+          )}
+        </div>
+        {actionsOpen && actions.length > 0 && (
+          <div className="command-palette-actions" role="menu" data-palette-actions>
+            <div className="command-palette-actions-title">
+              Actions on {current?.session ? sessionTitle(current.session) : current?.label}
+            </div>
+            {actions.map((a, i) => (
+              <button
+                key={a.id}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                data-palette-action={a.id}
+                className={`command-palette-action${i === actionAt ? ' command-palette-action-highlighted' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseMove={() => setActionAt(i)}
+                onClick={() => {
+                  a.run()
+                  onClose()
+                }}
+              >
+                <span className="command-palette-action-label">{a.label}</span>
+                {a.keys && <kbd className="command-palette-key">{a.keys}</kbd>}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="command-palette-footer" data-palette-footer>
+          <Hint keys="↑↓" label="move" />
+          <Hint keys="↵" label={current?.section === 'ask' ? 'ask' : 'open'} />
+          {current?.runBackground && <Hint keys="⌘↵" label="new tab" />}
+          {actions.length > 0 && <Hint keys="⌘K" label="actions" />}
+          <span className="command-palette-footer-gap" />
+          {chips.length > 1 && <Hint keys="tab" label="next filter" />}
         </div>
       </div>
+    </div>
+  )
+}
+
+function Hint({ keys, label }: { keys: string; label: string }): React.JSX.Element {
+  return (
+    <span className="command-palette-hint">
+      <kbd className="command-palette-key">{keys}</kbd>
+      {label}
+    </span>
+  )
+}
+
+/** The dot and word for a ticket's status, by Jira's category. */
+function TicketStatus({ ticket }: { ticket: PaletteTicket }): React.JSX.Element | null {
+  if (!ticket.status) return null
+  const tone =
+    ticket.statusCategory === 'done'
+      ? 'var(--status-done)'
+      : ticket.statusCategory === 'indeterminate'
+        ? 'var(--status-working)'
+        : 'var(--status-idle)'
+  return (
+    <span className="command-palette-status">
+      <span className="command-palette-dot" style={{ background: tone }} aria-hidden />
+      {ticket.status}
+    </span>
+  )
+}
+
+/** One result: a tile for its kind, the text, and what it is or its shortcut on the right. */
+function PaletteRow({
+  item,
+  query,
+  selected,
+  onMouseMove,
+  onRun
+}: {
+  item: PaletteItem
+  query: string
+  selected: boolean
+  onMouseMove: (e: React.MouseEvent) => void
+  onRun: () => void
+}): React.JSX.Element {
+  const className = `command-palette-item${item.message ? ' command-palette-message' : ''}${item.card ? ' command-palette-card' : ''}${selected ? ' command-palette-item-highlighted' : ''}`
+  const status = item.session && (
+    <span className="command-palette-status">
+      <StatusDot status={item.session.status} size={8} read />
+      {statusWord(item.session.status)}
+    </span>
+  )
+  if (item.card)
+    return (
+      <button
+        type="button"
+        role="option"
+        aria-selected={selected}
+        className={className}
+        onMouseMove={onMouseMove}
+        onClick={onRun}
+      >
+        {status}
+        <span className="command-palette-card-title">{item.label}</span>
+        {item.sublabel && <span className="command-palette-card-sub">{item.sublabel}</span>}
+      </button>
+    )
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      data-palette-message={item.message ? item.message.entryId : undefined}
+      className={className}
+      onMouseMove={onMouseMove}
+      onClick={onRun}
+    >
+      {item.icon && <IconTile icon={item.icon} size={28} tone={item.tone} />}
+      <span className="command-palette-item-body">
+        {item.message ? (
+          <MessageRow hit={item.message} />
+        ) : (
+          <span className="command-palette-item-label">
+            <Emphasised label={item.label} query={query} />
+          </span>
+        )}
+        {item.sublabel && !item.message && (
+          <span className="command-palette-item-sublabel">{item.sublabel}</span>
+        )}
+      </span>
+      {status}
+      {item.ticket && !item.session && item.section !== 'mine' && (
+        <TicketStatus ticket={item.ticket} />
+      )}
+      {item.meta && <span className="command-palette-meta">{item.meta}</span>}
+      {item.shortcut && (
+        <span className="command-palette-keys" aria-label={item.shortcut}>
+          {shortcutKeys(item.shortcut).map((k, n) => (
+            <kbd key={n} className="command-palette-key">
+              {k}
+            </kbd>
+          ))}
+        </span>
+      )}
+      {selected && !item.shortcut && <kbd className="command-palette-key">↵</kbd>}
+    </button>
+  )
+}
+
+/** The "Ask the chief" row: the question, then the answer in the same row, with a link to each session it names. */
+function AskRow({
+  item,
+  ask,
+  selected,
+  onMouseMove,
+  onRun,
+  onOpen
+}: {
+  item: PaletteItem
+  ask: AskState | null
+  selected: boolean
+  onMouseMove: (e: React.MouseEvent) => void
+  onRun: () => void
+  onOpen: (key: string) => void
+}): React.JSX.Element {
+  const mine = ask?.question === item.label ? ask : null
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      tabIndex={-1}
+      data-palette-ask
+      className={`command-palette-item command-palette-ask${selected ? ' command-palette-item-highlighted' : ''}`}
+      onMouseMove={onMouseMove}
+      onClick={() => {
+        if (!mine) onRun()
+      }}
+    >
+      <IconTile icon="Sparkles" size={28} tone="var(--accent)" />
+      <div className="command-palette-item-body">
+        <span className="command-palette-item-label">
+          <span className="command-palette-ask-lead">Ask the chief: </span>
+          {item.label}
+        </span>
+        {mine?.phase === 'asking' && (
+          <span className="command-palette-ask-wait" data-palette-ask-answer="asking">
+            <Icon name="Loader2" size={12} className="command-palette-spinner" />
+            Asking…
+          </span>
+        )}
+        {mine?.phase === 'done' && (
+          <span
+            className={`command-palette-ask-answer${mine.failed ? ' command-palette-ask-failed' : ''}`}
+            data-palette-ask-answer="done"
+          >
+            {mine.text}
+          </span>
+        )}
+        {mine?.phase === 'done' && mine.links.length > 0 && (
+          <span className="command-palette-ask-links">
+            {mine.links.map((l) => (
+              <button
+                key={l.key}
+                type="button"
+                tabIndex={-1}
+                className="command-palette-ask-link"
+                data-palette-ask-link
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpen(l.key)
+                }}
+              >
+                Open {l.title}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      {!mine && selected && <kbd className="command-palette-key">↵</kbd>}
     </div>
   )
 }

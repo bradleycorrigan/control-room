@@ -6,7 +6,7 @@ import './note-mentions.css'
 
 /**
  * "Mentioned in N notes": the sessions whose notes link to a ticket or a
- * session by name ([[DSD-718]], [[session name]]). Click one to open it.
+ * session by name ([[PROJ-101]], [[session name]]). Click one to open it.
  * Shows nothing when no note mentions it.
  */
 export default function NoteMentions({

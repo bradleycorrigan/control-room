@@ -314,6 +314,10 @@ export interface AppSettings {
   homeLook?: 'standard' | 'terminal'
   /** The chief docked beside the day. Absent means on. */
   homeChief?: boolean
+  /** The docked chief's width in pixels, as dragged. Absent means a third of the window. */
+  chiefDockWidth?: number
+  /** The docked chief is folded to a strip. */
+  chiefDockCollapsed?: boolean
   /** The widgets on Home's grid. */
   homeGrid?: HomeWidget[]
 }

@@ -415,7 +415,7 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   {
     const menuItem = (label: string): HTMLElement | null =>
       [...document.querySelectorAll<HTMLElement>('.cr-tab-menu .cr-popover-item')].find(
-        (b) => b.textContent === label
+        (b) => (b.textContent ?? '').trim().startsWith(label)
       ) ?? null
     const tabMenu = async (tab: HTMLElement | undefined, label: string): Promise<boolean> => {
       await click(tab ?? null, 'right')
@@ -708,7 +708,7 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   // --- Sessions in the top bar: back to your session, then up to the list
   const nav = (label: string): HTMLElement | null =>
     [...document.querySelectorAll<HTMLElement>('.app-titlebar-no-drag .cr-segmented__option')].find(
-      (b) => b.textContent === label
+      (b) => (b.textContent ?? '').trim().startsWith(label)
     ) ?? null
   await ctx.goToSessionsList()
   await wait(400)

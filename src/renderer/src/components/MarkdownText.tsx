@@ -20,7 +20,7 @@ export default function MarkdownText({
   onNoteLink
 }: {
   text: string
-  /** Makes [[DSD-718]] and [[session name]] clickable. Without it they read as plain words. */
+  /** Makes [[PROJ-101]] and [[session name]] clickable. Without it they read as plain words. */
   onNoteLink?: (target: string) => void
   /** A copy button in each code block's corner, for the whole block. */
   copyable?: boolean

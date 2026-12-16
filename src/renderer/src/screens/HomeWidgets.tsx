@@ -6,41 +6,56 @@ import { relativeTime } from '../lib/format-time'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
 import { savedLabel, useSavedMessages } from '../state/savedMessages'
-import { useChiefUi } from '../state/useChief'
-import { KIND_WORD, type FeedKind } from '../../../main/engine/chiefLogic'
-import type { SessionStatus } from '../../../main/store/types'
-
-const DOT: Record<FeedKind, SessionStatus> = {
-  question: 'needs_attention',
-  error: 'errored',
-  ready: 'ready',
-  finished: 'done'
-}
+import { attentionRank } from '../../../main/store/types'
+import { needsYou } from '../lib/needsYou'
 
 function Empty({ children }: { children: string }): React.JSX.Element {
   return <p className="day-widget-empty">{children}</p>
 }
 
-/** What is waiting on you, from the chief's feed. */
-export function NeedsYouWidget(): React.JSX.Element {
-  const ui = useChiefUi()
-  const waiting = ui.chief.feed.filter((f) => !f.handled)
+/**
+ * What needs you: sessions waiting on you (a question, a permission, an error),
+ * then finished ones you haven't opened. The same test as the sidebar's
+ * "needs you" box, plus errors, so the counts agree.
+ */
+export function NeedsYouWidget({
+  sessions,
+  onOpenSession
+}: {
+  sessions: LiveSession[]
+  onOpenSession?: (liveKey: string) => void
+}): React.JSX.Element {
+  const waiting = sessions
+    .filter(
+      (s) => !s.record?.archivedAt && (s.status === 'needs_attention' || s.status === 'errored')
+    )
+    .sort(
+      (a, b) =>
+        attentionRank(a.status) - attentionRank(b.status) ||
+        (b.activityAt ?? 0) - (a.activityAt ?? 0)
+    )
+  const unread = sessions
+    .filter((s) => needsYou(s) && !waiting.includes(s))
+    .sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0))
+  const rows = [...waiting, ...unread]
   return (
     <section className="day-widget-body" aria-label="Needs you" data-widget-body="needs">
-      <h2 className="day-section-title">Needs you</h2>
-      {waiting.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
-      {waiting.map((item) => (
+      <h2 className="day-section-title">Needs you{rows.length > 0 ? ` · ${rows.length}` : ''}</h2>
+      {rows.length === 0 && <Empty>Nothing needs you and nothing unread.</Empty>}
+      {rows.map((s) => (
         <button
-          key={item.id}
+          key={s.key}
           type="button"
           className="day-w-row"
-          data-needs-item={item.id}
-          onClick={() => ui.openSession(item)}
+          data-needs-item={s.key}
+          data-needs-kind={waiting.includes(s) ? 'waiting' : 'unread'}
+          onClick={() => onOpenSession?.(s.key)}
         >
-          <StatusDot status={DOT[item.kind]} size={8} aria-label={KIND_WORD[item.kind]} />
-          <span className="day-w-text">{item.title}</span>
+          <StatusDot status={s.status} size={8} read={!s.unread} />
+          <span className="day-w-text">{sessionTitle(s)}</span>
           <span className="day-w-meta">
-            {KIND_WORD[item.kind]} · {relativeTime(item.at)}
+            {statusWord(s.status)}
+            {s.activityAt ? ` · ${relativeTime(s.activityAt)}` : ''}
           </span>
         </button>
       ))}

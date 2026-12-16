@@ -173,3 +173,29 @@ export function getPullRequestDiff(
 ): Promise<{ ok: true; patch: string; truncated: boolean } | { ok: false; error: string }> {
   return window.api.invoke('sessions:prDiff', id, url)
 }
+
+/** Which of these sessions already have an open pull request, on their branch or in another repo. */
+export function getSessionsWithOpenPr(ids: string[]): Promise<string[]> {
+  return window.api.invoke<string[]>('sessions:withOpenPr', ids)
+}
+
+export interface ReviewBranchState {
+  merged: boolean
+  mergedPr: number | null
+  ahead: number
+}
+
+/** Where each session's branch stands against the default branch, by session id. */
+export function getReviewBranchStates(ids: string[]): Promise<Record<string, ReviewBranchState>> {
+  return window.api.invoke<Record<string, ReviewBranchState>>('review:branchStates', ids)
+}
+
+/** Edits left on a merged branch: new branch from the default branch, commit, push, open a PR. */
+export function moveChangesToNewBranch(id: string, paths: string[]): Promise<ShipResult> {
+  return window.api.invoke<ShipResult>('review:moveToNewBranch', id, paths)
+}
+
+/** Throws away the session's uncommitted changes to these paths. */
+export function discardSessionChanges(id: string, paths: string[]): Promise<ShipResult> {
+  return window.api.invoke<ShipResult>('review:discard', id, paths)
+}

@@ -12,6 +12,8 @@ export interface DayLine {
   /** Session record ids. */
   sessionIds: string[]
   ticketKey?: string
+  /** A tab group picked by hand: its id, '' for none. Unset follows the linked session or ticket. */
+  groupId?: string
   createdAt: number
 }
 
@@ -202,10 +204,12 @@ export function standupText(input: {
   blockedLineIds: string[]
   /** Pull request number by ticket key, where known. */
   prNumbers?: Record<string, number>
+  /** Pull request number by line id, from the line's sessions. Wins over the ticket key. */
+  linePrs?: Record<string, number>
 }): string {
-  const { yesterday, today, blockedLineIds, prNumbers = {} } = input
+  const { yesterday, today, blockedLineIds, prNumbers = {}, linePrs = {} } = input
   const label = (l: DayLine): string => {
-    const pr = l.ticketKey ? prNumbers[l.ticketKey] : undefined
+    const pr = linePrs[l.id] ?? (l.ticketKey ? prNumbers[l.ticketKey] : undefined)
     return pr ? `${shorten(l)} (#${pr})` : shorten(l)
   }
   const done = [...(yesterday?.lines ?? []), ...today.lines].filter((l) => l.done).map(label)

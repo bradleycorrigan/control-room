@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card, IconButton, Pill, StatusDot } from '../components/primitives'
 import { useDismissible } from '../keyboard'
-import { openExternal } from '../api'
+import { loadJiraBoard, getJiraStatus, openExternal, type JiraBoardData } from '../api'
+import { CreateTicket } from './backlog/CreateTicket'
 import { relativeTime } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
 import {
-  dayKey,
+  buildThread,
   isToday,
   KIND_WORD,
   matchingSessions,
@@ -13,7 +14,8 @@ import {
   mentionQuery,
   type ChiefMessage,
   type FeedItem,
-  type FeedKind
+  type FeedKind,
+  type PrNeed
 } from '../../../main/engine/chiefLogic'
 import type { PendingPrompt } from '../../../main/engine/prompts'
 import type { SessionStatus } from '../../../main/store/types'
@@ -31,7 +33,8 @@ const DOT: Record<FeedKind, SessionStatus> = {
   question: 'needs_attention',
   error: 'errored',
   ready: 'ready',
-  finished: 'done'
+  finished: 'done',
+  pr: 'ready'
 }
 
 type Filter = 'all' | FeedKind
@@ -43,7 +46,55 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'ready', label: 'Ready to ship' }
 ]
 
-function FeedCard({
+/** A message card from the chief: a status dot, who it is about, what happened and when, then the words. */
+function ChiefSays({
+  at,
+  dot,
+  title,
+  what,
+  children,
+  ...rest
+}: {
+  at: number
+  dot: SessionStatus
+  title: string
+  what: string
+  children: React.ReactNode
+} & React.HTMLAttributes<HTMLDivElement>): React.JSX.Element {
+  return (
+    <div className="chief-message chief-card" {...rest}>
+      <span className="chief-card-head">
+        <StatusDot status={dot} size={8} aria-label={what} />
+        <b className="chief-card-title">{title}</b>
+        <span className="chief-message-time">
+          {what} · {relativeTime(at)}
+        </span>
+      </span>
+      {children}
+    </div>
+  )
+}
+
+const ITEM_WHAT: Record<FeedKind, string> = {
+  question: 'asks',
+  error: 'hit an error',
+  ready: 'finished, changes to review',
+  finished: 'finished',
+  pr: 'pull request'
+}
+
+const PR_WHAT: Record<PrNeed, string> = {
+  merge: 'ready to merge',
+  failed: 'checks failed',
+  comments: 'review comments'
+}
+
+const prName = (i: FeedItem): string => (i.prNumber ? `#${i.prNumber}` : i.title)
+
+const listOf = (items: FeedItem[]): string => items.map(prName).join(', ')
+
+/** One session's message: a question, an error, finished work. One main action, the rest quiet. */
+function ItemMessage({
   item,
   selected,
   prompt,
@@ -59,30 +110,24 @@ function FeedCard({
   const [showError, setShowError] = useState(false)
   const answers = item.kind === 'question' && prompt ? promptAnswers(prompt) : []
   const canTarget = Boolean(item.sessionId)
-  return (
-    <div
-      className="chief-item"
-      role="listitem"
-      data-chief-item={item.id}
-      data-chief-kind={item.kind}
-      data-handled={item.handled || undefined}
-      data-selected={selected || undefined}
-      aria-selected={canTarget ? selected : undefined}
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button')) return
-        if (canTarget) chief.select(selected ? null : item.id)
-      }}
+  const hasSession = Boolean(item.sessionKey || item.sessionId)
+  const open = hasSession ? (
+    <Button
+      variant="ghost"
+      size="compact"
+      data-chief-open-session
+      onClick={() => ui.openSession(item)}
     >
-      <div className="chief-item-head">
-        <StatusDot status={DOT[item.kind]} size={8} aria-label={KIND_WORD[item.kind]} />
-        <span className="chief-item-title">{item.title}</span>
-        <span className="chief-item-kind">{KIND_WORD[item.kind]}</span>
-        <span className="chief-item-time">{relativeTime(item.at)}</span>
-      </div>
-      <p className="chief-item-detail">{item.detail}</p>
-      {showError && <pre className="chief-item-error">{errorText}</pre>}
-      <div className="chief-item-actions">
-        {answers.map((a) => (
+      Open session
+    </Button>
+  ) : null
+  let text: React.ReactNode
+  let primary: React.ReactNode = null
+  if (item.kind === 'question') {
+    text = `“${item.detail}”`
+    primary =
+      answers.length > 0 ? (
+        answers.map((a) => (
           <Button
             key={a.label}
             variant="outlined"
@@ -92,40 +137,257 @@ function FeedCard({
           >
             {a.label}
           </Button>
-        ))}
-        {item.kind === 'ready' && (
-          <Button variant="outlined" size="compact" data-chief-review onClick={ui.openReview}>
-            Review
-          </Button>
-        )}
-        {item.kind === 'ready' && item.url && (
-          <Button variant="outlined" size="compact" onClick={() => void openExternal(item.url!)}>
-            Open PR
-          </Button>
-        )}
+        ))
+      ) : canTarget ? (
+        <Button
+          variant="outlined"
+          size="compact"
+          data-chief-reply
+          onClick={() => chief.select(item.id)}
+        >
+          Reply
+        </Button>
+      ) : null
+  } else if (item.kind === 'error') {
+    text = item.detail
+    primary = open && (
+      <Button
+        variant="outlined"
+        size="compact"
+        data-chief-open-session
+        onClick={() => ui.openSession(item)}
+      >
+        Open session
+      </Button>
+    )
+  } else if (item.kind === 'ready') {
+    text = item.detail
+    primary = (
+      <Button variant="outlined" size="compact" data-chief-review onClick={ui.openReview}>
+        Review changes
+      </Button>
+    )
+  } else {
+    text = item.detail
+    primary = open && (
+      <Button
+        variant="outlined"
+        size="compact"
+        data-chief-open-session
+        onClick={() => ui.openSession(item)}
+      >
+        Open session
+      </Button>
+    )
+  }
+  // Open session is the main action for an error or a finished turn, a quiet link elsewhere.
+  const quietOpen = item.kind === 'question' || item.kind === 'ready' ? open : null
+  return (
+    <ChiefSays
+      at={item.at}
+      dot={DOT[item.kind]}
+      title={item.title}
+      what={ITEM_WHAT[item.kind]}
+      role="listitem"
+      data-chief-item={item.id}
+      data-chief-kind={item.kind}
+      data-selected={selected || undefined}
+      aria-selected={canTarget ? selected : undefined}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button')) return
+        if (canTarget) chief.select(selected ? null : item.id)
+      }}
+    >
+      <div className="chief-message-text">{text}</div>
+      {showError && <pre className="chief-item-error">{errorText}</pre>}
+      <div className="chief-item-actions">
+        {primary}
         {item.kind === 'error' && (
           <Button
             variant="ghost"
             size="compact"
             aria-expanded={showError}
             data-chief-show-error
-            onClick={() => setShowError((s) => !s)}
+            onClick={() => setShowError((v) => !v)}
           >
             {showError ? 'Hide error' : 'Show error'}
           </Button>
         )}
-        {(item.sessionKey || item.sessionId) && (
+        {quietOpen}
+      </div>
+    </ChiefSays>
+  )
+}
+
+/** The ticket the chief offers to make: the words, who it links to, and the two ways on. */
+function TicketDraftMessage(): React.JSX.Element | null {
+  const { chief } = useChiefUi()
+  const draft = chief.ticketDraft
+  const [editing, setEditing] = useState<{ board: JiraBoardData; projects: string[] } | null>(null)
+  if (!draft) return null
+  const edit = async (): Promise<void> => {
+    const [status, board] = await Promise.all([getJiraStatus(), loadJiraBoard()])
+    if (board.ok) setEditing({ board: board.value, projects: status.projects })
+  }
+  return (
+    <div className="chief-message chief-card" data-chief-ticket-draft>
+      <span className="chief-card-head">
+        <b className="chief-card-title">Draft ticket</b>
+        <span className="chief-message-time">
+          {draft.session ? `will link to ${draft.session.title}` : 'not linked to a session'}
+        </span>
+      </span>
+      <p className="chief-message-text" data-chief-ticket-title>
+        {draft.title}
+      </p>
+      {draft.error && <p className="chief-error">{draft.error}</p>}
+      <div className="chief-item-actions">
+        <Button
+          variant="outlined"
+          size="compact"
+          data-chief-ticket-create
+          disabled={draft.busy}
+          onClick={() => void chief.createTicket()}
+        >
+          {draft.busy ? 'Creating…' : 'Create ticket'}
+        </Button>
+        <Button
+          variant="ghost"
+          size="compact"
+          data-chief-ticket-edit
+          disabled={draft.busy}
+          onClick={() => void edit()}
+        >
+          Edit
+        </Button>
+        <Button variant="ghost" size="compact" onClick={chief.dropTicket}>
+          Cancel
+        </Button>
+      </div>
+      {editing && (
+        <CreateTicket
+          projects={editing.projects}
+          board={editing.board}
+          defaultInCycle={false}
+          initialSummary={draft.title}
+          initialDescription={draft.description}
+          onCreated={(issue, skipped) => void chief.ticketCreated(issue, skipped)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Pull requests that need the same thing from you, in one message. */
+function PrMessage({ need, items }: { need: PrNeed; items: FeedItem[] }): React.JSX.Element {
+  const { chief } = useChiefUi()
+  const [pick, setPick] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const one = items.length === 1
+  const names = listOf(items)
+  const text =
+    need === 'merge'
+      ? one
+        ? `Pull request ${names} is ready to merge. All checks pass.`
+        : `${items.length} pull requests are ready to merge: ${names}. All checks pass.`
+      : need === 'failed'
+        ? one
+          ? `Pull request ${names} failed its checks.`
+          : `${items.length} pull requests failed their checks: ${names}.`
+        : one
+          ? `Pull request ${names} has review comments to address.`
+          : `${items.length} pull requests have review comments to address: ${names}.`
+  const merge = async (which: FeedItem[]): Promise<void> => {
+    setBusy(true)
+    try {
+      await chief.mergePrs(which)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const openAll = (which: FeedItem[]): void => {
+    for (const i of which) if (i.url) void openExternal(i.url)
+  }
+  const canMerge = need === 'merge' && chief.canMerge(items)
+  const openLabel = one ? 'Open pull request' : 'Open pull requests'
+  return (
+    <ChiefSays
+      at={Math.max(...items.map((i) => i.at))}
+      dot={need === 'merge' ? 'ready' : 'errored'}
+      title={one ? 'Pull request' : 'Pull requests'}
+      what={PR_WHAT[need]}
+      role="listitem"
+      data-chief-prs={need}
+    >
+      <p className="chief-message-text">{text}</p>
+      <div className="chief-item-actions">
+        {canMerge ? (
+          <>
+            <Button
+              variant="outlined"
+              size="compact"
+              data-chief-merge
+              disabled={busy}
+              onClick={() => void merge(items)}
+            >
+              {busy ? 'Merging…' : one ? 'Merge' : 'Merge all'}
+            </Button>
+            {!one && (
+              <Button
+                variant="ghost"
+                size="compact"
+                aria-expanded={pick}
+                data-chief-pick
+                onClick={() => setPick((v) => !v)}
+              >
+                Pick which
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="compact"
+              data-chief-open-prs
+              onClick={() => openAll(items)}
+            >
+              {openLabel}
+            </Button>
+          </>
+        ) : (
           <Button
-            variant="ghost"
+            variant="outlined"
             size="compact"
-            data-chief-open-session
-            onClick={() => ui.openSession(item)}
+            data-chief-open-prs
+            onClick={() => openAll(items)}
           >
-            Open session
+            {openLabel}
           </Button>
         )}
       </div>
-    </div>
+      {pick && (
+        <ul className="chief-pick" data-chief-pick-list>
+          {items.map((i) => (
+            <li key={i.id} className="chief-pick-row">
+              <span className="chief-pick-name">
+                {prName(i)} {i.prNumber ? i.title : ''}
+              </span>
+              <Button
+                variant="ghost"
+                size="compact"
+                data-chief-merge-one={i.prNumber ?? i.id}
+                disabled={busy}
+                onClick={() => void merge([i])}
+              >
+                Merge
+              </Button>
+              <Button variant="ghost" size="compact" onClick={() => openAll([i])}>
+                Open
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ChiefSays>
   )
 }
 
@@ -134,14 +396,31 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
   if (message.role === 'note')
     return (
       <p className="chief-note" data-chief-message="note">
-        {message.text}
+        {message.link && message.text.includes(message.link.word) ? (
+          <>
+            {message.text.slice(0, message.text.indexOf(message.link.word))}
+            <a
+              href={message.link.url}
+              data-chief-link
+              onClick={(e) => {
+                e.preventDefault()
+                void openExternal(message.link!.url)
+              }}
+            >
+              {message.link.word}
+            </a>
+            {message.text.slice(message.text.indexOf(message.link.word) + message.link.word.length)}
+          </>
+        ) : (
+          message.text
+        )}
       </p>
     )
   const mine = message.role === 'you'
   const sug = message.suggestion
   return (
     <div
-      className="chief-message"
+      className={mine ? 'chief-message chief-you' : 'chief-message chief-card'}
       data-chief-message={message.role}
       data-failed={message.failed || undefined}
     >
@@ -171,12 +450,6 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
   )
 }
 
-function dayLabel(ts: number, now: number): string {
-  if (isToday(ts, now)) return 'Today'
-  if (dayKey(ts) === dayKey(now - 24 * 60 * 60 * 1000)) return 'Yesterday'
-  return new Date(ts).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })
-}
-
 /**
  * The chief: every session's questions, errors and finished work in one
  * thread, with one box to answer from. One component in three places: a panel
@@ -193,7 +466,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   const [pickerOpen, setPickerOpen] = useState(true)
   const text = useRef<HTMLTextAreaElement>(null)
   const thread = useRef<HTMLDivElement>(null)
-  const [now] = useState(() => Date.now())
+  const now = chief.now
 
   // Escape: a max view goes back to the panel; the panel closes. An open
   // @ list closes before either.
@@ -212,28 +485,25 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     if (variant !== 'docked') text.current?.focus()
   }, [variant])
 
-  // Picking a message to reply to puts the cursor in the box.
-  useEffect(() => {
-    if (chief.selectedId) text.current?.focus()
-  }, [chief.selectedId])
-
-  const visible = useMemo(
+  const shown = useMemo(
     () =>
-      chief.timeline.filter((t) => {
-        if (t.type === 'message') return true
-        if (filter !== 'all' && t.item.kind !== filter) return false
-        // What you have dealt with stays for today and yesterday; what waits stays until dealt with.
-        return !t.item.handled || t.at >= now - 2 * 24 * 60 * 60 * 1000
-      }),
-    [chief.timeline, filter, now]
+      chief.feed.filter(
+        (f) => filter === 'all' || f.kind === filter || (filter === 'ready' && f.kind === 'pr')
+      ),
+    [chief.feed, filter]
   )
+  const blocks = useMemo(
+    () => buildThread(shown, chief.messages, now),
+    [shown, chief.messages, now]
+  )
+  const [earlierOpen, setEarlierOpen] = useState(false)
 
   // Follow the newest message, as a chat does.
-  const lastId = visible[visible.length - 1]?.id
+  const lastId = blocks[blocks.length - 1]?.id
   useLayoutEffect(() => {
     const el = thread.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [lastId, chief.pending, chief.asking])
+  }, [lastId, chief.pending, chief.asking, chief.ticketDraft])
 
   const liveFor = (item: FeedItem): { prompt: PendingPrompt | null; errorText: string } => {
     const live = ui.sessionFor(item)
@@ -245,19 +515,25 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     return { prompt, errorText }
   }
 
-  const waiting = chief.feed.filter((f) => !f.handled && (filter === 'all' || f.kind === filter))
-  const handled = chief.feed.filter(
-    (f) => f.handled && isToday(f.at, now) && (filter === 'all' || f.kind === filter)
-  )
-  const selected = chief.feed.find((f) => f.id === chief.selectedId) ?? null
+  const waiting = shown.filter((f) => !f.handled)
+  const handled = shown.filter((f) => f.handled && isToday(f.at, now))
+  const selected = chief.replyTo
   const mentioned = /(^|\s)@[a-z0-9]/i.test(draft)
 
+  // Clicking a row in the side list scrolls to its message, opening "Earlier" if it hides there.
+  const [jumpId, setJumpId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!jumpId) return
+    const el =
+      thread.current?.querySelector<HTMLElement>(`[data-chief-item="${CSS.escape(jumpId)}"]`) ??
+      thread.current?.querySelector<HTMLElement>(`[data-chief-prs-ids~="${CSS.escape(jumpId)}"]`)
+    el?.scrollIntoView({ block: 'center' })
+    if (el) setJumpId(null)
+  }, [jumpId, earlierOpen, blocks])
   const jump = (item: FeedItem): void => {
     if (item.sessionId) chief.select(item.id)
-    const el = thread.current?.querySelector<HTMLElement>(
-      `[data-chief-item="${CSS.escape(item.id)}"]`
-    )
-    el?.scrollIntoView({ block: 'center' })
+    if (!isToday(item.at, now)) setEarlierOpen(true)
+    setJumpId(item.id)
   }
 
   const insertMention = (title: string): void => {
@@ -272,32 +548,73 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     if (sent) setDraft('')
   }
 
+  const itemMessage = (item: FeedItem): React.JSX.Element => (
+    <ItemMessage
+      key={item.id}
+      item={item}
+      selected={chief.selectedId === item.id}
+      {...liveFor(item)}
+    />
+  )
+
   const list = (
-    <div className="chief-thread" ref={thread} role="list" aria-label="Chief">
-      {visible.length === 0 && !chief.asking && (
-        <p className="chief-empty">
-          Nothing is waiting on you. Questions, errors and finished work from your sessions land
-          here.
-        </p>
-      )}
-      {visible.map((t, i) => {
-        const day = dayLabel(t.at, now)
-        const divider = i === 0 || day !== dayLabel(visible[i - 1].at, now)
+    <div
+      className="chief-thread"
+      ref={thread}
+      role="list"
+      aria-label="Chief"
+      onClick={(e) => {
+        // Picking a message to reply to puts the cursor in the box.
+        const t = e.target as HTMLElement
+        if (
+          t.closest('[data-chief-item]') &&
+          (!t.closest('button') || t.closest('[data-chief-reply]'))
+        )
+          text.current?.focus()
+      }}
+    >
+      {blocks.map((b) => {
+        if (b.type === 'earlier')
+          return (
+            <div key={b.id} className="chief-entry" data-chief-earlier-block>
+              <Button
+                variant="ghost"
+                size="compact"
+                className="chief-earlier"
+                aria-expanded={earlierOpen}
+                data-chief-earlier
+                onClick={() => setEarlierOpen((v) => !v)}
+              >
+                Earlier · {b.items.length}
+              </Button>
+              {earlierOpen && b.items.map(itemMessage)}
+            </div>
+          )
         return (
-          <div key={`${t.type}:${t.id}`} className="chief-entry">
-            {divider && <div className="chief-day">{day}</div>}
-            {t.type === 'feed' ? (
-              <FeedCard
-                item={t.item}
-                selected={chief.selectedId === t.item.id}
-                {...liveFor(t.item)}
-              />
+          <div key={`${b.type}:${b.id}`} className="chief-entry">
+            {b.type === 'item' ? (
+              itemMessage(b.item)
+            ) : b.type === 'prs' ? (
+              <div data-chief-prs-ids={b.items.flatMap((i) => i.ids).join(' ')}>
+                <PrMessage need={b.need} items={b.items} />
+              </div>
+            ) : b.type === 'done' ? (
+              <p className="chief-done" data-chief-done>
+                {b.text}
+              </p>
             ) : (
-              <Bubble message={t.message} />
+              <Bubble message={b.message} />
             )}
           </div>
         )
       })}
+      <TicketDraftMessage />
+      {!blocks.some((b) => b.type === 'item' || b.type === 'prs' || b.type === 'earlier') &&
+        !chief.asking && (
+          <p className="chief-empty" data-chief-empty>
+            Nothing needs you. I&rsquo;ll post here when a session finishes or asks something.
+          </p>
+        )}
       {chief.asking && (
         <p className="chief-note" data-chief-thinking>
           The chief is reading your sessions…
@@ -356,7 +673,9 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
       )}
       {selected && !mentioned && selected.sessionId && (
         <div className="chief-to" data-chief-to>
-          <span>To {selected.title}</span>
+          <span>
+            Replying to <strong>{selected.title}</strong>
+          </span>
           <IconButton
             icon="X"
             label="Stop replying to this session"
@@ -377,7 +696,11 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
           className="chief-input"
           rows={2}
           value={draft}
-          placeholder="Reply, or tell any session what to do. @ to name one."
+          placeholder={
+            selected && !mentioned
+              ? `Reply to ${selected.title}`
+              : 'Ask the chief, or @ to tell a session something'
+          }
           aria-label="Reply to the chief"
           onChange={(e) => {
             setDraft(e.target.value)
@@ -420,6 +743,19 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
         <h2 className="chief-title">Chief</h2>
         <p className="chief-caption">
           {chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`}
+          {ui.inboxUnread > 0 && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="chief-inbox-link"
+                data-chief-inbox
+                onClick={ui.openInbox}
+              >
+                {ui.inboxUnread} unread in your Inbox
+              </button>
+            </>
+          )}
         </p>
       </div>
       <div className="chief-controls">

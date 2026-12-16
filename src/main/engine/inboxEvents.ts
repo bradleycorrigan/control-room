@@ -24,7 +24,13 @@ export interface InboxItem {
   /** Opened or seen. The unread count is the rows that are not read. */
   read: boolean
   cleared: boolean
+  /** A pull request row: the review and checks as they were when it was made. */
+  prReview?: PrReview
+  prChecks?: 'passing' | 'running' | 'failing' | null
 }
+
+/** Where a pull request's review stands: approved, changes asked for, or still to come. */
+export type PrReview = 'approved' | 'changes' | 'required' | null
 
 /** The part of a live session the Inbox needs. */
 export interface SessionSnapshot {
@@ -107,12 +113,17 @@ export interface PrSnapshot {
   title: string | null
   state: 'OPEN' | 'MERGED' | 'CLOSED' | null
   checks: 'passing' | 'running' | 'failing' | null
+  /** Left out when gh didn't say. */
+  review?: PrReview
   sessionId: string | null
   sessionKey: string | null
 }
 
 /** What we remembered about a pull request last time. */
-export type PrMemory = Record<string, { state: string | null; checks: string | null }>
+export type PrMemory = Record<
+  string,
+  { state: string | null; checks: string | null; review?: PrReview }
+>
 
 export function prEvents(
   memory: PrMemory,
@@ -126,7 +137,7 @@ export function prEvents(
     // answer is compared with it (and a first look that fails is not a baseline).
     if (p.state === null) continue
     const old = memory[p.url]
-    next[p.url] = { state: p.state, checks: p.checks }
+    next[p.url] = { state: p.state, checks: p.checks, review: p.review ?? null }
     // First sight is a baseline, not news.
     if (!old) continue
     let detail: string | null = null
@@ -136,6 +147,10 @@ export function prEvents(
       detail = 'Checks failing'
     else if (p.state === 'OPEN' && p.checks === 'passing' && old.checks === 'running')
       detail = 'Checks passing'
+    else if (p.state === 'OPEN' && p.review === 'approved' && old.review !== 'approved')
+      detail = 'Approved'
+    else if (p.state === 'OPEN' && p.review === 'changes' && old.review !== 'changes')
+      detail = 'Changes requested'
     if (!detail) continue
     items.push({
       id: `pr:${p.url}:${detail}:${now}`,
@@ -149,7 +164,9 @@ export function prEvents(
       ticketKey: null,
       prNumber: p.number,
       read: false,
-      cleared: false
+      cleared: false,
+      prReview: p.review ?? null,
+      prChecks: p.checks
     })
   }
   return { items, memory: next }

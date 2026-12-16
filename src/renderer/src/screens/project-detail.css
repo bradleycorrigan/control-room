@@ -204,108 +204,35 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+/* What the sidebar picked, filling the page. A branch, Files, Skills and
+   Rules run edge to edge and manage their own scrolling; Overview and the
+   graph scroll as a whole (.project-detail-scroll). */
+.project-detail-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-detail-pane > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.project-detail-scroll {
   overflow-y: auto;
 }
 
 /* Room under the last thing on the page — on the last child, because this is a
-   flex scroll container and Chromium drops its end padding. Scrolling used to
-   stop with a card flush against the window edge, which reads as content cut
-   off rather than as the end of the list. */
-.project-detail > :last-child {
+   flex scroll container and Chromium drops its end padding. */
+.project-detail-scroll > :last-child {
   margin-bottom: var(--space-48);
 }
 
-.project-detail-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  /* Plan 5 spacing fix #3 — 32px between the top bar and the first control
-     below it, everywhere it occurs. */
-  padding: var(--space-32) var(--space-32) var(--space-16);
-}
-
-.project-detail-back {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: var(--text-card-size);
-  cursor: pointer;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  /* Plan 5 spacing fix #2 — 16px between the back control and the title
-     (folder glyph + name) that follows it, using the plan-3 design-system
-     token (see session-detail.css for why not --space-4). */
-  margin-right: var(--space-16);
-}
-
-.project-detail-back:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.project-detail-folder {
-  font-size: var(--text-title-size);
-}
-
-.project-detail-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.project-detail-title h2 {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.project-detail-path-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.project-detail-path {
-  font-family: var(--font-mono);
-  font-size: var(--text-meta-size);
-  color: var(--text-faint);
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: color var(--motion-fast) var(--motion-easing);
-  /* A long path truncates at the end rather than running past the title
-     column — the <bdi> keeps it isolated so this never reorders it. */
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
-}
-
-.project-detail-path:hover {
-  color: var(--text-muted);
-}
-
-.project-detail-path:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* Reveal-in-Finder only earns its place once you're already looking at the
-   path — same rule as the project row's trailing actions. */
-.project-detail-path-row .cr-icon-button {
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--motion-easing);
-}
-
-.project-detail-path-row:hover .cr-icon-button,
-.project-detail-path-row:focus-within .cr-icon-button {
-  opacity: 1;
+.project-detail-graph {
+  padding: var(--space-16);
 }
 
 .project-detail-body {

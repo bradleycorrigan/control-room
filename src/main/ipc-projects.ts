@@ -22,6 +22,7 @@ import { readPromptActivity } from './exec/promptActivity'
 import { killPane } from './exec/tmux'
 import { handoffGitSummary } from './exec/sessionGit'
 import { openInEditor } from './exec/editor'
+import { mainStatus, openCleanMain, updateCleanMain, type CleanMainMode } from './exec/cleanMain'
 import { discoverLiveSessions } from './engine/discovery'
 import {
   removeWorktreeFully,
@@ -254,6 +255,13 @@ export function registerProjectsIpc(): void {
     return openInEditor({ folder: worktreePath })
   })
 
+  // The project's own folder, for "Open project in editor".
+  ipcMain.handle('projects:openIde', async (_evt, projectId: string) => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    if (!project) return { ok: false, error: 'project not found' }
+    return openInEditor({ folder: project.repoPath })
+  })
+
   ipcMain.handle('worktrees:reveal', async (_evt, projectId: string, worktreePath: string) => {
     if (!(await projectWorktree(projectId, worktreePath))) return 'Not a worktree of this project.'
     return shell.openPath(worktreePath)
@@ -408,6 +416,27 @@ export function registerProjectsIpc(): void {
     })
     return { ok: true }
   })
+
+  // "Main": the default branch's state, and one clean worktree of it for the
+  // editor. The renderer sends the project id and a mode word, never a path.
+  ipcMain.handle('main:status', async (_evt, projectId: string) => {
+    const project = getState().projects.find((p) => p.id === projectId)
+    if (!project) return null
+    return mainStatus(project, (path) => {
+      const s = getState().sessions.find((r) => r.worktreePath === path && !r.deletedAt)
+      return s?.id ?? null
+    })
+  })
+  const MODES: CleanMainMode[] = ['normal', 'anyway', 'discard']
+  const cleanMainAction =
+    (open: boolean) => async (_evt: unknown, projectId: string, mode?: string) => {
+      const project = getState().projects.find((p) => p.id === projectId)
+      if (!project) return { ok: false, error: 'Project not found.' }
+      const m = MODES.find((x) => x === mode) ?? 'normal'
+      return open ? openCleanMain(project, m) : updateCleanMain(project, m)
+    }
+  ipcMain.handle('main:open', cleanMainAction(true))
+  ipcMain.handle('main:update', cleanMainAction(false))
 
   // The Overview's header: the branch new work starts from. The pull request
   // and session counts come from lookups the page already makes.

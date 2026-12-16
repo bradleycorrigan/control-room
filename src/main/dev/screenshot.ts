@@ -221,6 +221,18 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
       win.focus()
     }
   })
+  // Resizes the window, for layouts that change with width. `null` puts it
+  // back to the size it had before the first call. Dev-only.
+  let sizeBefore: [number, number] | null = null
+  ipcMain.handle('dev:window-size', (_evt, size: { width: number; height: number } | null) => {
+    if (size) {
+      sizeBefore ??= win.getSize() as [number, number]
+      win.setSize(size.width, size.height)
+    } else if (sizeBefore) {
+      win.setSize(sizeBefore[0], sizeBefore[1])
+      sizeBefore = null
+    }
+  })
   // Rewrites one fixture session's status file, the way Claude Code does when
   // a turn starts or ends — for timing how fast the app notices. Fixture
   // directory only; never a real session.

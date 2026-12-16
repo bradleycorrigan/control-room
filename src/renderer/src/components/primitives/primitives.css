@@ -215,6 +215,26 @@
   color: var(--text);
 }
 
+/* The quiet look, for the title bar: no box, the selected tab a soft pill. */
+.cr-segmented--quiet {
+  padding: 0;
+  gap: var(--space-4);
+  background: transparent;
+  border: none;
+}
+.cr-segmented--quiet .cr-segmented__option {
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-md);
+}
+.cr-segmented--quiet .cr-segmented__option--selected {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.cr-segmented--quiet .cr-segmented__count {
+  margin-left: var(--space-4);
+  color: var(--text-faint);
+}
+
 /* ---- Icon Button (plan 7, A2) -------------------------------------------- */
 .cr-icon-button {
   position: relative;

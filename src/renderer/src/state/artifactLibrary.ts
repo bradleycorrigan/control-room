@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Artifact, ArtifactFolder } from '../api'
+import type { LabelId } from '../theme/themes'
 
 /** Where you are in the library: everything, a folder, a tag, or what you hid. */
 export type Place =
@@ -33,6 +34,9 @@ export interface Library {
   setTags: (url: string, tags: string[]) => Promise<void>
   createFolder: (name: string, parent: string | null) => Promise<ArtifactFolder | null>
   renameFolder: (id: string, name: string) => Promise<void>
+  colourFolder: (id: string, colour: LabelId) => Promise<void>
+  /** A folder's colour: its own, else a steady default by position. */
+  colourOf: (id: string) => LabelId
   moveFolder: (id: string, parent: string | null) => Promise<void>
   deleteFolder: (id: string) => Promise<void>
 }

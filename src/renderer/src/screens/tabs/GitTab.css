@@ -7,10 +7,8 @@
 .git-tab {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-8) 0 0;
-  overflow-y: auto;
   min-height: 0;
+  height: 100%;
 }
 
 .git-tab-muted {
@@ -342,33 +340,21 @@
   font-size: var(--text-caption-size);
 }
 
-/* The list keeps a fixed column; the checkout takes the rest. On a narrow
-   window the list stacks above it. */
-.git-tab-split {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  min-height: 560px;
-  border-top: 1px solid var(--border);
-}
-
-.git-tab-split > .git-tab-checkout {
-  flex: 999 1 520px;
-  min-width: 0;
-  background: transparent;
-  padding: 0;
-  border-radius: 0;
-  gap: 0;
-}
-
+/* The branch list lives in the project sidebar: no box of its own. */
 .git-branches {
-  flex: 1 1 280px;
-  max-width: 340px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-8) var(--space-8) var(--space-8) 0;
-  border-right: 1px solid var(--border);
+  gap: var(--space-4);
+  padding-bottom: var(--space-16);
+}
+
+.git-branches > .git-tab-empty,
+.git-branches > .git-tab-branch-skeleton {
+  padding-inline: var(--space-12);
+}
+
+.git-branches > .git-branches-list > li {
+  margin: 0;
 }
 
 .git-branches-list {
@@ -382,6 +368,33 @@
 
 .git-branches-row {
   position: relative;
+  margin: 0;
+}
+
+.git-branches-when {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--text-meta-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet icons that appear over the row's time on hover or focus. */
+.git-branches-actions {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  display: flex;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.git-branches-actions .git-tab-branch-open {
+  position: static;
+}
+
+.git-branches-row:not(:hover):not(:focus-within) .git-branches-actions {
+  visibility: hidden;
 }
 
 .git-tab-branch-skeleton {
@@ -395,9 +408,10 @@
   flex-direction: column;
   gap: 2px;
   width: 100%;
-  padding: var(--space-8) var(--space-12);
+  padding: var(--space-8) var(--space-8);
+  margin: 0;
   border: 0;
-  border-radius: var(--radius-row);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -406,7 +420,7 @@
 }
 
 .git-tab-branch-item:hover {
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 
 .git-tab-branch-item:focus-visible {
@@ -416,7 +430,8 @@
 
 .git-tab-branch-item--current,
 .git-tab-branch-item--current:hover {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* The open button sits on the branch line, so it doesn't eat the title's room. */
@@ -503,7 +518,7 @@
 
 .git-branches-group-head {
   margin: 0;
-  padding: var(--space-4) var(--space-8) 0;
+  padding: var(--space-8) var(--space-8) 0;
   color: var(--text-muted);
   font-size: var(--text-meta-size);
   font-weight: 600;
@@ -760,14 +775,13 @@
   padding: 0;
 }
 
-/* The checkout's own box: picker, state, changes and its commits. */
+/* The picked checkout fills the page: no card, no border. */
 .git-tab-checkout {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-24);
-  padding: var(--space-16);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
+  min-height: 0;
+  background: transparent;
 }
 
 .git-tab-section-head {
@@ -779,7 +793,7 @@
 
 .git-tab-branch-item--current,
 .git-tab-branch-item--current:hover {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--text) 10%, var(--surface));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
@@ -825,6 +839,7 @@
 
 .git-checkout-head {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
@@ -908,13 +923,27 @@
 
 .git-changes {
   display: flex;
-  flex-wrap: wrap;
-  min-height: 480px;
+  flex: 1;
+  min-height: 0;
+}
+
+.git-tab-status {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.git-tab-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .git-changes-side {
-  flex: 1 1 260px;
-  max-width: 340px;
+  flex: 0 0 280px;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -1029,7 +1058,8 @@
 }
 
 .git-changes-diff {
-  flex: 999 1 420px;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
   overflow: auto;
 }
@@ -1070,6 +1100,38 @@
 
 .git-changes-side .git-tab-commit-message {
   background: var(--bg);
+}
+
+/* Clean-up confirm and the two notes that explain a row's state. */
+.git-cleanup p {
+  margin: 0 0 var(--space-8);
+}
+
+.git-cleanup-list {
+  margin: 0 0 var(--space-8);
+  padding-left: var(--space-16);
+  list-style: disc;
+  color: var(--text-muted);
+}
+
+.git-tab .git-cleanup-list,
+.cr-confirm .git-cleanup-list {
+  list-style: disc;
+  padding-left: var(--space-16);
+}
+
+.git-cleanup-warn {
+  color: var(--status-error);
+}
+
+.git-tab-gone p {
+  margin: 0 0 var(--space-8);
+}
+
+.git-tab-merged-note {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  border-bottom: 1px solid var(--border);
 }
 
 /* The List/Graph switch shares the filter's row. */

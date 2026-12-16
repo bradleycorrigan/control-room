@@ -1,10 +1,11 @@
-// The Git tab's two ways to see a project's session branches: a list grouped
-// by what each needs (beside the checkout it picks), and a graph of where each
-// left main and what it holds since.
+// Two ways to see a project's session branches: a list grouped by what each
+// needs (it fills the project sidebar and picks what the page shows), and a
+// graph of where each left main and what it holds since (it fills the page).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { SessionBranch, WorktreePullRequest } from '../../api'
 import { Icon, Input, Skeleton } from '../../components/primitives'
+import { relativeTime } from '../../lib/format-time'
 import {
   BRANCH_GROUPS,
   branchGroup,
@@ -21,14 +22,14 @@ export type CheckoutPick = { kind: 'project' } | { kind: 'session'; id: string }
 interface ListProps {
   branches: SessionBranch[] | null
   prs: Record<string, WorktreePullRequest>
-  /** Session id of the checkout showing on the right; undefined for the project's own. */
-  currentId: string | undefined
+  /** The checkout showing on the right, or null when something else is. */
+  current: CheckoutPick | null
   /** Files changed in the project's own checkout, when known. */
   projectChanged: number | null
-  /** Whether a session's checkout can be shown here (it has a worktree on disk). */
-  canShow: (sessionId: string) => boolean
   onPick: (pick: CheckoutPick) => void
   onOpenSession?: (sessionId: string) => void
+  /** Closes out a session's worktree and branch (asks first). */
+  onCleanup?: (sessionId: string) => void
   /** Drawn beside the filter: the List/Graph switch. */
   beside?: React.ReactNode
 }
@@ -37,22 +38,62 @@ interface ListProps {
 export function BranchList({
   branches,
   prs,
-  currentId,
+  current,
   projectChanged,
-  canShow,
   onPick,
   onOpenSession,
+  onCleanup,
   beside
 }: ListProps): React.JSX.Element {
   const [filter, setFilter] = useState('')
   const [showQuiet, setShowQuiet] = useState(false)
+  const [showGone, setShowGone] = useState(false)
   const shown = (branches ?? []).filter((b) => matchesFilter(b, filter))
   const groups = groupBranches(shown, prs)
   // A filter is a search: quiet branches it matches show without asking.
-  const quietOpen = showQuiet || filter.trim() !== ''
+  const searching = filter.trim() !== ''
+  const projectCurrent = current?.kind === 'project'
+  const currentId = current?.kind === 'session' ? current.id : null
+
+  // J/K or the arrow keys step through what is on screen, while a branch is
+  // the page.
+  const visible: CheckoutPick[] = [
+    { kind: 'project' },
+    ...BRANCH_GROUPS.flatMap(({ id }) =>
+      !searching && ((id === 'quiet' && !showQuiet) || (id === 'gone' && !showGone))
+        ? []
+        : groups[id].map((b): CheckoutPick => ({ kind: 'session', id: b.sessionId }))
+    )
+  ]
+  const same = (a: CheckoutPick, b: CheckoutPick): boolean =>
+    a.kind === b.kind && (a.kind === 'project' || (b.kind === 'session' && a.id === b.id))
+  useEffect(() => {
+    if (!current) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const t = e.target as HTMLElement | null
+      if (t && t.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return
+      const step =
+        e.key === 'j' || e.key === 'ArrowDown' ? 1 : e.key === 'k' || e.key === 'ArrowUp' ? -1 : 0
+      if (!step) return
+      const at = visible.findIndex((v) => same(v, current))
+      const next = visible[at + step]
+      if (!next) return
+      e.preventDefault()
+      onPick(next)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   return (
-    <aside className="git-branches" aria-label="Session branches">
+    <div className="git-branches" role="group" aria-label="Session branches">
+      <div className="project-sidebar-caption">
+        <span className="project-sidebar-caption-word">Branches</span>
+        <span className="project-sidebar-caption-count">{branches?.length ?? ''}</span>
+        <span className="project-sidebar-caption-spacer" />
+        {beside}
+      </div>
       <div className="git-branches-top">
         <Input
           className="git-branches-filter"
@@ -62,17 +103,15 @@ export function BranchList({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        {beside}
       </div>
       <ul className="git-branches-list">
         <li>
           <button
             type="button"
             className={
-              'git-tab-branch-item' +
-              (currentId === undefined ? ' git-tab-branch-item--current' : '')
+              'git-tab-branch-item' + (projectCurrent ? ' git-tab-branch-item--current' : '')
             }
-            aria-current={currentId === undefined || undefined}
+            aria-current={projectCurrent || undefined}
             data-project-checkout
             onClick={() => onPick({ kind: 'project' })}
           >
@@ -100,16 +139,17 @@ export function BranchList({
       {BRANCH_GROUPS.map(({ id, label }) => {
         const list = groups[id]
         if (list.length === 0) return null
-        const folded = id === 'quiet' && !quietOpen
+        const folded =
+          !searching && ((id === 'quiet' && !showQuiet) || (id === 'gone' && !showGone))
         return (
           <section key={id} className="git-branches-group" data-branch-group={id}>
             <h3 className="git-branches-group-head">
-              {id === 'quiet' ? (
+              {id === 'quiet' || id === 'gone' ? (
                 <button
                   type="button"
                   className="git-branches-fold"
                   aria-expanded={!folded}
-                  onClick={() => setShowQuiet((v) => !v)}
+                  onClick={() => (id === 'gone' ? setShowGone((v) => !v) : setShowQuiet((v) => !v))}
                 >
                   <Icon name={folded ? 'ChevronRight' : 'ChevronDown'} size={12} />
                   {label} · {list.length}
@@ -125,7 +165,7 @@ export function BranchList({
                 {list.map((b) => {
                   const pr = prs[b.branch]
                   const current = b.sessionId === currentId
-                  const showable = canShow(b.sessionId)
+                  const active = b.lastActivityAt || b.createdAt
                   return (
                     <li key={b.sessionId} className="git-branches-row">
                       <button
@@ -135,12 +175,8 @@ export function BranchList({
                         }
                         aria-current={current || undefined}
                         data-session-branch={b.branch}
-                        title={showable ? undefined : 'Its worktree is gone: opens the session'}
-                        onClick={() =>
-                          showable
-                            ? onPick({ kind: 'session', id: b.sessionId })
-                            : onOpenSession?.(b.sessionId)
-                        }
+                        data-last-active={active}
+                        onClick={() => onPick({ kind: 'session', id: b.sessionId })}
                       >
                         <span className="git-branches-line">
                           <span className="git-branches-title">{b.title}</span>
@@ -148,19 +184,38 @@ export function BranchList({
                             {branchStateWords(b, pr)}
                           </span>
                         </span>
-                        <span className="git-tab-branch-name">{b.branch}</span>
+                        <span className="git-branches-line">
+                          <span className="git-tab-branch-name">{b.branch}</span>
+                          <span className="git-branches-when" data-branch-when>
+                            {relativeTime(active)}
+                          </span>
+                        </span>
                       </button>
-                      {onOpenSession && (
-                        <button
-                          type="button"
-                          className="git-tab-branch-open"
-                          aria-label={`Open ${b.title}`}
-                          title="Open session"
-                          onClick={() => onOpenSession(b.sessionId)}
-                        >
-                          <Icon name="ExternalLink" size={14} />
-                        </button>
-                      )}
+                      <span className="git-branches-actions">
+                        {onOpenSession && (
+                          <button
+                            type="button"
+                            className="git-tab-branch-open"
+                            aria-label={`Open ${b.title}`}
+                            title="Open session"
+                            onClick={() => onOpenSession(b.sessionId)}
+                          >
+                            <Icon name="ExternalLink" size={14} />
+                          </button>
+                        )}
+                        {onCleanup && (
+                          <button
+                            type="button"
+                            className="git-tab-branch-open"
+                            aria-label={`Clean up ${b.title}`}
+                            title={b.worktreeGone ? 'Delete branch' : 'Clean up'}
+                            data-row-cleanup
+                            onClick={() => onCleanup(b.sessionId)}
+                          >
+                            <Icon name="Trash2" size={14} />
+                          </button>
+                        )}
+                      </span>
                     </li>
                   )
                 })}
@@ -172,7 +227,7 @@ export function BranchList({
       {branches !== null && branches.length > 0 && shown.length === 0 && (
         <div className="git-tab-empty">Nothing matches “{filter}”.</div>
       )}
-    </aside>
+    </div>
   )
 }
 
@@ -192,7 +247,7 @@ interface GraphProps {
 export function BranchGraph({ branches, prs, now, onPick }: GraphProps): React.JSX.Element {
   const [showQuiet, setShowQuiet] = useState(false)
   if (branches === null) return <Skeleton shape="row" height={200} />
-  const active = branches.filter((b) => branchGroup(b, prs[b.branch]) !== 'quiet')
+  const active = branches.filter((b) => !['quiet', 'gone'].includes(branchGroup(b, prs[b.branch])))
   const quiet = branches.length - active.length
   const rows = showQuiet ? branches : active
   const line = timeline(rows, now)

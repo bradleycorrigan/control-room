@@ -1,25 +1,11 @@
 import { useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
-import { SegmentedControl, IconButton, Icon, Popover, Tooltip } from './primitives'
+import { Button, SegmentedControl, IconButton, Icon, Popover, Tooltip } from './primitives'
 import { isLiveStatus } from '../lib/gridLayout'
 
 const comboOf = (id: KeyboardActionId): string | undefined =>
   KEYBOARD_MAP.find((e) => e.id === id)?.combo
-
-/**
- * A count beside an icon. Always drawn, so its width never changes; at zero it
- * is transparent. Keeps the last non-zero number while it fades out.
- */
-function CountSlot({ value }: { value: number }): React.JSX.Element {
-  const [shown, setShown] = useState(value)
-  if (value > 0 && value !== shown) setShown(value)
-  return (
-    <span className="app-titlebar-icon-count" data-visible={value > 0} aria-hidden={value === 0}>
-      {shown || ''}
-    </span>
-  )
-}
 
 export type MainView = 'home' | 'projects' | 'sessions' | 'backlog' | 'artifacts' | 'review'
 // 'gallery' is a dev-only route (the primitives gallery, plan 3 milestone
@@ -35,15 +21,19 @@ interface Props {
   sessions: LiveSession[]
   /** Inbox rows not yet read: the count beside the Inbox button. */
   inboxUnread: number
-  /** Changed files not yet marked "Looks good": the count beside Review. */
+  /** Finished sessions not yet marked "Looks good": the count beside Review. */
   reviewWaiting: number
   /** The Inbox tray is open. */
   inboxOpen: boolean
   onToggleInbox: () => void
-  /** Chief messages waiting on you: the count beside the Chief button. */
+  /** Chief messages waiting on you; with the Inbox's unread rows, the number on "need you". */
   chiefWaiting: number
   chiefOpen: boolean
   onToggleChief: () => void
+  /** Home has a docked chief column: the toggle beside Chief folds it. */
+  chiefDockAvailable: boolean
+  chiefDockHidden: boolean
+  onToggleChiefDock: () => void
   // Which breakpoint (plan 3, 1.5) the shell currently sits in, computed by a
   // ResizeObserver on the shell in App.tsx — never a viewport media query.
   size: ShellSize
@@ -72,6 +62,9 @@ export default function AppShell({
   chiefWaiting,
   chiefOpen,
   onToggleChief,
+  chiefDockAvailable,
+  chiefDockHidden,
+  onToggleChiefDock,
   size, // Kept for Props compatibility (B6 doesn't use responsive sizing)
   onOpenPalette,
   onOpenSettings,
@@ -86,6 +79,9 @@ export default function AppShell({
   onOpenKeyboardHelp
 }: Props): React.JSX.Element {
   void size
+  // Running sessions now show on the Sessions tab, and the Inbox is in the menu.
+  void inboxOpen
+  void onViewSessions
   const [overflowOpen, setOverflowOpen] = useState(false)
   const overflowAnchor = useRef<HTMLDivElement>(null)
 
@@ -95,7 +91,7 @@ export default function AppShell({
   // was waiting on you, which is most of the time.
   const running = sessions.filter((s) => isLiveStatus(s.status) && s.status !== 'shell')
   const activeCount = running.length
-  const workingCount = running.filter((s) => s.status === 'working').length
+  const need = chiefWaiting + inboxUnread
 
   return (
     <div className="app-titlebar">
@@ -133,7 +129,11 @@ export default function AppShell({
             options={[
               { value: 'home' as MainView, label: 'Home' },
               { value: 'projects' as MainView, label: 'Projects' },
-              { value: 'sessions' as MainView, label: 'Sessions' },
+              {
+                value: 'sessions' as MainView,
+                label: 'Sessions',
+                count: activeCount > 0 ? activeCount : undefined
+              },
               { value: 'backlog' as MainView, label: 'Tickets' },
               { value: 'artifacts' as MainView, label: 'Artifacts' },
               {
@@ -159,12 +159,13 @@ export default function AppShell({
                 : ('' as MainView)
             }
             onChange={onSelectView}
+            variant="quiet"
             aria-label="Primary view"
           />
         </div>
       </div>
 
-      <div className="app-titlebar-center">
+      <div className="app-titlebar-right">
         <button
           type="button"
           className="app-titlebar-search-button app-titlebar-no-drag"
@@ -172,78 +173,55 @@ export default function AppShell({
           title="Search sessions, projects, commands…"
           aria-label="Search sessions, projects, commands…"
         >
-          <Icon name="Search" size={15} />
-          <span className="app-titlebar-search-text">Search or jump to…</span>
+          <Icon name="Search" size={14} />
+          <span className="app-titlebar-search-text">Search</span>
           <kbd className="app-titlebar-search-kbd">⌘K</kbd>
         </button>
-      </div>
 
-      <div className="app-titlebar-right">
-        <IconButton
-          icon="Plus"
-          label="New session"
-          size={36}
-          variant="filled"
-          className="app-titlebar-no-drag"
+        {/* The one accent control on the bar. Chief messages and unread Inbox
+            rows are both "needs you". On Home, where the chief is docked, it
+            folds and opens that column; elsewhere it opens the chief. With only
+            Inbox rows waiting, it opens the Inbox, which is where they are. */}
+        <Tooltip
+          label={
+            need > 0
+              ? `${chiefWaiting} from the chief${inboxUnread > 0 ? `, ${inboxUnread} unread in your Inbox` : ''}`
+              : 'Nothing needs you'
+          }
+        >
+          <button
+            type="button"
+            className={`app-titlebar-need app-titlebar-no-drag${need > 0 ? ' app-titlebar-need--on' : ''}`}
+            data-titlebar-need
+            data-count={need}
+            data-chief-dock-toggle={chiefDockAvailable || undefined}
+            aria-pressed={chiefDockAvailable ? !chiefDockHidden : chiefOpen}
+            aria-keyshortcuts="Meta+J"
+            onClick={
+              chiefDockAvailable
+                ? onToggleChiefDock
+                : chiefWaiting === 0 && inboxUnread > 0
+                  ? onToggleInbox
+                  : onToggleChief
+            }
+          >
+            <Icon name="Sparkles" size={14} />
+            <span>{need > 0 ? `${need} need you` : 'All clear'}</span>
+          </button>
+        </Tooltip>
+
+        <Button
+          variant="outlined"
+          size="compact"
+          className="app-titlebar-new app-titlebar-no-drag"
+          aria-label="New session"
           title="Create new session"
           keys="⌘N"
           onClick={onNewSession}
-        />
-
-        {/* Both count controls are always here, so the bar never shifts when a
-            count appears or goes: the number fades in beside the icon, in a
-            slot that already has room for it. */}
-        <div
-          className={`app-titlebar-icon-group app-titlebar-no-drag${inboxUnread > 0 ? ' app-titlebar-attention' : ''}`}
-          data-titlebar-count="inbox"
         >
-          <IconButton
-            icon="Inbox"
-            label="Inbox"
-            size={36}
-            variant="ghost"
-            keys="⌘⇧I"
-            tooltip={inboxUnread > 0 ? `${inboxUnread} new in your inbox` : 'Inbox is clear'}
-            aria-pressed={inboxOpen}
-            aria-expanded={inboxOpen}
-            onClick={onToggleInbox}
-          />
-          <CountSlot value={inboxUnread} />
-        </div>
-
-        <div
-          className={`app-titlebar-icon-group app-titlebar-no-drag${chiefWaiting > 0 ? ' app-titlebar-attention' : ''}`}
-          data-titlebar-count="chief"
-        >
-          <IconButton
-            icon="MessageSquare"
-            label="Chief"
-            size={36}
-            variant="ghost"
-            keys="⌘J"
-            tooltip={chiefWaiting > 0 ? `${chiefWaiting} waiting on you` : 'Chief: nothing waiting'}
-            aria-pressed={chiefOpen}
-            aria-expanded={chiefOpen}
-            onClick={onToggleChief}
-          />
-          <CountSlot value={chiefWaiting} />
-        </div>
-
-        <div className="app-titlebar-icon-group app-titlebar-no-drag" data-titlebar-count="active">
-          <IconButton
-            icon="Boxes"
-            label="Running sessions"
-            size={36}
-            variant="ghost"
-            tooltip={
-              activeCount === 0
-                ? 'No sessions running'
-                : `${activeCount} running${workingCount > 0 ? `, ${workingCount} working now` : ''}`
-            }
-            onClick={onViewSessions}
-          />
-          <CountSlot value={activeCount} />
-        </div>
+          <Icon name="Plus" size={14} />
+          New
+        </Button>
 
         <div className="app-titlebar-menu app-titlebar-no-drag" ref={overflowAnchor}>
           <Tooltip label="More options">
@@ -252,6 +230,7 @@ export default function AppShell({
               className="app-titlebar-menu-button"
               aria-haspopup="menu"
               aria-expanded={overflowOpen}
+              data-inbox-unread={inboxUnread}
               onClick={() => setOverflowOpen((v) => !v)}
             >
               <Icon name="MoreHorizontal" size={16} />
@@ -265,6 +244,19 @@ export default function AppShell({
             className="app-titlebar-menu-list"
             aria-label="More options"
           >
+            <button
+              type="button"
+              role="menuitem"
+              className="app-titlebar-menu-item"
+              data-menu-inbox
+              onClick={() => {
+                setOverflowOpen(false)
+                onToggleInbox()
+              }}
+            >
+              <span>{inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'}</span>
+              <kbd className="app-titlebar-menu-kbd">{comboOf('inbox')}</kbd>
+            </button>
             <button
               type="button"
               role="menuitem"

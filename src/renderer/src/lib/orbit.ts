@@ -1,4 +1,5 @@
 import type { SessionStatus } from '../../../main/store/types'
+import { DONE_STAYS_YOURS_MS } from './gridLayout'
 
 // The maths behind Orbit. Pure, so scripts/verify-orbit.ts can run it as it is.
 //
@@ -8,11 +9,11 @@ import type { SessionStatus } from '../../../main/store/types'
 // wedge. A session sits in the cell where its ring meets its project's wedge.
 
 /** Half the side of the map's square, in map units. */
-export const VIEW = 680
+export const VIEW = 600
 /** The outer edge of the outermost ring. */
 export const RADIUS = 500
 /** Where the project names sit, just outside the rim. */
-export const LABEL_RADIUS = 530
+export const LABEL_RADIUS = 522
 
 export type Ring = 'needs' | 'working' | 'quiet'
 export const RINGS: Ring[] = ['needs', 'working', 'quiet']
@@ -24,24 +25,37 @@ export const RING_WORDS: Record<Ring, string> = {
 }
 
 /** Each ring's band, from its inner to its outer edge, as a share of RADIUS. */
-const BANDS: Record<Ring, [number, number]> = {
-  needs: [0.13, 0.4],
-  working: [0.44, 0.7],
-  quiet: [0.74, 0.97]
+export const BANDS: Record<Ring, [number, number]> = {
+  needs: [0.08, 0.26],
+  working: [0.34, 0.6],
+  quiet: [0.68, 0.95]
 }
 
 /** The edge between two rings, for drawing: the gap's middle, as a share of RADIUS. */
-export const RING_EDGES = [0.42, 0.72, 0.99]
+export const RING_EDGES = [0.29, 0.64, 1]
 
-export const DOT_MIN = 9
-export const DOT_MAX = 19
+// Radii in map units. On a map about 800px across (0.65px a unit) that is a
+// dot from 10px to 30px wide.
+export const DOT_MIN = 8
+export const DOT_MAX = 23
 /** Events in the last hour at which a dot reaches its full size. */
-export const BUSY_AT = 40
+export const BUSY_AT = 30
 
-/** How much a session needs you: asking or failed is the inner ring. */
-export function ringOf(status: SessionStatus): Ring {
+/**
+ * How much a session needs you. Asking or failed is the inner ring. So is a
+ * session at "your turn" (ready, idle, done) until it has sat for half an hour;
+ * after that it is quiet. Working is the middle ring. Anything else is quiet.
+ */
+export function ringOf(
+  status: SessionStatus,
+  activityAt: number | null = null,
+  now: number = Date.now()
+): Ring {
   if (status === 'needs_attention' || status === 'errored') return 'needs'
   if (status === 'working' || status === 'shell') return 'working'
+  if (status === 'ready' || status === 'idle' || status === 'done') {
+    return activityAt === null || now - activityAt <= DONE_STAYS_YOURS_MS ? 'needs' : 'quiet'
+  }
   return 'quiet'
 }
 
@@ -58,6 +72,8 @@ export interface OrbitInput {
   title: string
   /** Events in the last hour. */
   events: number
+  /** When the session last did something; null when unknown. */
+  activityAt?: number | null
   /** Linked ticket, when there is one. */
   ticketKey?: string | null
   /** The session's own branch. Left out for sessions that run in the shared checkout. */
@@ -79,9 +95,7 @@ export interface Placed {
   x: number
   y: number
   r: number
-  /** Whether the title fits beside the dot without touching another dot or title. */
-  label: boolean
-  /** Which side of the dot the title sits on. */
+  /** Which side of the dot its title prefers: away from the centre. */
   side: 'left' | 'right'
 }
 
@@ -90,11 +104,10 @@ export interface OrbitLayout {
   placed: Placed[]
 }
 
-const WEDGE_GAP_DEG = 3
+export const WEDGE_GAP_DEG = 3
 const CELL_PAD_DEG = 2.5
 /** Space a dot needs on every side, so two never touch. */
-const DOT_ROOM = DOT_MAX * 2 + 4
-const MAX_TRACKS = 4
+const MAX_TRACKS = 6
 
 function point(angleDeg: number, radius: number): { x: number; y: number } {
   const a = ((angleDeg - 90) * Math.PI) / 180
@@ -144,18 +157,25 @@ function placeCell(
   const span = Math.max(1, wedge.end - wedge.start - CELL_PAD_DEG * 2)
   const from = wedge.start + CELL_PAD_DEG
   const n = sorted.length
-
-  // The fewest tracks whose arcs hold everyone; the radial gap shrinks as tracks are added.
+  const biggest = Math.max(...sorted.map((i) => radiusFor(i)))
   const trackRadius = (t: number, tracks: number): number => lo + ((t + 0.5) / tracks) * (hi - lo)
-  const arcRoom = (radius: number): number =>
-    Math.max(1, Math.floor((((span * Math.PI) / 180) * radius) / DOT_ROOM))
+
+  // The fewest tracks (arcs at different distances) that hold everyone with
+  // room for the biggest dot between them. Too crowded even at the most
+  // tracks: every dot in the cell shrinks a little and we try again.
+  let scale = 1
   let tracks = 1
-  const capacity = (k: number): number => {
-    let sum = 0
-    for (let t = 0; t < k; t++) sum += arcRoom(trackRadius(t, k))
-    return sum
+  for (;;) {
+    const room = biggest * scale * 2 + 4
+    const arcRoom = (radius: number): number =>
+      Math.max(1, Math.floor((((span * Math.PI) / 180) * radius) / room))
+    const fits = (k: number): boolean =>
+      (hi - lo) / k >= room && Math.ceil(n / k) <= arcRoom(trackRadius(0, k))
+    tracks = 1
+    while (tracks < MAX_TRACKS && !fits(tracks)) tracks++
+    if (fits(tracks) || scale <= 0.3) break
+    scale *= 0.9
   }
-  while (tracks < MAX_TRACKS && capacity(tracks) < n) tracks++
 
   const out: Placed[] = []
   const perTrack: OrbitInput[][] = Array.from({ length: tracks }, () => [])
@@ -171,8 +191,7 @@ function placeCell(
         ring,
         x: p.x,
         y: p.y,
-        r: radiusFor(item),
-        label: false,
+        r: radiusFor(item) * scale,
         side: p.x >= 0 ? 'right' : 'left'
       })
     })
@@ -180,62 +199,13 @@ function placeCell(
   return out
 }
 
-export const LABEL_CHAR = 11.5
-export const LABEL_MAX_CHARS = 18
-const LABEL_HEIGHT = 28
-
-interface Box {
-  x0: number
-  x1: number
-  y0: number
-  y1: number
-}
-
-function overlaps(a: Box, b: Box): boolean {
-  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-}
-
-/**
- * Decide which titles show. A title shows when its box touches no dot and no
- * title already shown; the sessions that need you choose first. A dot without
- * a title still gets one on hover and focus.
- */
-function chooseLabels(placed: Placed[], titles: Map<string, string>): void {
-  const dots: Box[] = placed.map((p) => ({
-    x0: p.x - p.r - 2,
-    x1: p.x + p.r + 2,
-    y0: p.y - p.r - 2,
-    y1: p.y + p.r + 2
-  }))
-  const rank: Record<Ring, number> = { needs: 0, working: 1, quiet: 2 }
-  const order = placed
-    .map((p, i) => ({ p, i }))
-    .sort((a, b) => rank[a.p.ring] - rank[b.p.ring] || (a.p.key < b.p.key ? -1 : 1))
-  const shown: Box[] = []
-  for (const { p, i } of order) {
-    const chars = Math.min(LABEL_MAX_CHARS, titles.get(p.key)?.length ?? 0)
-    const width = Math.max(1, chars) * LABEL_CHAR
-    const near = p.x + (p.side === 'right' ? p.r + 4 : -p.r - 4 - width)
-    const box: Box = {
-      x0: near,
-      x1: near + width,
-      y0: p.y - LABEL_HEIGHT / 2,
-      y1: p.y + LABEL_HEIGHT / 2
-    }
-    const clear =
-      box.x1 < VIEW &&
-      box.x0 > -VIEW &&
-      dots.every((d, j) => j === i || !overlaps(box, d)) &&
-      shown.every((s) => !overlaps(box, s))
-    if (clear) {
-      p.label = true
-      shown.push(box)
-    }
-  }
+/** The angle of the line between a wedge and the one before it, from the top, clockwise. */
+export function spokeAngle(w: Wedge): number {
+  return w.start - WEDGE_GAP_DEG / 2
 }
 
 /** The whole map: wedges by project, cells by ring, every session placed. */
-export function layoutOrbit(items: OrbitInput[]): OrbitLayout {
+export function layoutOrbit(items: OrbitInput[], now: number = Date.now()): OrbitLayout {
   const counts = new Map<string, number>()
   for (const it of items) counts.set(it.projectId, (counts.get(it.projectId) ?? 0) + 1)
   const wedges = layoutWedges(counts)
@@ -243,12 +213,14 @@ export function layoutOrbit(items: OrbitInput[]): OrbitLayout {
   const events = new Map(items.map((i) => [i.key, i.events]))
   for (const wedge of wedges) {
     for (const ring of RINGS) {
-      const cell = items.filter((i) => i.projectId === wedge.projectId && ringOf(i.status) === ring)
+      const cell = items.filter(
+        (i) =>
+          i.projectId === wedge.projectId && ringOf(i.status, i.activityAt ?? null, now) === ring
+      )
       if (cell.length === 0) continue
       placed.push(...placeCell(cell, wedge, ring, (i) => dotRadius(events.get(i.key) ?? 0)))
     }
   }
-  chooseLabels(placed, new Map(items.map((i) => [i.key, i.title])))
   return { wedges, placed }
 }
 
@@ -257,15 +229,27 @@ export function layoutOrbit(items: OrbitInput[]): OrbitLayout {
  * Files are not compared; that would mean a git read per session on every hover.
  */
 export function relatedTo(items: OrbitInput[], key: string): string[] {
+  return relatedWhy(items, key).map((r) => r.key)
+}
+
+export interface Relation {
+  key: string
+  /** Short caption for the line: "shares PROJ-101" or "same branch". */
+  why: string
+}
+
+/** The same sessions as relatedTo, each with the reason, for the line's caption. */
+export function relatedWhy(items: OrbitInput[], key: string): Relation[] {
   const me = items.find((i) => i.key === key)
   if (!me) return []
-  return items
-    .filter(
-      (i) =>
-        i.key !== key &&
-        ((me.ticketKey && i.ticketKey === me.ticketKey) || (me.branch && i.branch === me.branch))
-    )
-    .map((i) => i.key)
+  const out: Relation[] = []
+  for (const i of items) {
+    if (i.key === key) continue
+    if (me.ticketKey && i.ticketKey === me.ticketKey)
+      out.push({ key: i.key, why: `shares ${me.ticketKey}` })
+    else if (me.branch && i.branch === me.branch) out.push({ key: i.key, why: 'same branch' })
+  }
+  return out
 }
 
 export type Direction = 'left' | 'right' | 'up' | 'down'

@@ -18,6 +18,8 @@ export interface SegmentedControlProps<T extends string | number> {
   'aria-label'?: string
   /** Stretch to the width it's given and split it evenly, for tight spaces. */
   fill?: boolean
+  /** 'quiet' drops the box: a soft pill marks the selected one, with no accent. */
+  variant?: 'box' | 'quiet'
 }
 
 /** A single outlined container with a filled selected segment, per plan 3
@@ -27,11 +29,16 @@ export default function SegmentedControl<T extends string | number>({
   value,
   onChange,
   fill,
+  variant = 'box',
   ...rest
 }: SegmentedControlProps<T>): React.JSX.Element {
   return (
     <div
-      className={'cr-segmented' + (fill ? ' cr-segmented--fill' : '')}
+      className={
+        'cr-segmented' +
+        (fill ? ' cr-segmented--fill' : '') +
+        (variant === 'quiet' ? ' cr-segmented--quiet' : '')
+      }
       role="tablist"
       aria-label={rest['aria-label']}
     >

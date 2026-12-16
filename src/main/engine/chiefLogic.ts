@@ -5,14 +5,21 @@
 
 import type { InboxItem } from './inboxEvents'
 
-/** What a feed message is about. The Inbox's "failed" is an "error" here, and a
- *  finished turn with work to review or a green pull request is "ready". */
-export type FeedKind = 'question' | 'error' | 'ready' | 'finished'
+/** What a feed message is about. The Inbox's "failed" is an "error" here, a finished
+ *  turn with work to review is "ready", and a pull request that needs you is "pr". */
+export type FeedKind = 'question' | 'error' | 'ready' | 'finished' | 'pr'
+
+/** What a pull request needs from you: a merge, a look at failed checks, or review comments. */
+export type PrNeed = 'merge' | 'failed' | 'comments'
 
 export interface FeedItem {
-  /** The Inbox row's id. */
+  /** The newest Inbox row's id. */
   id: string
+  /** Every Inbox row this item stands for: one per piece of work, not one per event. */
+  ids: string[]
   kind: FeedKind
+  /** For a pull request: what it needs. */
+  pr: PrNeed | null
   at: number
   title: string
   detail: string
@@ -47,14 +54,16 @@ const KIND_SETTING: Record<FeedKind, keyof ChiefKinds> = {
   question: 'questions',
   error: 'errors',
   ready: 'ready',
-  finished: 'finished'
+  finished: 'finished',
+  pr: 'ready'
 }
 
 export const KIND_WORD: Record<FeedKind, string> = {
   question: 'Question',
   error: 'Error',
   ready: 'Ready to ship',
-  finished: 'Finished'
+  finished: 'Finished',
+  pr: 'Pull request'
 }
 
 /** What the feed needs to know about a session beyond its Inbox row. */
@@ -65,15 +74,48 @@ export interface FeedContext {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
+/** What a pull request's newest row says you should do, or null when there is nothing to do. */
+function prNeed(row: InboxItem): PrNeed | null {
+  if (row.detail === 'Checks failing') return 'failed'
+  if (row.detail === 'Changes requested') return 'comments'
+  if (row.detail === 'Checks passing' && row.prReview === 'approved') return 'merge'
+  if (row.detail === 'Approved' && row.prChecks === 'passing') return 'merge'
+  // Checks passing while you wait for someone's approval: nothing for you to do.
+  return null
+}
+
+const PR_WORDS: Record<PrNeed, string> = {
+  merge: 'ready to merge',
+  failed: 'checks failed',
+  comments: 'review comments to address'
+}
+
 /**
- * Feed messages from Inbox rows. Pull request moves and ticket moves are not
- * the chief's business, except a pull request whose checks just passed: that
- * one is ready to ship.
+ * Feed messages from Inbox rows, one per piece of work. Several events about
+ * the same pull request, or the same session, collapse into the newest one:
+ * a session that asked and then finished is finished, a pull request that was
+ * ready and then merged is gone. A pull request shows only when there is
+ * something for you to do: ready to merge (approved, checks pass), checks
+ * failed, or review comments to address. One that waits on someone else's
+ * approval does not.
  */
 export function feedFromInbox(items: InboxItem[], ctx: FeedContext, kinds: ChiefKinds): FeedItem[] {
-  const out: FeedItem[] = []
+  const groups = new Map<string, InboxItem[]>()
   for (const i of items) {
+    if (i.kind === 'ticket') continue
+    const key =
+      i.kind === 'pr'
+        ? `pr:${i.url ?? i.prNumber ?? i.id}`
+        : `session:${i.sessionKey ?? i.sessionId ?? i.id}`
+    groups.set(key, [...(groups.get(key) ?? []), i])
+  }
+  const out: FeedItem[] = []
+  for (const rows of groups.values()) {
+    rows.sort((a, b) => a.at - b.at)
+    const i = rows[rows.length - 1]
+    const ids = rows.map((r) => r.id)
     let kind: FeedKind | null = null
+    let pr: PrNeed | null = null
     let detail = i.detail
     if (i.kind === 'question') kind = 'question'
     else if (i.kind === 'failed') kind = 'error'
@@ -83,14 +125,18 @@ export function feedFromInbox(items: InboxItem[], ctx: FeedContext, kinds: Chief
         kind = 'ready'
         detail = `${plural(files, 'file', 'files')} changed. ${i.detail}`
       } else kind = 'finished'
-    } else if (i.kind === 'pr' && i.detail === 'Checks passing') {
-      kind = 'ready'
-      detail = i.prNumber !== null ? `Pull request #${i.prNumber}: checks passing` : detail
+    } else if (i.kind === 'pr') {
+      pr = prNeed(i)
+      if (!pr) continue
+      kind = 'pr'
+      detail = i.prNumber !== null ? `Pull request #${i.prNumber}: ${PR_WORDS[pr]}` : PR_WORDS[pr]
     }
     if (!kind || !kinds[KIND_SETTING[kind]]) continue
     out.push({
       id: i.id,
+      ids,
       kind,
+      pr,
       at: i.at,
       title: i.title,
       detail,
@@ -136,6 +182,8 @@ export interface ChiefMessage {
   suggestion?: { text: string; targets: ChiefTarget[] }
   /** The reply failed: shown as an error, not an answer. */
   failed?: boolean
+  /** A word in the text that links somewhere, such as a new ticket's key. */
+  link?: { word: string; url: string }
 }
 
 export type Timeline =
@@ -154,6 +202,80 @@ export function mergeTimeline(feed: FeedItem[], messages: ChiefMessage[]): Timel
     }))
   ]
   return all.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+}
+
+/** One line for something you dealt with, to show in place of its message. */
+export function handledLine(item: FeedItem): string {
+  if (item.kind === 'question') return `✓ Answered ${item.title}`
+  if (item.kind === 'error') return `✓ ${item.title} error handled`
+  if (item.kind === 'ready') return `✓ Reviewed ${item.title}`
+  if (item.kind === 'pr')
+    return `✓ Handled pull request${item.prNumber ? ` #${item.prNumber}` : ''}`
+  return `✓ Saw ${item.title}`
+}
+
+export type ThreadBlock =
+  /** Everything from before today that nobody dealt with, folded into one line. */
+  | { type: 'earlier'; id: string; at: number; items: FeedItem[] }
+  | { type: 'item'; id: string; at: number; item: FeedItem }
+  /** Pull requests that need the same thing, in one message. */
+  | { type: 'prs'; id: string; at: number; need: PrNeed; items: FeedItem[] }
+  | { type: 'done'; id: string; at: number; text: string }
+  | { type: 'message'; id: string; at: number; message: ChiefMessage }
+
+/**
+ * The chat, oldest first. Today's waiting messages stand as they are, with
+ * pull requests that need the same thing grouped into one. What you handled
+ * today shrinks to a line. Waiting messages from earlier days fold into one
+ * "Earlier" block at the top; handled ones from earlier days are left out.
+ */
+export function buildThread(
+  feed: FeedItem[],
+  messages: ChiefMessage[],
+  now: number
+): ThreadBlock[] {
+  const blocks: ThreadBlock[] = []
+  const earlier: FeedItem[] = []
+  const prGroups = new Map<PrNeed, FeedItem[]>()
+  for (const item of feed) {
+    if (!isToday(item.at, now)) {
+      if (!item.handled) earlier.push(item)
+      continue
+    }
+    if (item.handled) {
+      // A merge says so in its own note; the pull request itself adds no line.
+      if (item.kind !== 'pr')
+        blocks.push({ type: 'done', id: `done:${item.id}`, at: item.at, text: handledLine(item) })
+      continue
+    }
+    if (item.kind === 'pr' && item.pr) {
+      prGroups.set(item.pr, [...(prGroups.get(item.pr) ?? []), item])
+      continue
+    }
+    blocks.push({ type: 'item', id: item.id, at: item.at, item })
+  }
+  for (const [need, items] of prGroups) {
+    const sorted = [...items].sort((a, b) => (a.prNumber ?? 0) - (b.prNumber ?? 0))
+    blocks.push({
+      type: 'prs',
+      id: `prs:${need}`,
+      at: Math.max(...items.map((i) => i.at)),
+      need,
+      items: sorted
+    })
+  }
+  for (const message of messages)
+    if (isToday(message.at, now))
+      blocks.push({ type: 'message', id: message.id, at: message.at, message })
+  blocks.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+  if (earlier.length > 0)
+    blocks.unshift({
+      type: 'earlier',
+      id: 'earlier',
+      at: Math.min(...earlier.map((i) => i.at)),
+      items: earlier.sort((a, b) => a.at - b.at)
+    })
+  return blocks
 }
 
 /** The messages from the last `keep` days, keyed by day. */
@@ -179,6 +301,49 @@ export const flatMessages = (chief: Record<string, ChiefMessage[]>): ChiefMessag
   Object.keys(chief)
     .sort()
     .flatMap((d) => chief[d])
+
+// ---- asking for a ticket ---------------------------------------------------
+
+export interface TicketRequest {
+  /** What the ticket is about, in your words. */
+  title: string
+  /** The session it is for, when you named one. */
+  session: NamedSession | null
+}
+
+const TICKET_WORDS =
+  /^\s*(?:(?:please\s+)?(?:can you\s+)?(?:make|create|raise|file|add|open)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?ticket\b|ticket\s*:)\s*/i
+
+/**
+ * "make a ticket for the stripe refunds rename", "ticket: fix grants on
+ * restricted models". Only a message that starts by asking for a ticket
+ * counts. Naming a session ("for the grants session", "@grants") links it.
+ */
+export function parseTicketRequest(text: string, sessions: NamedSession[]): TicketRequest | null {
+  const start = TICKET_WORDS.exec(text)
+  if (!start) return null
+  let rest = text.slice(start[0].length)
+  let session: NamedSession | null = parseMentions(rest, sessions).targets[0] ?? null
+  if (session) rest = messageBody(rest)
+  for (const m of rest.matchAll(/\b(?:for|on|in|to)\s+the\s+((?:(?!\bthe\b).)+?)\s+session\b/gi)) {
+    const want = m[1].toLowerCase()
+    const hit =
+      sessions.find((x) => x.title.toLowerCase() === want) ??
+      sessions.find((x) => slug(x.title).includes(slug(want))) ??
+      null
+    if (hit) {
+      session = hit
+      rest = rest.replace(m[0], ' ')
+      break
+    }
+  }
+  const title = rest
+    .replace(/^\s*(?:for|about|to|that|:)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,.:;-]+|[\s,;-]+$/g, '')
+  if (!title) return null
+  return { title: title.charAt(0).toUpperCase() + title.slice(1), session }
+}
 
 // ---- who a reply is for ----------------------------------------------------
 

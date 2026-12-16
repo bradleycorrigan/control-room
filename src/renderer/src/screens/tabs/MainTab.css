@@ -1,0 +1,141 @@
+/* Main: the default branch against origin, and its clean copy. Edge to edge
+   in the page, like the branch pane beside it. */
+.main-tab {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.main-tab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.main-tab-name {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.main-tab-title {
+  font-size: var(--text-card-size);
+  font-weight: var(--text-label-weight);
+}
+
+.main-tab-sub {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+}
+
+.main-tab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.main-tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  max-width: 760px;
+}
+
+.main-tab-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.main-tab-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.main-tab-line {
+  margin: 0;
+}
+
+.main-tab-muted {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.main-tab-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.main-tab-link:hover {
+  text-decoration: underline;
+}
+
+.main-tab-warn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-attention) 45%, transparent);
+}
+
+.main-tab-warn p {
+  margin: 0;
+}
+
+.main-tab-commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-tab-commit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  padding: var(--space-4) 0;
+}
+
+.main-tab-sha {
+  flex: none;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption-size);
+}
+
+.main-tab-subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main-tab-when {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--text-meta-size);
+  font-variant-numeric: tabular-nums;
+}

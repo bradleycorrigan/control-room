@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession, Project } from '../../../main/store/types'
 import { getSessionActivity, getSessionTicketLinks } from '../api'
 import { Badge, Button, EmptyState } from '../components/primitives'
@@ -6,8 +6,6 @@ import KeyChips from '../components/primitives/KeyChips'
 import { isLiveStatus } from '../lib/gridLayout'
 import { relativeTime } from '../lib/format-time'
 import {
-  LABEL_CHAR,
-  LABEL_MAX_CHARS,
   LABEL_RADIUS,
   RADIUS,
   RING_EDGES,
@@ -15,11 +13,13 @@ import {
   VIEW,
   layoutOrbit,
   neighbour,
-  relatedTo,
+  relatedWhy,
   ringOf,
+  spokeAngle,
   type Direction,
   type OrbitInput,
-  type Placed
+  type Placed,
+  type Wedge
 } from '../lib/orbit'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
@@ -43,6 +43,69 @@ interface Props {
   onOpenSession?: (liveKey: string, background?: boolean) => void
 }
 
+// Room kept between a title and the dot or title next to it, in pixels.
+const LABEL_GAP = 6
+const LABEL_NUDGE = 14
+/** The short state word a title carries; quiet sessions carry none. */
+const STATE_WORDS: Partial<Record<LiveSession['status'], string>> = {
+  needs_attention: 'asking',
+  errored: 'errored',
+  working: 'working',
+  shell: 'working',
+  ready: 'your turn',
+  idle: 'your turn',
+  done: 'done'
+}
+const RING_NAME_ORDER = ['needs', 'working', 'quiet'] as const
+/** The status colour a dot wears: the app's own tokens, so colour matches the badge. */
+function toneOf(status: LiveSession['status'], ring: string): string {
+  if (status === 'needs_attention') return 'attention'
+  if (status === 'errored') return 'error'
+  if (status === 'working') return 'working'
+  if (ring === 'needs') return 'done'
+  return 'idle'
+}
+
+const RING_RANK: Record<string, number> = { needs: 0, working: 1, quiet: 2 }
+
+interface LabelSpot {
+  side: 'left' | 'right'
+  /** Pixels the title is nudged up (negative) or down along the arc. */
+  dy: number
+}
+
+interface Rect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+const touches = (a: Rect, b: Rect): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+const grow = (r: DOMRect, by: number): Rect => ({
+  left: r.left - by,
+  right: r.right + by,
+  top: r.top - by,
+  bottom: r.bottom + by
+})
+
+/** A pie slice of the outer ring between two angles (degrees from the top, clockwise). */
+function sector(from: number, to: number): string {
+  const at = (deg: number): string => {
+    const a = ((deg - 90) * Math.PI) / 180
+    return `${RADIUS * Math.cos(a)} ${RADIUS * Math.sin(a)}`
+  }
+  return `M0 0 L${at(from)} A${RADIUS} ${RADIUS} 0 ${to - from > 180 ? 1 : 0} 1 ${at(to)} Z`
+}
+
+/** Where the wedge after index i begins; the last one wraps to the first. */
+function nextSpoke(wedges: Wedge[], i: number): number {
+  const next = wedges[i + 1]
+  return next ? spokeAngle(next) : spokeAngle(wedges[0]!) + 360
+}
+
 const pct = (units: number): string => `${((units + VIEW) / (2 * VIEW)) * 100}%`
 const cq = (units: number): string => `${(units / (2 * VIEW)) * 100}cqmin`
 
@@ -57,6 +120,9 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
   const [links, setLinks] = useState<Record<string, string>>({})
   const [hoverKey, setHoverKey] = useState<string | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [spots, setSpots] = useState<Record<string, LabelSpot | null>>({})
+  const viewRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
 
   const live = useMemo(() => sessions.filter((s) => isLiveStatus(s.status)), [sessions])
@@ -66,6 +132,7 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
   useEffect(() => {
     let cancelled = false
     const load = (): void => {
+      setNow(Date.now())
       void getSessionActivity(idsKey ? idsKey.split('|') : [], ACTIVITY_WINDOW_MS)
         .then((all) => {
           if (cancelled) return
@@ -95,20 +162,112 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
         status: s.status,
         title: sessionTitle(s),
         events: s.claudeSessionId ? (events[s.claudeSessionId] ?? 0) : 0,
+        activityAt: s.activityAt,
         ticketKey: s.record ? (links[s.record.id] ?? null) : null,
         // A session in the shared checkout has no branch of its own to share.
         branch: s.record && !s.record.investigation ? s.record.branch : null
       })),
     [live, events, links]
   )
-  const layout = useMemo(() => layoutOrbit(inputs), [inputs])
+  const layout = useMemo(() => layoutOrbit(inputs, now), [inputs, now])
 
   const activeKey = hoverKey ?? focusKey
-  const related = useMemo(
-    () => (activeKey ? relatedTo(inputs, activeKey) : []),
+  const relations = useMemo(
+    () => (activeKey ? relatedWhy(inputs, activeKey) : []),
     [inputs, activeKey]
   )
+  const related = useMemo(() => relations.map((r) => r.key), [relations])
   const placedBy = useMemo(() => new Map(layout.placed.map((p) => [p.key, p])), [layout])
+
+  // Where each title goes. Titles are measured as drawn, then placed one at a
+  // time, the sessions that need you first: beside the dot on its outer side,
+  // else the other side, else nudged up or down. A title that fits nowhere
+  // stays hidden; hovering its dot still shows the full name.
+  const placeLabels = useCallback((): void => {
+    const view = viewRef.current
+    const stage = stageRef.current
+    if (!view || !stage) return
+    const bounds = view.getBoundingClientRect()
+    const room: Rect = {
+      left: bounds.left + 8,
+      right: bounds.right - 8,
+      top: bounds.top + 8,
+      bottom: bounds.bottom - 8
+    }
+    const blocked: Rect[] = []
+    stage.querySelectorAll<HTMLElement>('.orbit-dot').forEach((d) => {
+      blocked.push(grow(d.getBoundingClientRect(), LABEL_GAP / 2))
+    })
+    stage.querySelectorAll<HTMLElement>('.orbit-wedge-label, .orbit-ring-name').forEach((w) => {
+      blocked.push(grow(w.getBoundingClientRect(), LABEL_GAP / 2))
+    })
+    const nodes = [...stage.querySelectorAll<HTMLElement>('.orbit-node')]
+      .map((node) => ({
+        node,
+        label: node.querySelector<HTMLElement>('.orbit-label'),
+        dot: node.querySelector<HTMLElement>('.orbit-dot')
+      }))
+      .filter((n): n is { node: HTMLElement; label: HTMLElement; dot: HTMLElement } =>
+        Boolean(n.label && n.dot)
+      )
+      .sort(
+        (a, b) =>
+          (RING_RANK[a.node.dataset.ring ?? 'quiet'] ?? 2) -
+            (RING_RANK[b.node.dataset.ring ?? 'quiet'] ?? 2) ||
+          ((a.node.dataset.orbitSession ?? '') < (b.node.dataset.orbitSession ?? '') ? -1 : 1)
+      )
+    const next: Record<string, LabelSpot | null> = {}
+    const taken: Rect[] = []
+    for (const { node, label, dot } of nodes) {
+      const key = node.dataset.orbitSession ?? ''
+      const placed = layout.placed.find((p) => p.key === key)
+      const d = dot.getBoundingClientRect()
+      const cy = d.top + d.height / 2
+      const w = label.offsetWidth
+      const h = label.offsetHeight
+      const prefer = placed?.side ?? 'right'
+      const other = prefer === 'right' ? 'left' : 'right'
+      const tries: LabelSpot[] = [
+        { side: prefer, dy: 0 },
+        { side: other, dy: 0 },
+        { side: prefer, dy: -LABEL_NUDGE },
+        { side: prefer, dy: LABEL_NUDGE },
+        { side: other, dy: -LABEL_NUDGE },
+        { side: other, dy: LABEL_NUDGE }
+      ]
+      next[key] = null
+      for (const t of tries) {
+        const x0 = t.side === 'right' ? d.right + LABEL_GAP : d.left - LABEL_GAP - w
+        const box: Rect = {
+          left: x0,
+          right: x0 + w,
+          top: cy + t.dy - h / 2,
+          bottom: cy + t.dy + h / 2
+        }
+        const inside =
+          box.left >= room.left &&
+          box.right <= room.right &&
+          box.top >= room.top &&
+          box.bottom <= room.bottom
+        if (!inside || blocked.some((b) => touches(box, b)) || taken.some((b) => touches(box, b)))
+          continue
+        // The dot's own box is in `blocked`; a title beside it never reaches it.
+        next[key] = t
+        taken.push(grow(new DOMRect(box.left, box.top, w, h), 2))
+        break
+      }
+    }
+    setSpots((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
+  }, [layout])
+
+  useLayoutEffect(() => {
+    placeLabels()
+    const view = viewRef.current
+    if (!view) return
+    const observer = new ResizeObserver(() => placeLabels())
+    observer.observe(view)
+    return () => observer.disconnect()
+  }, [placeLabels, projects])
 
   const onStageKeyDown = (e: React.KeyboardEvent): void => {
     const dir = ARROWS[e.key]
@@ -145,7 +304,12 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
   }
 
   return (
-    <div className="orbit-view" data-orbit>
+    <div
+      className="orbit-view"
+      data-orbit
+      data-hovering={activeKey ? 'true' : undefined}
+      ref={viewRef}
+    >
       <div
         className="orbit-stage"
         ref={stageRef}
@@ -158,40 +322,74 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
           viewBox={`${-VIEW} ${-VIEW} ${2 * VIEW} ${2 * VIEW}`}
           aria-hidden="true"
         >
-          {RING_EDGES.map((edge) => (
-            <circle key={edge} className="orbit-ring" cx={0} cy={0} r={edge * RADIUS} />
+          {layout.wedges.length > 1 &&
+            layout.wedges.map((w, i) =>
+              i % 2 === 0 ? (
+                <path
+                  key={w.projectId}
+                  className="orbit-tint"
+                  d={sector(spokeAngle(w), nextSpoke(layout.wedges, i))}
+                />
+              ) : null
+            )}
+          {RING_EDGES.map((edge, i) => (
+            <circle
+              key={edge}
+              className={i === 0 ? 'orbit-ring orbit-ring--inner' : 'orbit-ring'}
+              cx={0}
+              cy={0}
+              r={edge * RADIUS}
+            />
           ))}
           {layout.wedges.length > 1 &&
             layout.wedges.map((w) => {
-              const a = ((w.start - 90 - 1.5) * Math.PI) / 180
+              const a = ((spokeAngle(w) - 90) * Math.PI) / 180
               return (
                 <line
                   key={w.projectId}
                   className="orbit-spoke"
-                  x1={0.08 * RADIUS * Math.cos(a)}
-                  y1={0.08 * RADIUS * Math.sin(a)}
+                  x1={0}
+                  y1={0}
                   x2={RADIUS * Math.cos(a)}
                   y2={RADIUS * Math.sin(a)}
                 />
               )
             })}
           {activeKey &&
-            related.map((k) => {
+            relations.map((r) => {
               const a = placedBy.get(activeKey)
-              const b = placedBy.get(k)
-              return a && b ? (
-                <line
-                  key={k}
-                  className="orbit-link"
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  data-orbit-link={k}
-                />
-              ) : null
+              const b = placedBy.get(r.key)
+              if (!a || !b) return null
+              // The line bows toward the centre, so it reads as a link and not a spoke.
+              const cx = ((a.x + b.x) / 2) * 0.45
+              const cy = ((a.y + b.y) / 2) * 0.45
+              const tx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x
+              const ty = 0.25 * a.y + 0.5 * cy + 0.25 * b.y
+              return (
+                <g key={r.key}>
+                  <path
+                    className="orbit-link"
+                    d={`M${a.x} ${a.y} Q${cx} ${cy} ${b.x} ${b.y}`}
+                    data-orbit-link={r.key}
+                  />
+                  <text className="orbit-link-caption" x={tx} y={ty} textAnchor="middle">
+                    {r.why}
+                  </text>
+                </g>
+              )
             })}
         </svg>
+
+        {RING_EDGES.map((edge, i) => (
+          <div
+            key={RING_NAME_ORDER[i]}
+            className="orbit-ring-name"
+            data-orbit-ring-name={RING_NAME_ORDER[i]}
+            style={{ left: pct(0), top: pct(-edge * RADIUS) }}
+          >
+            {RING_WORDS[RING_NAME_ORDER[i]!].toLowerCase()}
+          </div>
+        ))}
 
         {layout.wedges.map((w) => {
           const mid = (((w.start + w.end) / 2 - 90) * Math.PI) / 180
@@ -208,7 +406,7 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
                 left: pct(x),
                 top: pct(y),
                 // As wide as the room to the edge allows; a middle label may use 24% of the map.
-                maxWidth: align === 'middle' ? cq(320) : cq(Math.max(60, VIEW - Math.abs(x) - 10))
+                maxWidth: align === 'middle' ? cq(320) : cq(Math.max(120, VIEW - Math.abs(x) - 4))
               }}
               title={projectLabel(projects, w.projectId)}
             >
@@ -225,6 +423,8 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
             project={projectLabel(projects, p.projectId)}
             active={activeKey === p.key}
             linked={related.includes(p.key)}
+            now={now}
+            spot={spots[p.key]}
             onHover={(on) => setHoverKey((cur) => (on ? p.key : cur === p.key ? null : cur))}
             onFocusChange={(on) => setFocusKey((cur) => (on ? p.key : cur === p.key ? null : cur))}
             onOpen={() => onOpenSession?.(p.key)}
@@ -232,27 +432,10 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
         ))}
       </div>
 
-      <div className="orbit-legend">
-        <div className="orbit-legend-title">How to read it</div>
-        <ul>
-          <li>
-            <b>Slice</b> = project
-          </li>
-          <li>
-            <b>Distance</b> = how much it needs you
-          </li>
-          <li>
-            <b>Glow</b> = waiting on you
-          </li>
-        </ul>
-        <div className="orbit-legend-rings">
-          {(['needs', 'working', 'quiet'] as const).map((r, i) => (
-            <span key={r}>
-              {['Inner', 'Middle', 'Outer'][i]}: {RING_WORDS[r].toLowerCase()}
-            </span>
-          ))}
-        </div>
-      </div>
+      <p className="orbit-key">
+        Nearer the middle = needs you · bigger = busier · glow = waiting on you · hover to see
+        what&apos;s related
+      </p>
       {hint}
     </div>
   )
@@ -264,6 +447,8 @@ interface NodeProps {
   project: string
   active: boolean
   linked: boolean
+  now: number
+  spot: LabelSpot | null | undefined
   onHover: (on: boolean) => void
   onFocusChange: (on: boolean) => void
   onOpen: () => void
@@ -275,21 +460,30 @@ function OrbitNode({
   project,
   active,
   linked,
+  now,
+  spot,
   onHover,
   onFocusChange,
   onOpen
 }: NodeProps): React.JSX.Element {
   const title = sessionTitle(session)
   const word = statusWord(session.status)
-  const ring = ringOf(session.status)
+  const ring = ringOf(session.status, session.activityAt, now)
+  const stateWord = STATE_WORDS[session.status]
   const cardSide = placed.x >= 0 ? 'left' : 'right'
   const cardRow = placed.y < -220 ? 'top' : placed.y > 220 ? 'bottom' : 'middle'
   return (
     <div
-      className="orbit-node"
+      className={
+        ring === 'needs'
+          ? `orbit-node orbit-glow${session.status === 'needs_attention' ? ' orbit-asking' : ''}`
+          : 'orbit-node'
+      }
       data-orbit-session={placed.key}
+      data-orbit-project={placed.projectId}
       data-status={session.status}
       data-ring={ring}
+      data-tone={toneOf(session.status, ring)}
       data-active={active ? 'true' : undefined}
       data-linked={linked ? 'true' : undefined}
       style={{ left: pct(placed.x), top: pct(placed.y), ['--orbit-d' as string]: cq(placed.r * 2) }}
@@ -307,15 +501,16 @@ function OrbitNode({
         aria-label={`${title}, ${project}, ${word}`}
         onClick={onOpen}
       />
-      {placed.label && (
-        <span
-          className="orbit-label"
-          data-side={placed.side}
-          style={{ maxWidth: cq(LABEL_MAX_CHARS * LABEL_CHAR) }}
-        >
-          {title}
-        </span>
-      )}
+      <span
+        className="orbit-label"
+        data-orbit-label
+        data-shown={spot ? 'true' : 'false'}
+        data-side={spot?.side ?? placed.side}
+        style={{ ['--orbit-dy' as string]: `${spot?.dy ?? 0}px`, maxWidth: cq(420) }}
+      >
+        <span className="orbit-name">{title}</span>
+        {stateWord && ring !== 'quiet' && <span className="orbit-state"> · {stateWord}</span>}
+      </span>
       {active && (
         <div className="orbit-card-hold" data-side={cardSide} data-row={cardRow}>
           <div className="orbit-card" role="group" aria-label={`${title}, details`}>

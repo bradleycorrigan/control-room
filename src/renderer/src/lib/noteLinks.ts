@@ -1,6 +1,6 @@
 import type { LiveSession } from '../../../main/store/types'
 
-// [[DSD-718]] and [[session name]] inside a note. One reader for the links,
+// [[PROJ-101]] and [[session name]] inside a note. One reader for the links,
 // shared by the Markdown view (which draws them), the backlinks (which count
 // them) and the resolver (which says where a click goes).
 
