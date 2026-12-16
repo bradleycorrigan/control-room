@@ -9,7 +9,7 @@ import {
 /**
  * What GitHub says about one pull request, read once and shared: the branch
  * view's card, the session header's chip and its popover all show the same
- * numbers from one read, kept fresh every 30 seconds while any of them is on
+ * numbers from one read, kept fresh every minute while any of them is on
  * screen. Keyed by session and PR, which together name the repo.
  */
 
@@ -118,7 +118,7 @@ export function usePullRequest(sessionId: string, ref: number | string, active =
     if (!active) return undefined
     const e = entryFor(key)
     void read(sessionId, ref)
-    if (!e.timer) e.timer = setInterval(() => void read(sessionId, ref), 30_000)
+    if (!e.timer) e.timer = setInterval(() => void read(sessionId, ref), 60_000)
     return undefined
   }, [key, sessionId, ref, active])
   return snap
