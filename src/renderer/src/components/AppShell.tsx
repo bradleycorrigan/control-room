@@ -182,13 +182,7 @@ export default function AppShell({
         {/* The one accent control on the bar: what waits on you. On Home, where
             the chief is docked, it folds and opens that column; elsewhere it
             opens the chief. */}
-        <Tooltip
-          label={
-            need > 0
-              ? `${chiefWaiting} waiting on you`
-              : 'Nothing needs you'
-          }
-        >
+        <Tooltip label={need > 0 ? `${chiefWaiting} waiting on you` : 'Nothing needs you'}>
           <button
             type="button"
             className={`app-titlebar-need app-titlebar-no-drag${need > 0 ? ' app-titlebar-need--on' : ''}`}

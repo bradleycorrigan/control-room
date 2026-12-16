@@ -187,6 +187,7 @@ import { registerSavedIpc } from './ipc-saved'
 import { registerDaysIpc } from './ipc-days'
 import { registerSearchIpc } from './ipc-search'
 import { registerChiefIpc } from './ipc-chief'
+import { registerProposalsIpc } from './ipc-proposals'
 import { registerGitIpc } from './ipc-git'
 import { log } from './log'
 
@@ -218,6 +219,9 @@ export interface ProjectTidy {
   neverPushed: number
   idleWorktrees: number
 }
+
+/** Forgets what was last read from gh (a check changes the answer under it). */
+export const forgetWorktreePrCache = (projectId: string): void => worktreePrCache.forget(projectId)
 
 const worktreePrCache = new Swr<Record<string, BranchPullRequest>>(
   'worktree-prs',
@@ -328,6 +332,7 @@ export function registerIpcHandlers(): void {
   registerDaysIpc()
   registerSearchIpc()
   registerChiefIpc()
+  registerProposalsIpc()
   registerGitIpc(resolveFilesRoot)
 
   ipcMain.handle('projects:list', async () => {

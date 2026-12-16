@@ -1,12 +1,8 @@
 import { app } from 'electron'
+import { fixtureStatusJson } from './prDetails'
 import { run } from './run'
 import type { ShipResult } from './ship'
-import {
-  blockedReason,
-  prStatusChips,
-  type PrStatusChips,
-  type PrStatusJson
-} from './prStatusChips'
+import { blockedReason, prStatusChips, type PrStatusChips } from './prStatusChips'
 
 /**
  * What can be done to an open pull request from the PR panel: merge it,
@@ -51,30 +47,9 @@ const methodCache = new Map<string, MergeMethod>()
 
 export async function pullRequestStatus(cwd: string, pr: number | string): Promise<PrStatusResult> {
   if (isFixture()) {
-    // The fixture's PRs, by number or address: #7 has a conflict and a failing
-    // check, anything else is clean with one check still running.
-    const conflict = String(pr).endsWith('/pull/7')
-    const pv: PrStatusJson = conflict
-      ? {
-          statusCheckRollup: [
-            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
-            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE' }
-          ],
-          reviewDecision: 'CHANGES_REQUESTED',
-          mergeable: 'CONFLICTING',
-          mergeStateStatus: 'DIRTY'
-        }
-      : {
-          statusCheckRollup: [
-            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
-            { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
-            { __typename: 'StatusContext', state: 'SUCCESS' },
-            { __typename: 'CheckRun', status: 'IN_PROGRESS', conclusion: '' }
-          ],
-          reviewDecision: 'APPROVED',
-          mergeable: 'MERGEABLE',
-          mergeStateStatus: 'CLEAN'
-        }
+    // The fixture's PRs: #7 conflicts, #42 has a failed check, anything else is
+    // approved and green with one check still running.
+    const pv = fixtureStatusJson(pr)
     const chips = prStatusChips(pv)
     return {
       ok: true,

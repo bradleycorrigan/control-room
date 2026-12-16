@@ -1216,3 +1216,32 @@
   max-height: 120px;
   overflow: auto;
 }
+
+/* To review: the finished session's summary and its two answers, above the changes. */
+.git-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+  padding-bottom: var(--space-8);
+}
+.git-review-summary {
+  flex: 1;
+  min-width: 200px;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+.git-review-buttons {
+  display: inline-flex;
+  gap: var(--space-8);
+}
+.git-review-compose {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-8);
+  width: 100%;
+}
+.git-checkout-pr {
+  padding-bottom: var(--space-8);
+}

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { SessionBranch, WorktreePullRequest } from '../../api'
 import { Icon, Input, Skeleton } from '../../components/primitives'
+import type { ReviewGroup } from '../../state/useReviewQueue'
 import { relativeTime } from '../../lib/format-time'
 import {
   BRANCH_GROUPS,
@@ -33,6 +34,8 @@ interface ListProps {
   onCleanup?: (sessionId: string) => void
   /** Drawn beside the filter: the List/Graph switch. */
   beside?: React.ReactNode
+  /** Finished sessions with changes and no pull request, not yet marked "Looks good". */
+  toReview?: ReviewGroup[]
 }
 
 /** The left-hand list: the project checkout, then branches grouped by what they need. */
@@ -44,12 +47,20 @@ export function BranchList({
   onPick,
   onOpenSession,
   onCleanup,
-  beside
+  beside,
+  toReview = []
 }: ListProps): React.JSX.Element {
   const [filter, setFilter] = useState('')
   const [showQuiet, setShowQuiet] = useState(false)
   const [showGone, setShowGone] = useState(false)
-  const shown = (branches ?? []).filter((b) => matchesFilter(b, filter))
+  // A branch waiting for review is listed once, in "To review", not again by its state.
+  const reviewIds = new Set(toReview.map((g) => g.sessionId))
+  const reviewRows = (branches ?? []).filter(
+    (b) => reviewIds.has(b.sessionId) && matchesFilter(b, filter)
+  )
+  const shown = (branches ?? []).filter(
+    (b) => !reviewIds.has(b.sessionId) && matchesFilter(b, filter)
+  )
   const groups = groupBranches(shown, prs)
   // A filter is a search: quiet branches it matches show without asking.
   const searching = filter.trim() !== ''
@@ -60,6 +71,7 @@ export function BranchList({
   // the page.
   const visible: CheckoutPick[] = [
     { kind: 'project' },
+    ...reviewRows.map((b): CheckoutPick => ({ kind: 'session', id: b.sessionId })),
     ...BRANCH_GROUPS.flatMap(({ id }) =>
       !searching && ((id === 'quiet' && !showQuiet) || (id === 'gone' && !showGone))
         ? []
@@ -110,7 +122,8 @@ export function BranchList({
           <button
             type="button"
             className={
-              'git-tab-branch-item cr-list-row' + (projectCurrent ? ' cr-list-row--selected git-tab-branch-item--current' : '')
+              'git-tab-branch-item cr-list-row' +
+              (projectCurrent ? ' cr-list-row--selected git-tab-branch-item--current' : '')
             }
             aria-current={projectCurrent || undefined}
             data-project-checkout
@@ -124,7 +137,9 @@ export function BranchList({
                 </span>
               ) : null}
             </span>
-            <span className="git-branches-sub cr-list-row__sub">the repo itself, not a session</span>
+            <span className="git-branches-sub cr-list-row__sub">
+              the repo itself, not a session
+            </span>
           </button>
         </li>
       </ul>
@@ -136,6 +151,47 @@ export function BranchList({
       )}
       {branches !== null && branches.length === 0 && (
         <div className="git-tab-empty">No session has its own branch yet.</div>
+      )}
+      {reviewRows.length > 0 && (
+        <section className="git-branches-group" data-branch-group="to-review">
+          <h3 className="git-branches-group-head cr-caption">To review · {reviewRows.length}</h3>
+          <ul className="git-branches-list">
+            {reviewRows.map((b) => {
+              const g = toReview.find((x) => x.sessionId === b.sessionId)
+              const current = b.sessionId === currentId
+              return (
+                <li key={b.sessionId} className="git-branches-row">
+                  <button
+                    type="button"
+                    className={
+                      'git-tab-branch-item cr-list-row' +
+                      (current ? ' cr-list-row--selected git-tab-branch-item--current' : '')
+                    }
+                    aria-current={current || undefined}
+                    data-session-branch={b.branch}
+                    data-to-review={b.sessionId}
+                    onClick={() => onPick({ kind: 'session', id: b.sessionId })}
+                  >
+                    <span className="git-branches-line">
+                      <span className="git-branches-title cr-list-row__title">{b.title}</span>
+                      <span className="git-branches-state cr-tag" data-group="review">
+                        review
+                      </span>
+                    </span>
+                    <span className="git-branches-line">
+                      <span className="git-tab-branch-name cr-list-row__sub">
+                        {g ? `${g.files.length + g.newFiles.length} files` : b.branch}
+                      </span>
+                      <span className="git-branches-when cr-list-row__fact">
+                        {g?.finishedAt ? `finished ${relativeTime(g.finishedAt)}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
       {BRANCH_GROUPS.map(({ id, label }) => {
         const list = groups[id]
@@ -180,7 +236,8 @@ export function BranchList({
                       <button
                         type="button"
                         className={
-                          'git-tab-branch-item cr-list-row' + (current ? ' cr-list-row--selected git-tab-branch-item--current' : '')
+                          'git-tab-branch-item cr-list-row' +
+                          (current ? ' cr-list-row--selected git-tab-branch-item--current' : '')
                         }
                         aria-current={current || undefined}
                         data-session-branch={b.branch}
@@ -189,7 +246,10 @@ export function BranchList({
                       >
                         <span className="git-branches-line">
                           <span className="git-branches-title cr-list-row__title">{b.title}</span>
-                          <span className="git-branches-state cr-tag" data-group={branchGroup(b, pr)}>
+                          <span
+                            className="git-branches-state cr-tag"
+                            data-group={branchGroup(b, pr)}
+                          >
                             {branchStateWords(b, pr)}
                           </span>
                         </span>

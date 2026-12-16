@@ -529,6 +529,20 @@ function App(): React.JSX.Element {
   }, [])
 
   const openSession = sessions.find((s) => s.key === openSessionKey) ?? null
+  // Tell the Inbox which session you are looking at, so its turns make no row.
+  useEffect(() => {
+    const send = (): void => {
+      const looking = view === 'sessions' && openSessionKey && document.hasFocus()
+      void window.api.invoke('inbox:viewing', looking ? openSessionKey : null)
+    }
+    send()
+    window.addEventListener('focus', send)
+    window.addEventListener('blur', send)
+    return () => {
+      window.removeEventListener('focus', send)
+      window.removeEventListener('blur', send)
+    }
+  }, [view, openSessionKey])
   // The session that "Open in IDE" acts on when reached via
   // the palette or a keyboard shortcut rather than a button inside the
   // detail screen itself: the one currently open, or failing that the most
@@ -574,6 +588,21 @@ function App(): React.JSX.Element {
       ) ?? null,
     []
   )
+  // "See changes": Projects, that project, that branch, in one step.
+  const [branchRequest, setBranchRequest] = useState<{
+    projectId: string
+    sessionId: string
+    n: number
+  } | null>(null)
+  const openBranch = useCallback((recordId: string): boolean => {
+    const projectId = sessionsRef.current.find((s) => s.record?.id === recordId)?.record?.projectId
+    if (!projectId) return false
+    setBranchRequest((cur) => ({ projectId, sessionId: recordId, n: (cur?.n ?? 0) + 1 }))
+    setOpenProjectId(projectId)
+    setOpenSessionKey(null)
+    setView('projects')
+    return true
+  }, [])
   const chiefUi: ChiefUi = {
     chief: chiefFeed,
     mode: chiefMode,
@@ -591,8 +620,10 @@ function App(): React.JSX.Element {
       if (live) openSessionByKey(live.key)
       else if (item.sessionId) openSessionByKey(`record:${item.sessionId}`)
     },
-    openReview: () => {
+    openReview: (item) => {
       setChiefMode('closed')
+      // A feed item names its session: open that branch. Without one, the list.
+      if (item?.sessionId && openBranch(item.sessionId)) return
       setView('review')
     },
     inboxUnread: inbox.view.unread,
@@ -613,6 +644,18 @@ function App(): React.JSX.Element {
     window.addEventListener('cr:open-session', onOpen)
     return () => window.removeEventListener('cr:open-session', onOpen)
   }, [openSessionByKey, refreshSessions])
+
+  // A session's own menu or header asks to see its changes.
+  useEffect(() => {
+    const onSee = (e: Event): void => {
+      const id = (e as CustomEvent<string>).detail
+      if (typeof id !== 'string') return
+      setChiefMode('closed')
+      openBranch(id)
+    }
+    window.addEventListener('cr:see-changes', onSee)
+    return () => window.removeEventListener('cr:see-changes', onSee)
+  }, [openBranch])
 
   // A file dropped anywhere that doesn't take one would otherwise load that
   // file in place of the app — Electron's default for a drop. Places that do
@@ -1081,6 +1124,136 @@ function App(): React.JSX.Element {
       await new Promise((r) => setTimeout(r, settle))
     }
     registerShotScreen('home-dock', () => showHome())
+    // The docked chief with four proposals (a reply, a fix, two merges in order, a ship),
+    // and the same with a brief on top.
+    const seedProposals = async (): Promise<void> => {
+      const invoke = (
+        window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }
+      ).api.invoke
+      await seedDay()
+      await setAppSettings({ chiefProposals: true, homeChief: true })
+      await invoke('dev:proposals-reset')
+      await invoke('inbox:clearAll')
+      const readme = (await invoke(
+        'files:read',
+        'fixture-project',
+        'fixture-rec-done',
+        'README.md'
+      )) as { content?: string }
+      await invoke(
+        'files:write',
+        'fixture-project',
+        'fixture-rec-done',
+        'README.md',
+        `${readme.content ?? ''}shot change\n`
+      )
+      const at = Date.now()
+      const row = (id: string, over: Record<string, unknown>): unknown => ({
+        id,
+        kind: 'pr',
+        at: at - 30 * 60_000,
+        title: 'Row',
+        detail: '',
+        sessionKey: null,
+        sessionId: null,
+        url: null,
+        ticketKey: null,
+        prNumber: null,
+        read: false,
+        cleared: false,
+        ...over
+      })
+      const pr = (n: number, session: string, age: number, over = {}): unknown =>
+        row(`pp-${n}`, {
+          title: `Pull request ${n}`,
+          detail: 'Checks passing',
+          at: Math.max(at - age, new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 1000),
+          url: `https://github.com/example/app/pull/${n}`,
+          prNumber: n,
+          sessionId: session,
+          prReview: 'approved',
+          prChecks: 'passing',
+          ...over
+        })
+      await invoke(
+        'dev:chat-reply',
+        'fixture-idle',
+        'Merge #1659 then #1660: 1660 reads the table 1659 adds.'
+      )
+      await invoke(
+        'dev:inbox-seed',
+        [
+          row('pp-q', {
+            kind: 'question',
+            title: 'Waiting session',
+            detail: 'Can you edit ~/.claude.json, or should I?',
+            at: Math.max(
+              at - 12 * 60_000,
+              new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 1000
+            ),
+            sessionId: 'fixture-rec-waiting'
+          }),
+          pr(641, 'fixture-rec-errored', 40 * 60_000, {
+            title: 'Errored session',
+            detail: 'Checks failing',
+            prChecks: 'failing',
+            prReview: null
+          }),
+          pr(1660, 'fixture-rec-data-working', 90 * 60_000),
+          pr(1659, 'fixture-rec-idle', 80 * 60_000),
+          row('pp-fin', {
+            kind: 'finished',
+            title: 'Done session',
+            detail: 'Finished its turn',
+            at: Math.max(
+              at - 20 * 60_000,
+              new Date(new Date().setHours(0, 0, 0, 0)).getTime() + 1000
+            ),
+            sessionId: 'fixture-rec-done'
+          })
+        ],
+        null
+      )
+      await invoke('dev:seed-prompt', {
+        session_id: 'fixture-waiting',
+        tool_name: 'AskUserQuestion',
+        tool_input: {
+          questions: [
+            {
+              question: 'Can you edit ~/.claude.json, or should I?',
+              header: 'Edit',
+              multiSelect: false,
+              options: [{ label: 'I will edit it myself' }, { label: 'You edit it' }]
+            }
+          ]
+        }
+      })
+      await new Promise((r) => setTimeout(r, 6000))
+      const kept = (await invoke('proposals:list')) as unknown[]
+      const cfg = (await invoke('settings:get')) as { chiefProposals?: boolean }
+      await invoke(
+        'dev:log',
+        `proposals: ${kept.length} kept, setting ${String(cfg?.chiefProposals)}`
+      )
+    }
+    const showProposals = async (brief: boolean): Promise<void> => {
+      await seedProposals()
+      setView('sessions')
+      await new Promise((r) => setTimeout(r, 100))
+      setView('home')
+      setOpenProjectId(null)
+      setOpenSessionKey(null)
+      setPaletteOpen(false)
+      await new Promise((r) => setTimeout(r, 800))
+      if (brief) {
+        await (
+          window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }
+        ).api.invoke('proposals:brief', 'morning')
+        await new Promise((r) => setTimeout(r, 900))
+      }
+    }
+    registerShotScreen('chief-proposals', () => showProposals(false))
+    registerShotScreen('chief-brief', () => showProposals(true))
     registerShotScreen('home-terminal', async () => {
       await setAppSettings({ homeLook: 'terminal' })
       await showHome()
@@ -2162,26 +2335,6 @@ function App(): React.JSX.Element {
         await wait(100)
       await wait(800)
     })
-    // The diff's code editor, opened on the Working session's first file.
-    registerShotScreen('session-diff-edit', async () => {
-      setView('sessions')
-      setPaletteOpen(false)
-      const list = sessions.length > 0 ? sessions : await listSessions()
-      setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-working')?.key ?? null)
-      const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-      for (let i = 0; i < 40 && !document.querySelector('[aria-label="View diff"]'); i++)
-        await wait(100)
-      document.querySelector<HTMLButtonElement>('[aria-label="View diff"]')?.click()
-      const edit = (): HTMLButtonElement | undefined =>
-        [...document.querySelectorAll<HTMLButtonElement>('.diff-file-head button')].find(
-          (b) => b.textContent === 'Edit'
-        )
-      for (let i = 0; i < 40 && !edit(); i++) await wait(100)
-      edit()?.click()
-      for (let i = 0; i < 40 && !document.querySelector('.code-editor .cm-editor'); i++)
-        await wait(100)
-      await wait(400)
-    })
     // The chat view while Claude works: the working line at the foot.
     registerShotScreen('session-chat-working', async () => {
       try {
@@ -2326,20 +2479,6 @@ function App(): React.JSX.Element {
       await new Promise((r) => setTimeout(r, 2500))
     }
     registerShotScreen('session-ticket-before', openTicketSession)
-    // The branch's PR panel: its pill in the header opens it.
-    const openShipPanel = async (): Promise<void> => {
-      await openTicketSession()
-      for (
-        let i = 0;
-        i < 60 && !document.querySelector('.session-detail-status-row .cr-pr-chip');
-        i++
-      ) {
-        await new Promise((r) => setTimeout(r, 100))
-      }
-      document.querySelector<HTMLElement>('.session-detail-status-row .cr-pr-chip')?.click()
-      await new Promise((r) => setTimeout(r, 2500))
-    }
-    registerShotScreen('ship-panel', openShipPanel)
     // The Working session's header: its PRs, then the artifact it published,
     // with the artifact's menu open.
     registerShotScreen('session-artifact-menu', async () => {
@@ -2356,18 +2495,6 @@ function App(): React.JSX.Element {
         await new Promise((r) => setTimeout(r, 100))
       }
       prs()?.click()
-      await new Promise((r) => setTimeout(r, 400))
-    })
-    registerShotScreen('ship-panel-merge', async () => {
-      await openShipPanel()
-      ;[...document.querySelectorAll<HTMLElement>('.ship-panel-pr-actions button')]
-        .find((b) => b.textContent?.trim() === 'Merge')
-        ?.click()
-      await new Promise((r) => setTimeout(r, 400))
-    })
-    registerShotScreen('ship-panel-menu', async () => {
-      await openShipPanel()
-      document.querySelector<HTMLElement>('[aria-label="More pull request actions"]')?.click()
       await new Promise((r) => setTimeout(r, 400))
     })
     registerShotScreen('session-ticket-panel', async () => {
@@ -3217,46 +3344,31 @@ function App(): React.JSX.Element {
       await new Promise((resolve) => setTimeout(resolve, 600))
       toggle?.scrollIntoView({ block: 'start' })
     })
-    // The diff overlay. The fixture's `feature-working` worktree carries a real
-    // multi-file diff (added, modified, deleted, untracked) so this shot shows
-    // every box shape the overlay has to render.
-    registerShotScreen('session-diff', async () => {
+    // The branch view with its pull request card: the ready session's PR has a
+    // failed check, so the card shows its log and "Ask Claude to fix".
+    registerShotScreen('branch-pr-card', async () => {
+      await landOnProjectDetail('git')
+      for (let i = 0; i < 60 && !document.querySelector('[data-session-branch]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-session-branch="fixture/ready"]')?.click()
+      for (let i = 0; i < 60 && !document.querySelector('[data-pr-check]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-pr-check="failed"] button')?.click()
+      await new Promise((resolve) => setTimeout(resolve, 900))
+    })
+    // The same PR as a chip in the session's header, opened into the card.
+    registerShotScreen('session-pr-chip', async () => {
       setView('sessions')
       setPaletteOpen(false)
       const list = sessions.length > 0 ? sessions : await listSessions()
-      const withDiff = list.find((s) => s.record?.branch === 'fixture/working') ?? list[0]
-      setOpenSessionKey(withDiff?.key ?? null)
-      await new Promise((resolve) => setTimeout(resolve, 600))
-      document.querySelector<HTMLButtonElement>('button[aria-label="View diff"]')?.click()
-      await new Promise((resolve) => setTimeout(resolve, 900))
-      // Expand first: above five files the overlay opens collapsed, so a
-      // measurement taken as-is reports six headers that fit comfortably and
-      // says nothing about whether the thing scrolls.
-      const expand = Array.from(document.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === 'Expand all'
-      )
-      expand?.click()
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      // Reports which element actually scrolls. A panel whose body does not
-      // overflow looks identical in a screenshot to one whose scroll container
-      // is broken, and the fixture's diff used to be too small to tell them
-      // apart at all.
-      const report = (sel: string): string => {
-        const el = document.querySelector(sel)
-        if (!el) return `${sel}: missing`
-        return `${sel}: ${el.scrollHeight}/${el.clientHeight}`
-      }
-      // The longest file's own patch too: it is capped and scrolls inside, so
-      // there are two scroll containers here and either one can break alone.
-      const patches = Array.from(document.querySelectorAll('.diff-file-patch'))
-      const longest = patches.sort((a, b) => b.scrollHeight - a.scrollHeight)[0]
-      pushToast(
-        [
-          report('.diff-overlay-body'),
-          longest ? `longest patch: ${longest.scrollHeight}/${longest.clientHeight}` : 'no patches'
-        ].join('  ')
-      )
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      setOpenSessionKey(list.find((s) => s.record?.id === 'fixture-rec-ready')?.key ?? null)
+      const chip = (): HTMLElement | null =>
+        document.querySelector<HTMLElement>('[data-pr-header-chip] button')
+      for (let i = 0; i < 60 && !chip(); i++) await new Promise((r) => setTimeout(r, 100))
+      chip()?.click()
+      await new Promise((r) => setTimeout(r, 1200))
     })
     registerShotScreen('session-detail-context-window', async () => {
       setView('sessions')
@@ -3802,7 +3914,7 @@ function App(): React.JSX.Element {
                         pushToast={pushToast}
                       />
                     ) : view === 'review' ? (
-                      <ReviewScreen queue={reviewQueue} pushToast={pushToast} />
+                      <ReviewScreen queue={reviewQueue} onOpenBranch={openBranch} />
                     ) : view === 'settings' ? (
                       <SettingsScreen theme={theme} onOpenSetup={() => setSetupOpen(true)} />
                     ) : view === 'gallery' ? (
@@ -3822,6 +3934,8 @@ function App(): React.JSX.Element {
                           pushToast={pushToast}
                           initialTab={shotProjectTab}
                           initialHistoryTab={shotHistoryTab}
+                          reviewQueue={reviewQueue}
+                          branchRequest={branchRequest}
                           onOpenTicket={openPeek}
                           onNewSession={(projectId) => {
                             setNewSessionProjectId(projectId)
@@ -4194,7 +4308,9 @@ function App(): React.JSX.Element {
           onReopenClosedTab={reopenableKey ? reopenClosedTab : undefined}
           onSelectProject={handleSelectProject}
           onOpenInBackground={openInBackground}
-          onOpenReview={() => setView('review')}
+          onSeeChanges={(recordId) => {
+            if (!openBranch(recordId)) setView('review')
+          }}
           onCloseTab={closeTab}
           currentThemeId={theme.themeId}
           onSelectTheme={theme.setTheme}

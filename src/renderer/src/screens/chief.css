@@ -477,8 +477,6 @@
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
 }
 
-
-
 .chief-card-head {
   display: flex;
   align-items: center;
@@ -585,4 +583,194 @@
 /* The chief's words are Markdown: the box's pre-wrap would double the gaps. */
 .chief-message-text .md-text {
   white-space: normal;
+}
+
+/* ---- proposals: the drafted words in a quote, why, and the buttons ---- */
+
+.chief-quote {
+  margin: 0;
+  padding: var(--space-4) 0 var(--space-4) var(--space-12);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chief-quote-edit {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent);
+  background: var(--bg);
+  font-family: var(--font-ui);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
+  color: var(--text);
+  outline: none;
+}
+
+.chief-reason {
+  margin: 0;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}
+
+.chief-done--proposal {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.chief-confirm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.chief-confirm-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.chief-confirm-who {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chief-confirm-what {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* "While you were away" and the plan you tick. */
+.chief-brief {
+  gap: var(--space-8);
+}
+
+.chief-brief-title {
+  margin: 0;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: var(--text-heading-weight);
+  color: var(--text);
+}
+
+.chief-brief-lines {
+  margin: 0;
+  padding-left: var(--space-16);
+  list-style: disc;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text-muted);
+}
+
+.chief-brief-plan-head {
+  margin-top: var(--space-4);
+}
+
+.chief-plan {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.chief-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+.chief-plan-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  flex: 1;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.chief-plan-label input {
+  accent-color: var(--accent);
+}
+
+.chief-plan-done {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.chief-plan-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chief-fyi {
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+
+/* ---- what the chief sent for you ---- */
+
+.chief-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.chief-log-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chief-log-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text);
+}
+
+/* The menu's divider belongs to the title bar; in this header it reads as a stray bar. */
+.chief-overflow::before {
+  content: none;
+}
+
+.chief-pr-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
 }

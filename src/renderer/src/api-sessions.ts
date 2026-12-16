@@ -123,6 +123,31 @@ export function getPullRequestStatus(id: string, pr: number | string): Promise<P
   return window.api.invoke<PrStatusResult>('sessions:prStatus', id, pr)
 }
 
+export type {
+  PrCheck,
+  PrReviewer,
+  PrDetails,
+  PrDetailsResult,
+  PrLogResult
+} from '../../main/exec/prDetails'
+
+/** Each check by name and length, who reviews and what they said. */
+export function getPullRequestDetails(
+  id: string,
+  pr: number | string
+): Promise<import('../../main/exec/prDetails').PrDetailsResult> {
+  return window.api.invoke('sessions:prDetails', id, pr)
+}
+
+/** The end of a failed check's log. `checkUrl` is the check's own address from the details. */
+export function getFailedCheckLog(
+  id: string,
+  pr: number | string,
+  checkUrl: string | null
+): Promise<import('../../main/exec/prDetails').PrLogResult> {
+  return window.api.invoke('sessions:prCheckLog', id, pr, checkUrl)
+}
+
 export function convertPullRequestToDraft(id: string, pr: number | string): Promise<ShipResult> {
   return window.api.invoke<ShipResult>('sessions:prDraft', id, pr)
 }

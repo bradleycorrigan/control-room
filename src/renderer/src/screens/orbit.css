@@ -331,3 +331,32 @@
   line-height: var(--text-meta-line);
   color: var(--text-muted);
 }
+
+/* The count in the middle: the same number as the title bar and Home. */
+.orbit-centre {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+.orbit-centre b {
+  font-size: var(--text-title-size, 20px);
+  line-height: 1.1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.orbit-centre[data-needs] b {
+  color: var(--accent);
+}
+.orbit-centre span {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+}

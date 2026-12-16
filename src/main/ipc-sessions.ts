@@ -1,3 +1,4 @@
+import { pullRequestDetailsFull, failedCheckLog } from './exec/prDetails'
 import { ipcMain, BrowserWindow } from 'electron'
 import { log } from './log'
 import { getState, mutate } from './store/store'
@@ -787,6 +788,18 @@ export function registerSessionsIpc(): void {
     const t = prTarget(id, pr)
     return 'error' in t ? { ok: false, error: t.error } : pullRequestStatus(t.cwd, t.pr)
   })
+  ipcMain.handle('sessions:prDetails', async (_evt, id: string, pr: unknown) => {
+    const t = prTarget(id, pr)
+    return 'error' in t ? { ok: false, error: t.error } : pullRequestDetailsFull(t.cwd, t.pr)
+  })
+  ipcMain.handle(
+    'sessions:prCheckLog',
+    async (_evt, id: string, pr: unknown, checkUrl: unknown) => {
+      const t = prTarget(id, pr)
+      if ('error' in t) return { ok: false, error: t.error }
+      return failedCheckLog(t.cwd, typeof checkUrl === 'string' ? checkUrl : null, t.pr)
+    }
+  )
   ipcMain.handle('sessions:prDraft', async (_evt, id: string, pr: unknown) => {
     const t = prTarget(id, pr)
     if ('error' in t) return { ok: false, error: t.error }

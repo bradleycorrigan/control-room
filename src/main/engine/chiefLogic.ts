@@ -4,6 +4,7 @@
 // reads a file or calls Claude, so scripts/verify-chief.ts runs it as it is.
 
 import type { InboxItem } from './inboxEvents'
+import type { Brief, Proposal } from './proposals'
 
 /** What a feed message is about. The Inbox's "failed" is an "error" here, a finished
  *  turn with work to review is "ready", and a pull request that needs you is "pr". */
@@ -184,6 +185,8 @@ export interface ChiefMessage {
   failed?: boolean
   /** A word in the text that links somewhere, such as a new ticket's key. */
   link?: { word: string; url: string }
+  /** A brief: what happened while you were away, and a plan of proposals to tick. */
+  brief?: Brief
 }
 
 export type Timeline =
@@ -222,6 +225,10 @@ export type ThreadBlock =
   | { type: 'prs'; id: string; at: number; need: PrNeed; items: FeedItem[] }
   | { type: 'done'; id: string; at: number; text: string }
   | { type: 'message'; id: string; at: number; message: ChiefMessage }
+  /** An action the chief drafted, waiting for your tap. */
+  | { type: 'proposal'; id: string; at: number; proposal: Proposal }
+  /** One you handled today, as a line. */
+  | { type: 'proposal-done'; id: string; at: number; proposal: Proposal }
 
 /**
  * The chat, oldest first. Today's waiting messages stand as they are, with
@@ -232,12 +239,26 @@ export type ThreadBlock =
 export function buildThread(
   feed: FeedItem[],
   messages: ChiefMessage[],
-  now: number
+  now: number,
+  /** Proposals waiting, and ones handled. A message a proposal answers is shown as the proposal, not twice. */
+  proposals: { live: Proposal[]; handled: Proposal[] } = { live: [], handled: [] }
 ): ThreadBlock[] {
   const blocks: ThreadBlock[] = []
   const earlier: FeedItem[] = []
   const prGroups = new Map<PrNeed, FeedItem[]>()
+  const covered = new Set([...proposals.live, ...proposals.handled].flatMap((p) => p.covers))
+  for (const p of proposals.live)
+    blocks.push({ type: 'proposal', id: `proposal:${p.id}`, at: p.createdAt, proposal: p })
+  for (const p of proposals.handled)
+    if (!p.inBrief && isToday(p.handledAt ?? p.createdAt, now))
+      blocks.push({
+        type: 'proposal-done',
+        id: `proposal-done:${p.id}`,
+        at: p.handledAt ?? p.createdAt,
+        proposal: p
+      })
   for (const item of feed) {
+    if (item.ids.some((id) => covered.has(id))) continue
     if (!isToday(item.at, now)) {
       if (!item.handled) earlier.push(item)
       continue

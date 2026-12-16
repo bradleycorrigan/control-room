@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import { useStoredState } from '../state/useStoredState'
-import { StatusGlyph } from './backlogGlyphs'
+import { Avatar } from './backlogGlyphs'
 import { statusKind } from './backlogStatus'
 import type { LiveSession } from '../../../main/store/types'
 import type { JiraBoardData } from '../api'
-import { StatusDot } from '../components/primitives'
+import { PanelHeader, StatusDot } from '../components/primitives'
+import { loadTicketPullRequests, openExternal, type JiraIssue } from '../api'
+import { sessionsForTicket } from './backlog/ticketSessions'
 import { relativeTime } from '../lib/format-time'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
@@ -17,15 +19,19 @@ function Empty({ children }: { children: string }): React.JSX.Element {
 }
 
 /**
- * What needs you: sessions waiting on you (a question, a permission, an error),
- * then finished ones you haven't opened. The same test as the sidebar's
- * "needs you" box, plus errors, so the counts agree.
+ * What needs you: the heading number is the chief's waiting count, the one in
+ * the title bar. Under it, the sessions waiting on you (a question, a
+ * permission, an error), then finished ones you haven't opened. Those are
+ * labelled apart and counted apart, so the heading can't contradict the title bar.
  */
 export function NeedsYouWidget({
   sessions,
+  waitingCount,
   onOpenSession
 }: {
   sessions: LiveSession[]
+  /** The chief's count: the same number as the title bar, so the two never disagree. */
+  waitingCount: number
   onOpenSession?: (liveKey: string) => void
 }): React.JSX.Element {
   const waiting = sessions
@@ -41,27 +47,47 @@ export function NeedsYouWidget({
     .filter((s) => needsYou(s) && !waiting.includes(s))
     .sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0))
   const rows = [...waiting, ...unread]
+  const row = (s: LiveSession, kind: 'waiting' | 'unread'): React.JSX.Element => (
+    <button
+      key={s.key}
+      type="button"
+      className="day-w-row cr-list-row cr-list-row--line"
+      data-needs-item={s.key}
+      data-needs-kind={kind}
+      onClick={() => onOpenSession?.(s.key)}
+    >
+      <StatusDot status={s.status} size={8} read={!s.unread} />
+      <span className="day-w-text">{sessionTitle(s)}</span>
+      <span
+        className="cr-tag day-w-tag"
+        style={
+          {
+            '--tag-tone':
+              s.status === 'errored'
+                ? 'var(--status-error)'
+                : s.status === 'needs_attention'
+                  ? 'var(--status-attention)'
+                  : 'var(--text-muted)'
+          } as React.CSSProperties
+        }
+      >
+        {statusWord(s.status)}
+      </span>
+      {s.activityAt ? (
+        <span className="cr-list-row__fact">{relativeTime(s.activityAt)}</span>
+      ) : null}
+    </button>
+  )
   return (
     <section className="day-widget-body" aria-label="Needs you" data-widget-body="needs">
-      <h2 className="day-section-title">Needs you{rows.length > 0 ? ` · ${rows.length}` : ''}</h2>
+      <PanelHeader title="Needs you" sub={waitingCount > 0 ? String(waitingCount) : undefined} />
       {rows.length === 0 && <Empty>Nothing needs you and nothing unread.</Empty>}
-      {rows.map((s) => (
-        <button
-          key={s.key}
-          type="button"
-          className="day-w-row cr-list-row cr-list-row--line"
-          data-needs-item={s.key}
-          data-needs-kind={waiting.includes(s) ? 'waiting' : 'unread'}
-          onClick={() => onOpenSession?.(s.key)}
-        >
-          <StatusDot status={s.status} size={8} read={!s.unread} />
-          <span className="day-w-text">{sessionTitle(s)}</span>
-          <span className="day-w-meta">
-            {statusWord(s.status)}
-            {s.activityAt ? ` · ${relativeTime(s.activityAt)}` : ''}
-          </span>
-        </button>
-      ))}
+      {waiting.length > 0 && <p className="cr-caption day-w-caption">Waiting on you</p>}
+      {waiting.map((s) => row(s, 'waiting'))}
+      {unread.length > 0 && (
+        <p className="cr-caption day-w-caption">Finished, not opened · {unread.length}</p>
+      )}
+      {unread.map((s) => row(s, 'unread'))}
     </section>
   )
 }
@@ -103,13 +129,26 @@ function cycleRank(i: { status: string; statusCategory: string }): number {
   return /review/i.test(i.status) ? 1 : 0
 }
 
+async function openPr(issue: JiraIssue): Promise<void> {
+  const result = await loadTicketPullRequests(issue.key)
+  if (!result.ok || result.value.length === 0) return
+  const want = issue.pullRequests === 'open' ? 'OPEN' : 'MERGED'
+  await openExternal((result.value.find((p) => p.status === want) ?? result.value[0]).url)
+}
+
 /** The active cycle and your tickets in it. Only offered when Jira is connected. */
 export function ThisCycleWidget({
   board,
-  onOpenTicket
+  sessions = [],
+  ticketLinks = {},
+  onOpenTicket,
+  onOpenSession
 }: {
   board: JiraBoardData | null
+  sessions?: LiveSession[]
+  ticketLinks?: Record<string, string>
   onOpenTicket?: (key: string) => void
+  onOpenSession?: (liveKey: string) => void
 }): React.JSX.Element {
   const [hideDone, setHideDone] = useStoredState<boolean>('cr:cycle-hide-done', false)
   const sprint = board?.sprints.find((s) => s.state === 'active') ?? null
@@ -122,6 +161,62 @@ export function ThisCycleWidget({
         : [],
     [board, sprint]
   )
+  // A session linked to the ticket, and its pull request, as chips that open them.
+  const chips = (i: JiraIssue): React.JSX.Element => {
+    const session = sessionsForTicket(i, sessions, ticketLinks)[0]?.session
+    return (
+      <>
+        {session && (
+          <span
+            role="button"
+            tabIndex={0}
+            className="cr-tag day-w-chip"
+            data-cycle-session={session.key}
+            title={`Open session: ${sessionTitle(session)}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenSession?.(session.key)
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              e.stopPropagation()
+              onOpenSession?.(session.key)
+            }}
+          >
+            <StatusDot status={session.status} size={8} read />
+            {statusWord(session.status)}
+          </span>
+        )}
+        {i.pullRequests && (
+          <span
+            role="button"
+            tabIndex={0}
+            className="cr-tag day-w-chip"
+            data-cycle-pr={i.pullRequests}
+            style={
+              {
+                '--tag-tone': i.pullRequests === 'open' ? 'var(--status-done)' : 'var(--accent)'
+              } as React.CSSProperties
+            }
+            title="Open the pull request"
+            onClick={(e) => {
+              e.stopPropagation()
+              void openPr(i)
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              e.stopPropagation()
+              void openPr(i)
+            }}
+          >
+            {i.pullRequests === 'open' ? 'PR open' : 'PR merged'}
+          </span>
+        )}
+      </>
+    )
+  }
   const done = mine.filter((i) => i.statusCategory === 'done').length
   const shown = hideDone ? mine.filter((i) => i.statusCategory !== 'done') : mine
   return (
@@ -167,12 +262,14 @@ export function ThisCycleWidget({
               {i.parent.summary}
             </span>
           )}
+          {chips(i)}
+          <Avatar name={i.assignee} size={18} />
           <span
             className="day-w-status"
             data-cycle-status
             data-kind={statusKind(i.status, i.statusCategory)}
           >
-            <StatusGlyph name={i.status} category={i.statusCategory} size={12} />
+            <span className="day-w-status-dot" aria-hidden />
             {i.status}
           </span>
         </button>

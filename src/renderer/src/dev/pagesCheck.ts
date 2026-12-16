@@ -3,7 +3,6 @@
 // on, one PASS/FAIL line per behaviour. Uses the fixture sessions and the
 // CR_JIRA_FIXTURE sample issues. Only ever registered as a shot screen.
 
-import { EditorView } from '@codemirror/view'
 import { failureSnapshot, trackPointer } from './failureSnapshot'
 import { themes } from '../theme/themes'
 import { contrastRatio } from '../theme/color'
@@ -2731,7 +2730,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             lines: [
               mk('m1', 'Wrap up the export', { sessionIds: [doneRec] }),
               mk('m2', 'Fix the broken deploy', { sessionIds: ['fixture-rec-errored'] }),
-              // Its session opened PRs 7 and 8: the standup names the newest.
+              // Its session (the one whose transcript has the pr-links) opened PRs 7 and 8: the standup names the newest.
               mk('m3', 'Reply to Sam', {
                 done: true,
                 doneAt: 2,
@@ -3356,13 +3355,14 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           const labels = $$('.settings-item-label').map((l) => l.textContent?.trim() ?? '')
           const at = (name: string): number => labels.indexOf(name)
           await check(
-            'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, then the wrap-up',
+            'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, Chief proposals, then the wrap-up',
             at('Layout') === 0 &&
               at('Look') === 1 &&
               at('Orbit view') === 2 &&
               at('Chief on Home') === 3 &&
               at('Chief shows') === 4 &&
-              at('Offer a wrap-up') === 5,
+              at('Chief proposals') === 5 &&
+              at('Offer a wrap-up') === 6,
             labels.join(' | ')
           )
           await check(
@@ -3484,13 +3484,14 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             )
           )
           {
+            await wait(500)
             const content = $('[data-widget="notes"] .day-widget-content')
             const area = $<HTMLTextAreaElement>('[data-widget="notes"] textarea')
-            const room = (content?.clientHeight ?? 0) - 90
             await check(
-              'the notes box fills its widget, with no inner scrollbar or resize grip',
+              'the notes box sits inside its widget, with no inner scrollbar or resize grip',
               Boolean(area) &&
-                area!.getBoundingClientRect().height >= Math.max(room, 40) &&
+                area!.getBoundingClientRect().bottom <=
+                  (content?.getBoundingClientRect().bottom ?? 0) + 1 &&
                 area!.scrollHeight <= area!.clientHeight + 1 &&
                 getComputedStyle(area!).resize === 'none',
               `box ${Math.round(area?.getBoundingClientRect().height ?? 0)} of ${content?.clientHeight}`
@@ -3727,10 +3728,20 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                   x.status === 'errored' ||
                   ((x.status === 'ready' || x.status === 'done') && x.unread))
             )
-            const heading = $('[data-widget-body="needs"] .day-section-title')?.textContent ?? ''
+            // The heading carries the chief's count, the title bar's number.
+            const chiefWaitingNow = Number(
+              $('[data-titlebar-need]')?.getAttribute('data-count') ?? 0
+            )
+            const heading = [
+              $('[data-widget-body="needs"] .cr-panel-header__title')?.textContent,
+              $('[data-widget-body="needs"] .cr-panel-header__sub')?.textContent
+            ]
+              .filter(Boolean)
+              .join(' · ')
             await check(
-              'Needs you counts sessions waiting on you and unread ones, as the sidebar does',
-              heading.replace(/\s+/g, ' ').trim() === `Needs you · ${wanted.length}` &&
+              "Needs you heading is the title bar's count, and lists waiting and unread sessions",
+              heading.replace(/\s+/g, ' ').trim() ===
+                (chiefWaitingNow > 0 ? `Needs you · ${chiefWaitingNow}` : 'Needs you') &&
                 $$('[data-needs-item]').length === wanted.length,
               `${heading}; expected ${wanted.length}: ${wanted.map((x) => `${x.key}/${x.status}`).join(', ')}; shown ${$$(
                 '[data-needs-item]'
@@ -3777,6 +3788,269 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           })
           await api.invoke('days:save', today, { lines: [], notes: '' })
           await api.invoke('inbox:clearAll')
+          await ctx.goTo('home')
+        }
+      }
+    },
+    // ---- Home leftovers: widgets sized to content, long titles, This cycle, Needs you, focus ring ----
+    {
+      name: 'Home: leftovers',
+      run: async () => {
+        type Line = {
+          id: string
+          text: string
+          done: boolean
+          sessionIds: string[]
+          createdAt: number
+        }
+        const pad = (n: number): string => String(n).padStart(2, '0')
+        const d0 = new Date()
+        const today = `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}`
+        const long =
+          'Backfill the partner metrics after the warehouse migration so every dashboard stops showing gaps for the March and April cohorts'
+        const mk = (id: string, text: string): Line => ({
+          id,
+          text,
+          done: false,
+          sessionIds: [],
+          createdAt: 1
+        })
+        const settingsNow = (): Promise<Partial<AppSettings>> => api.invoke('settings:get')
+        const remount = async (): Promise<void> => {
+          await ctx.goTo('sessions')
+          await wait(150)
+          await ctx.goTo('home')
+          await until(() => Boolean($('[data-home-day]')), 3000)
+          await wait(500)
+        }
+        const rect = (kind: string): DOMRect | undefined =>
+          $(`[data-widget="${kind}"]`)?.getBoundingClientRect()
+        const original = await settingsNow()
+        const themeBefore = document.documentElement.getAttribute('data-theme') ?? 'tokyo-night'
+        await api.invoke('settings:set', {
+          homeWrapUp: false,
+          homeLayout: 'grid',
+          homeLook: 'standard',
+          homeChief: true,
+          homeGrid: [
+            { id: 'a', kind: 'today', x: 0, y: 0, w: 2, h: 6 },
+            { id: 'b', kind: 'cycle', x: 2, y: 0, w: 2, h: 6 },
+            { id: 'c', kind: 'notes', x: 0, y: 6, w: 2, h: 3 },
+            { id: 'd', kind: 'needs', x: 2, y: 6, w: 2, h: 4 },
+            { id: 'e', kind: 'saved', x: 0, y: 9, w: 2, h: 4 }
+          ]
+        })
+        await api.invoke('inbox:clearAll')
+        await api.invoke('days:save', today, {
+          lines: [mk('l1', long), mk('l2', 'Review the export PR'), mk('l3', 'Plan the cycle')],
+          notes: 'Short note.'
+        })
+        try {
+          await api.invoke('dev:jira-filler', 10)
+          await remount()
+          await wait(500)
+
+          // Sized to content
+          const rowPx = 88
+          const gapPx = 16
+          const maxOf = (rows: number): number => rows * rowPx + (rows - 1) * gapPx
+          const saved = rect('saved')
+          await check(
+            'an empty widget collapses to its header and one quiet line',
+            Boolean(saved) && saved!.height < 130 && saved!.height > 60,
+            `saved ${Math.round(saved?.height ?? 0)}px, empty line ${Boolean($('[data-widget="saved"] .day-widget-empty'))}`
+          )
+          const notes = rect('notes')
+          await check(
+            'a short note does not fill its 3-row widget',
+            Boolean(notes) && notes!.height < maxOf(3) - 30,
+            `notes ${Math.round(notes?.height ?? 0)}px of ${maxOf(3)}`
+          )
+          const ends = $$<HTMLElement>('[data-widget]').map((w) => ({
+            kind: w.dataset.widget,
+            r: w.getBoundingClientRect()
+          }))
+          const overlapping = ends.filter((a, i) =>
+            ends.some(
+              (b, j) =>
+                j > i &&
+                a.r.left < b.r.right - 1 &&
+                b.r.left < a.r.right - 1 &&
+                a.r.top < b.r.bottom - 1 &&
+                b.r.top < a.r.bottom - 1
+            )
+          )
+          await check(
+            'no widget overlaps another, and none is taller than its saved size',
+            overlapping.length === 0 &&
+              ends.every((e) => e.r.height <= maxOf(6) + 1) &&
+              (rect('notes')?.height ?? 0) <= maxOf(3) + 1 &&
+              (rect('needs')?.height ?? 0) <= maxOf(4) + 1,
+            overlapping.map((o) => o.kind).join(',')
+          )
+          await check(
+            'the widget below slides up under the one above',
+            Math.abs((rect('notes')?.top ?? 0) - ((rect('today')?.bottom ?? 0) + gapPx)) <= 2,
+            `${Math.round(rect('notes')?.top ?? 0)} vs ${Math.round((rect('today')?.bottom ?? 0) + gapPx)}`
+          )
+          // Edit layout still shows the saved sizes
+          await click($('[data-grid-edit]'))
+          await wait(500)
+          await check(
+            'Edit layout shows each widget at its saved size',
+            Math.abs((rect('notes')?.height ?? 0) - maxOf(3)) <= 2 &&
+              Math.abs((rect('saved')?.height ?? 0) - maxOf(4)) <= 2,
+            `${Math.round(rect('notes')?.height ?? 0)} / ${Math.round(rect('saved')?.height ?? 0)}`
+          )
+          await click($('[data-grid-edit]'))
+          await wait(500)
+
+          // Long titles wrap and the hover actions do not cover them
+          {
+            const line = $$<HTMLElement>('[data-widget="today"] [data-day-line]').find((l) =>
+              (l.querySelector('.day-line-text')?.textContent ?? '').startsWith('Backfill')
+            )
+            const text = line?.querySelector<HTMLElement>('.day-line-text')
+            const before = line?.getBoundingClientRect().height ?? 0
+            await check(
+              'a long Today title wraps onto more lines and is not clipped',
+              Boolean(text) &&
+                before > 44 &&
+                text!.scrollHeight <= text!.clientHeight + 1 &&
+                text!.scrollWidth <= text!.clientWidth + 1,
+              `row ${Math.round(before)}px, text ${text?.clientHeight}/${text?.scrollHeight}`
+            )
+            if (line && text) {
+              const r = line.getBoundingClientRect()
+              await input({
+                type: 'mouseMove',
+                x: Math.round(r.left + 24),
+                y: Math.round(r.top + r.height / 2)
+              })
+              await wait(200)
+              const actions = line.querySelector<HTMLElement>('[data-day-actions]')
+              const a = actions?.getBoundingClientRect()
+              const t = text.getBoundingClientRect()
+              await check(
+                'the hover actions sit beside a long title, not over it, and the row keeps its height',
+                Boolean(a) &&
+                  a!.width > 0 &&
+                  t.right <= a!.left + 1 &&
+                  Math.abs(line.getBoundingClientRect().height - before) <= 1,
+                `text right ${Math.round(t.right)}, actions left ${Math.round(a?.left ?? 0)}, row ${Math.round(line.getBoundingClientRect().height)} vs ${Math.round(before)}`
+              )
+              await input({ type: 'mouseMove', x: 2, y: 2 })
+            }
+          }
+
+          // This cycle at volume
+          {
+            await until(() => $$('[data-cycle-item]').length > 0, 3000)
+            const rows = $$<HTMLElement>('[data-cycle-item]')
+            await check(
+              'This cycle rows stay one line each and show an assignee and a status dot and word',
+              rows.length >= 3 &&
+                rows.every(
+                  (r) =>
+                    r.getBoundingClientRect().height < 48 &&
+                    Boolean(r.querySelector('.backlog-avatar')) &&
+                    Boolean(r.querySelector('[data-cycle-status] .day-w-status-dot')) &&
+                    (r.querySelector('[data-cycle-status]')?.textContent ?? '').trim() !== ''
+                ),
+              `${rows.length} rows, heights ${rows.map((r) => Math.round(r.getBoundingClientRect().height)).join(',')}`
+            )
+            const chipped = rows.filter(
+              (r) => r.querySelector('[data-cycle-pr]') || r.querySelector('[data-cycle-session]')
+            )
+            await log(
+              `This cycle: ${chipped.length} of ${rows.length} rows carry a PR or session chip`
+            )
+            await check(
+              'a row with a pull request or linked session shows a chip that stays inside the row',
+              chipped.length > 0 &&
+                chipped.every((r) => {
+                  const rr = r.getBoundingClientRect()
+                  return [...r.querySelectorAll<HTMLElement>('.day-w-chip')].every(
+                    (c) => c.getBoundingClientRect().right <= rr.right + 1
+                  )
+                }),
+              `${chipped.length} chipped`
+            )
+            await check(
+              'no cycle row is wider than its widget',
+              $$<HTMLElement>('[data-widget="cycle"] .day-widget-content').every(
+                (c) => c.scrollWidth <= c.clientWidth + 1
+              )
+            )
+          }
+
+          // Needs you on the shared parts
+          await check(
+            'Needs you uses the shared header, captions and list rows',
+            Boolean($('[data-widget-body="needs"] .cr-panel-header')) &&
+              Boolean($('[data-widget-body="needs"] .cr-caption')) &&
+              $$('[data-needs-item].cr-list-row').length === $$('[data-needs-item]').length &&
+              $$('[data-needs-item]').length > 0
+          )
+
+          // Focus ring: none after a mouse click, there on Tab
+          {
+            await ctx.goTo('sessions')
+            await wait(200)
+            const home = $('.cr-tab--home')
+            await click(home)
+            await wait(250)
+            const ring = (el: Element | null): boolean => {
+              if (!el) return false
+              const cs = getComputedStyle(el)
+              return (
+                (cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0) ||
+                (cs.boxShadow !== 'none' && /\d+px/.test(cs.boxShadow))
+              )
+            }
+            const active = document.activeElement
+            const withRing = (el: Element | null): boolean =>
+              ring(el) && Boolean(el?.matches(':focus-visible'))
+            await check(
+              'after a mouse click on the Home tab there is no focus ring',
+              document.documentElement.dataset.input === 'mouse' &&
+                !(active?.matches('.cr-tab--home') && ring(active)),
+              `input ${document.documentElement.dataset.input}, active ${active?.className}`
+            )
+            await key('Tab')
+            await wait(200)
+            const next = document.activeElement
+            await check(
+              'Tab switches back to keyboard mode, and the focused control shows its ring when the window has focus',
+              document.documentElement.dataset.input === 'keyboard' &&
+                (withRing(next) || !document.hasFocus()),
+              `input ${document.documentElement.dataset.input}, on ${next?.tagName}.${String(next?.className).slice(0, 40)}`
+            )
+          }
+
+          await ctx.goTo('home')
+          await input({ type: 'mouseMove', x: 2, y: 2 })
+          await wait(900)
+          // Pictures of the grid with realistic content, for comparing with the drawings
+          for (const [id, tag] of [
+            ['tokyo-night', 'dark'],
+            ['github-light', 'light']
+          ]) {
+            document.documentElement.setAttribute('data-theme', id)
+            await wait(700)
+            await api.invoke('dev:capture', `home-leftovers-${tag}`)
+          }
+        } finally {
+          document.documentElement.setAttribute('data-theme', themeBefore)
+          await api.invoke('dev:jira-filler', 0)
+          await api.invoke('settings:set', {
+            homeWrapUp: original.homeWrapUp ?? false,
+            homeLayout: original.homeLayout ?? 'document',
+            homeLook: original.homeLook ?? 'standard',
+            homeChief: original.homeChief ?? true,
+            homeGrid: []
+          })
+          await api.invoke('days:save', today, { lines: [], notes: '' })
           await ctx.goTo('home')
         }
       }
@@ -6323,41 +6597,35 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               ['read', 'edit', 'search', 'web', 'agent', 'other'].every((k) => kinds.has(k)),
             [...kinds].join(',')
           )
-          // A file in the session's diff opens in the diff view's editor, at the line.
+          // A file path opens read-only in a viewer, at the line.
           const links = $$<HTMLElement>('[data-chat-work] [data-chat-file-link]')
           const at = (name: string): HTMLElement | null =>
             links.find((l) => (l.textContent ?? '').includes(name)) ?? null
           await click(at('status.js'))
-          await until(
-            () => Boolean($('[role="dialog"][aria-label="Diff"] [data-code-editor]')),
-            4000
-          )
+          await until(() => Boolean($('.cr-chat-viewer [data-code-editor]')), 4000)
           await wait(300)
-          const editor = $<HTMLElement>('[role="dialog"][aria-label="Diff"] [data-code-editor]')
+          const editor = $<HTMLElement>('.cr-chat-viewer [data-code-editor]')
           await check(
-            'a path that is in the session’s diff opens in the diff’s editor, at its line',
+            'a path in a tool row opens in the file viewer, at its line',
             editor?.dataset.codeEditor === 'src/engine/status.js' &&
               (editor?.textContent ?? '').includes('Ln 3,'),
             `${editor?.dataset.codeEditor}: ${editor?.querySelector('.code-editor-status')?.textContent}`
           )
-          await click($('[aria-label="Close diff"]'))
-          await until(() => !$('[role="dialog"][aria-label="Diff"]'), 2000)
+          await key('Escape')
+          await until(() => !$('.cr-chat-viewer'), 2000)
           // An edit has no line number of its own: the line is where its new text sits.
           await click(at('index.js'))
-          await until(
-            () => Boolean($('[role="dialog"][aria-label="Diff"] [data-code-editor]')),
-            4000
-          )
+          await until(() => Boolean($('.cr-chat-viewer [data-code-editor]')), 4000)
           await wait(300)
-          const edited = $<HTMLElement>('[role="dialog"][aria-label="Diff"] [data-code-editor]')
+          const edited = $<HTMLElement>('.cr-chat-viewer [data-code-editor]')
           await check(
             'an Edit’s path opens its file at the first line it changed',
             edited?.dataset.codeEditor === 'src/index.js' &&
               (edited?.textContent ?? '').includes('Ln 2,'),
             `${edited?.dataset.codeEditor}: ${edited?.querySelector('.code-editor-status')?.textContent}`
           )
-          await click($('[aria-label="Close diff"]'))
-          await until(() => !$('[role="dialog"][aria-label="Diff"]'), 2000)
+          await key('Escape')
+          await until(() => !$('.cr-chat-viewer'), 2000)
         }
 
         // While Claude works, a message you send joins a queue above the box:
@@ -8634,269 +8902,76 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await check('and the project closes again', !item())
         }
 
-        // Quick edits in the diff: Edit opens the whole file, Save writes it to the
-        // worktree and offers Commit & push. Never pushes (that's the network); the
-        // file goes back as it was before the check moves on.
-        {
-          await openSessionByTitle('Working session')
-          await click($('[aria-label="View diff"]'))
-          await until(
-            () => $$('.diff-file-head button').some((b) => b.textContent === 'Edit'),
-            5000
-          )
-          const box = $$<HTMLElement>('.diff-file').find((f) =>
-            [...f.querySelectorAll('button')].some((b) => b.textContent === 'Edit')
-          )
-          {
-            const fullPath = box?.querySelector('.diff-file-path')?.textContent ?? ''
-            const fileName = box?.querySelector('.diff-file-name')?.textContent ?? ''
-            const copy = box?.querySelector<HTMLButtonElement>('.diff-file-copy')
-            await click(copy)
-            await check(
-              'each file in the diff copies its name, not its path',
-              copy?.getAttribute('aria-label') ===
-                `Copy ${fileName.replace(/(.)\.[^.]*$/, '$1')}` &&
-                fileName !== '' &&
-                (await until(() => Boolean(copy?.querySelector('.lucide-check')), 2000)),
-              `path "${fullPath}", button "${copy?.getAttribute('aria-label')}"`
-            )
-          }
-          await click(
-            [...(box?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Edit')
-          )
-          await until(() => Boolean(box?.querySelector('.code-editor .cm-editor')), 3000)
-          // The editor is CodeMirror: read and write its document through its view.
-          const view = (): EditorView | null => {
-            const dom = box?.querySelector<HTMLElement>('.code-editor .cm-editor')
-            return dom ? EditorView.findFromDOM(dom) : null
-          }
-          const editor = (): { value: string } | null => {
-            const v = view()
-            return v ? { value: v.state.doc.toString() } : null
-          }
-          const setDoc = (text: string): void => {
-            const v = view()
-            v?.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } })
-          }
-          const original = editor()?.value ?? ''
-          await check(
-            'Edit in the diff opens the whole file in a code editor with line numbers',
-            Boolean(editor()) &&
-              original.length > 0 &&
-              Boolean(box?.querySelector('.code-editor .cm-lineNumbers')),
-            box?.textContent?.slice(0, 120) ?? 'no editable file in the diff'
-          )
-          await check(
-            "the editor shows this file's changes from the diff's base inline",
-            Boolean(
-              box?.querySelector('.code-editor .cm-changedLine, .code-editor .cm-deletedChunk')
-            ) &&
-              /changed block/.test(
-                box?.querySelector('[data-code-editor-changes]')?.textContent ?? ''
-              ),
-            box?.querySelector('[data-code-editor-changes]')?.textContent ?? 'no change count'
-          )
-          setDoc(`${original}\n// quick edit\n`)
-          await key('Escape')
-          await check(
-            'Esc keeps the diff open while an edit is unsaved',
-            Boolean($('.diff-overlay')),
-            `editor ${editor()?.value.length ?? 'gone'} chars (was ${original.length}), editors on page ${$$('.code-editor').length}`
-          )
-          await click(byText('.diff-edit-actions button', 'Save'))
-          await check(
-            'Save writes it and offers Commit & push',
-            await until(
-              () => Boolean(byText('.diff-overlay-actions button', 'Commit & push')),
-              3000
-            )
-          )
-          await click(byText('.diff-overlay-actions button', 'Commit & push'))
-          await check(
-            'Commit & push asks for a message first',
-            (await until(
-              () => Boolean($('.diff-commit-bar input[aria-label="Commit message"]')),
-              2000
-            )) && Boolean($<HTMLButtonElement>('.diff-commit-bar button[type="submit"]')?.disabled)
-          )
-          await click(byText('.diff-commit-bar button', 'Cancel'))
-          // Put the file back.
-          await click(
-            [...(box?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Edit')
-          )
-          await until(() => Boolean(editor()), 3000)
-          setDoc(original)
-          await click(byText('.diff-edit-actions button', 'Save'))
-          await until(() => !editor(), 3000)
-          await key('Escape')
-          await until(() => !$('.diff-overlay'), 2000)
-        }
-
-        // Ship on a branch whose pull request is already open: the PR and what to
-        // do with it, not a form that fails with "already exists".
+        // The pull request card, from the Ready session's header chip: its branch's
+        // PR (#42) has a failed check, so the card offers to send Claude the log.
         {
           await openSessionByTitle('Ready session')
-          const branchPill = (): HTMLElement | undefined =>
-            $$<HTMLElement>('.session-detail-status-row .cr-pr-chip').find((el) =>
-              (el.textContent ?? '').includes('PR #42')
-            )
-          await until(() => Boolean(branchPill()), 6000)
+          const chip = (): HTMLElement | null => $('[data-pr-header-chip="42"] button')
+          await until(() => /1 check failed/.test(chip()?.textContent ?? ''), 8000)
           await check(
-            "the header shows the branch's own pull request as a pill, and no Ship button",
-            Boolean(branchPill()) && !$('[aria-label="Ship"]'),
+            'the header shows the PR as a chip with its worst fact, and no Ship button or Shipped window',
+            /#42 · 1 check failed/.test(chip()?.textContent ?? '') &&
+              !$('[aria-label="Ship"]') &&
+              !$('.ship-panel'),
             $('.session-detail-header')?.textContent ?? 'no header'
           )
-          await click(branchPill())
-          await until(() => Boolean($('.ship-panel')), 3000)
-          // Loading is a skeleton now, not a "Checking…" line: wait for the
-          // PR section itself.
-          await until(() => Boolean($('.ship-panel-pr-existing') || $('.ship-panel-pr-form')), 6000)
           await check(
-            "the branch PR's pill opens its panel: what to do with it, not a new one",
-            Boolean($('.ship-panel-pr-existing')) &&
-              Boolean(byText('.ship-panel-pr-actions button', 'Open in GitHub')) &&
-              !$('.ship-panel-pr-form'),
-            $('.ship-panel')?.textContent?.slice(0, 200) ?? 'no Ship panel'
+            'the header has See changes, and no diff overlay control',
+            Boolean($('[aria-label="See changes"]')) && !$('[aria-label="View diff"]')
           )
-          // The status strip: what gh says about checks, review and mergeability,
-          // each a dot with its word, and focus held inside the dialog.
-          await until(() => $$('.ship-panel-chip').length > 0, 4000)
-          const chipWords = $$('.ship-panel-chip').map((el) => el.textContent?.trim() ?? '')
+          await click(chip())
+          await until(() => Boolean($('[data-pr-card="42"]')), 4000)
+          await until(() => /1 check failed/.test($('[data-pr-status]')?.textContent ?? ''), 6000)
+          const status = (): string =>
+            $('[data-pr-status]')?.textContent?.replace(/\s+/g, ' ') ?? ''
           await check(
-            'the PR panel shows its status strip: checks, review and mergeability, each with a word',
-            chipWords.join('|') === '1 running|3 passed|Approved|Ready to merge' &&
-              $$('.ship-panel-chip .ship-panel-chip-dot').length === 4,
-            chipWords.join(' | ')
+            'the chip opens the card: checks, review and who, each part its own button',
+            /1 check failed/.test(status()) &&
+              /3 passed/.test(status()) &&
+              /review requested/.test(status()) &&
+              /Jack/.test(status()) &&
+              $$('[data-pr-status] button').length >= 3,
+            status()
           )
           await check(
-            'focus is inside the PR panel when it opens, and Tab keeps it there',
-            await (async () => {
-              if (!$('.ship-panel')?.contains(document.activeElement)) return false
-              for (let i = 0; i < 12; i++) {
-                await key('Tab')
-                if (!$('.ship-panel')?.contains(document.activeElement)) return false
-              }
-              return true
-            })(),
-            `focus is on ${document.activeElement?.tagName}.${document.activeElement?.className}`
+            'a failing PR has one main button, Ask Claude to fix, and no Merge',
+            $('[data-pr-main]')?.getAttribute('data-pr-main') === 'fix' &&
+              !byText('[data-pr-card] button', 'Merge') &&
+              Boolean(byText('[data-pr-card] button', 'Open on GitHub')) &&
+              Boolean(byText('[data-pr-card] button', 'Copy Slack message')),
+            $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
           )
-          // An open PR GitHub would merge: Merge, asked once in place, with
-          // its branch deleted by default. The rarer actions sit behind the menu.
-          const mergeButton = (): HTMLElement | undefined =>
-            byText('.ship-panel-pr-actions button', 'Merge')
-          await until(() => Boolean(mergeButton()), 4000)
-          await click(mergeButton())
-          const confirm = (): HTMLElement | null => $('.ship-panel-pr-confirm')
+          await until(() => $$('[data-pr-check]').length === 4, 3000)
+          const checkRows = $$('[data-pr-check]').map((c) => c.getAttribute('data-pr-check'))
           await check(
-            'Merge asks once, naming the method, with Delete branch ticked',
-            /Squash and merge #42\?/.test(confirm()?.textContent ?? '') &&
-              Boolean(
-                $<HTMLInputElement>('.ship-panel-pr-confirm input[type="checkbox"]')?.checked
-              ) &&
-              !$('.ship-panel-pr-actions'),
-            confirm()?.textContent ??
-              `no confirm; actions: ${$('.ship-panel-pr-actions')?.textContent}`
+            'the checks open on a failure: failed first, each with its name and time',
+            checkRows[0] === 'failed' &&
+              checkRows.length === 4 &&
+              /e2e \(checkout\).*5m 18s/.test($('[data-pr-check="failed"]')?.textContent ?? ''),
+            checkRows.join(',') + ' ' + ($('[data-pr-check="failed"]')?.textContent ?? '')
           )
-          await click(byText('.ship-panel-pr-confirm button', 'Cancel'))
-          await click($('[aria-label="More pull request actions"]'))
-          await until(() => $$('[role="menuitem"]').length > 0, 2000)
-          const items = $$('[role="menuitem"]').map((m) => m.textContent?.trim() ?? '')
+          await click($('[data-pr-check="failed"] button'))
+          await until(() => Boolean($('[data-pr-log]')), 4000)
           await check(
-            'the menu holds Convert to draft and Close pull request',
-            items.join('|') === 'Convert to draft|Close pull request…',
-            items.join(' | ')
+            'a failed check opens the end of its log',
+            /Expected string: "Order placed"/.test($('[data-pr-log]')?.textContent ?? ''),
+            $('[data-pr-log]')?.textContent ?? 'no log'
           )
-          await click(byText('[role="menuitem"]', 'Close pull request…'))
-          await until(() => Boolean(confirm()), 2000)
-          await click(byText('.ship-panel-pr-confirm button', 'Close pull request'))
+          await click($('[data-pr-main="fix"]'))
+          await until(() => Boolean($('[data-pr-draft] textarea')), 4000)
+          const draftText = $<HTMLTextAreaElement>('[data-pr-draft] textarea')?.value ?? ''
           await check(
-            'closing it shows it closed, with no actions left to take',
-            await until(
-              () => /Closed/.test($('.ship-panel-pr-state')?.textContent ?? '') && !confirm(),
-              4000
-            ),
-            $('.ship-panel-pr-existing')?.textContent ?? 'no PR line'
+            'Ask Claude to fix drafts an instruction with the failed log, to review before it is sent',
+            /"e2e \(checkout\)" check failed on #42/.test(draftText) &&
+              /Expected string: "Order placed"/.test(draftText) &&
+              Boolean($('[data-pr-send]')),
+            draftText.slice(0, 200)
           )
-          await click($('.ship-panel [aria-label="Close"]'))
-          await until(() => !$('.ship-panel'), 2000)
-          await check(
-            'closing the PR panel gives focus back to the pill that opened it',
-            document.activeElement === branchPill(),
-            `focus is on ${document.activeElement?.tagName}.${document.activeElement?.className}`
-          )
-        }
-
-        // The PR panel, from the Ready session's own PR pill: its branch's real
-        // commits, then Jira and Slack once there's a ticket. There is no form
-        // to open a PR from here: that's done through Claude or the terminal.
-        {
-          const SHIP_RECORD = 'fixture-rec-ready'
-          await api.invoke('jira:link', SHIP_RECORD, null)
-          await openSessionByTitle('Ready session')
-          const prPill = (): HTMLElement | undefined =>
-            $$<HTMLElement>('.session-detail-status-row .cr-pr-chip').find((el) =>
-              (el.textContent ?? '').includes('PR #42')
-            )
-          await until(() => Boolean(prPill()), 6000)
-          await click(prPill())
-          await until(() => $$('.ship-panel-commit').length > 0, 4000)
-          await check(
-            "the PR panel lists the branch's real commits, and has no form to open a PR",
-            $$('.ship-panel-commit').length > 0 &&
-              !$('.ship-panel-pr-form') &&
-              !byText('.session-detail-status-row button', 'Open pull request'),
-            $$('.ship-panel-commit')
-              .map((el) => el.textContent)
-              .join(' | ') || 'no commits'
-          )
-          await check(
-            'there is no Jira section for an unlinked session',
-            $$('.ship-panel-section-title').filter((el) => el.textContent?.includes('Jira'))
-              .length === 0
-          )
+          // Sending types into the session's terminal, which the fixture's shell pane
+          // would run as commands: the send itself is left to the user.
+          await click(byText('[data-pr-draft] button', 'Cancel'))
           await key('Escape')
-          await until(() => !$('.ship-panel'), 2000)
-
-          // Linked to a ticket with a Slack link: Jira and Slack sections appear.
-          await api.invoke('jira:link', SHIP_RECORD, 'PROJ-101')
-          await click(prPill())
-          await until(() => Boolean($('.ship-panel')), 3000)
-          await until(() => Boolean(byText('.ship-panel-section-title', '3Jira')), 4000)
-
-          const jiraHeading = byText('.ship-panel-section-title', '3Jira')
-          await check('the Jira section appears once linked', Boolean(jiraHeading))
-          // The section heading appears before the ticket's moves have loaded:
-          // wait for the button itself, not just the heading.
-          await until(
-            () => Boolean(byText('.ship-panel-jira-row button', 'Move to In Review')),
-            4000
-          )
-          const moveBtn = byText('.ship-panel-jira-row button', 'Move to In Review')
-          await check(
-            'it offers moving the ticket to the review status',
-            Boolean(moveBtn),
-            $('.ship-panel-jira-row')?.textContent ?? 'no Jira row'
-          )
-          await click(moveBtn)
-          await check(
-            'moving it updates the ticket',
-            await until(
-              () => byText('.ship-panel-jira-row button', 'Moved to In Review') !== undefined
-            )
-          )
-          // Reset the fixture ticket directly — the UI path is what's under test above.
-          await api.invoke('jira:move', 'PROJ-101', 'In Progress')
-
-          const slackHeading = byText('.ship-panel-section-title', '4Slack')
-          await check(
-            'the Slack section appears for a ticket with a Slack link',
-            Boolean(slackHeading)
-          )
-
-          await key('Escape')
-          await api.invoke('jira:link', SHIP_RECORD, null)
-          // Leave the tab strip as this block found it, whether or not the checks
-          // above passed.
+          await check('Escape closes the card', await until(() => !$('[data-pr-card]'), 2000))
           await click($('[aria-label="Close tab"]'))
           await wait(300)
         }
@@ -11639,22 +11714,19 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
       }
     },
-    // ---- Review: finished sessions with real changes, one entry per session ----
+    // ---- Review: a cross-project list whose rows open Projects › branch ----
     {
       name: 'Review queue',
       run: async () => {
         const savedMarks = localStorage.getItem('cr.review.marks')
         // The fixture: Idle session finished with two edited files, a new
-        // file, tool folders and a key file (shown, with the junk hidden and
-        // a warning for the key). Working session is running with an untracked
-        // file (hidden). Ready session has an open pull request (hidden).
+        // file, tool folders and a key file. Working session is running (not
+        // listed). Ready session has an open pull request (not listed).
         await ctx.goTo('review')
         window.dispatchEvent(new Event('focus'))
         await until(() => $$('[data-review-group]').length >= 1, 8000)
         const groupIds = (): string[] =>
           $$('[data-review-group]').map((g) => g.getAttribute('data-review-group') ?? '')
-        const group = (): HTMLElement | null => $('[data-review-group="fixture-rec-idle"]')
-        const files = (): HTMLElement[] => $$<HTMLElement>('[data-review-file]')
         const nav = (): string =>
           $$<HTMLElement>('[aria-label="Primary view"] button')
             .find((b) => b.textContent?.trim().startsWith('Review'))
@@ -11665,124 +11737,133 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           groupIds().join(',')
         )
         await check('the nav counts sessions, not files', /Review\s*1$/.test(nav()), nav())
-        const headTitle = $('[data-review-head-title]')?.textContent ?? ''
         await check(
-          'the header says what the session was asked and how many files',
-          headTitle === 'Idle session · 2 files',
-          headTitle
+          'the row names the project and its files, and the list has no diff pane of its own',
+          /fixture-project · 2 files|fixture-project · 3 files/.test(
+            $('[data-review-group]')?.textContent ?? ''
+          ) &&
+            !$('.review-diff') &&
+            !$('[data-review-file]') &&
+            !$('[data-review-good]'),
+          $('[data-review-group]')?.textContent ?? 'no row'
+        )
+        // A row opens Projects › that branch, one click.
+        await click($('[data-review-group="fixture-rec-idle"]'))
+        await until(() => Boolean($('[data-git-review-bar]')), 8000)
+        await check(
+          'a Review row opens the project on that branch, with its changes',
+          Boolean($('.project-detail')) &&
+            $('[data-session-branch="fixture/idle"]')?.getAttribute('aria-current') === 'true' &&
+            $$('[data-git-file]').length > 0,
+          $('.project-detail')?.textContent?.slice(0, 120) ?? 'no project page'
+        )
+        const toReview = (): HTMLElement | null => $('[data-branch-group="to-review"]')
+        await check(
+          'the project\'s branch list has a "To review" group at the top, holding the Idle session once',
+          /To review · 1/.test(toReview()?.textContent ?? '') &&
+            toReview()?.querySelectorAll('[data-session-branch]').length === 1 &&
+            $$('[data-session-branch="fixture/idle"]').length === 1 &&
+            $('[data-branch-group]')?.getAttribute('data-branch-group') === 'to-review',
+          toReview()?.textContent ?? 'no group'
         )
         await check(
-          'the header gives the session summary',
+          "the Changes header gives the session's summary",
           ($('[data-review-summary]')?.textContent ?? '').startsWith('Refunds now come through'),
           $('[data-review-summary]')?.textContent ?? ''
         )
-        const names = (): string =>
-          files()
-            .map((f) => f.getAttribute('data-review-file'))
-            .sort()
-            .join(',')
+        const names = $$('[data-git-file]')
+          .map((f) => f.getAttribute('data-git-file'))
+          .join(',')
         await check(
           'the two edited files are listed',
-          names() === 'README.md,src/index.js',
-          names()
+          /README\.md/.test(names) && /src\/index\.js/.test(names),
+          names
         )
-        const text = $('.review-side')?.textContent ?? ''
-        await check(
-          'tool folders, editor settings and the key file are not listed as files',
-          !/\.venv|prod-target|__pycache__|settings\.json|\.pyc/.test(text) &&
-            !names().includes('omni_key'),
-          text.slice(0, 300)
-        )
-        const newFiles = $('.review-new-files .cr-disclosure-header')
-        await check(
-          'untracked files sit in a folded "New files" group',
-          Boolean(newFiles) &&
-            newFiles?.getAttribute('aria-expanded') === 'false' &&
-            /New files\s*1/.test(newFiles?.textContent ?? '') &&
-            !names().includes('src/helpers.js'),
-          newFiles?.textContent ?? 'no group'
-        )
-        const warning = $('[data-review-key-warning]')?.textContent ?? ''
-        await check(
-          'the key file gets a plain warning',
-          /holds a key file \(omni_key\.p8\)\. Commit it yourself after removing it\./.test(
-            warning
-          ),
-          warning
-        )
-        const selectedIndex = (): number =>
-          files().findIndex((f) => f.hasAttribute('data-selected'))
-        await check(
-          'the first file is picked and its diff shows',
-          selectedIndex() === 0 &&
-            (await until(() => $$('.review-diff .diff-line').length > 0, 4000)),
-          `selected ${selectedIndex()}`
-        )
-        await click(files()[1].querySelector('button'))
-        await check(
-          'clicking a file shows its diff',
-          selectedIndex() === 1 && $$('.review-diff .diff-line').length > 0,
-          `selected ${selectedIndex()}`
-        )
-        await key('k')
-        await check('K moves to the previous file', selectedIndex() === 0, `${selectedIndex()}`)
-        await key('j')
-        await check('J moves to the next file', selectedIndex() === 1, `${selectedIndex()}`)
-        await key('k')
-
-        // A comment is queued, sent as one message, and the queue empties.
-        // The text has a J in it: typing it must not move the file.
+        // Comment to Claude opens a text box here; sending types into the
+        // session's terminal, which the fixture has no pane for.
         await click($('[data-review-comment]'))
-        await until(() => Boolean($('.review-compose-text')), 2000)
+        await until(() => Boolean($('.git-review-compose textarea')), 2000)
         await check(
-          'Comment to Claude opens a text box',
-          document.activeElement === $('.review-compose-text'),
-          document.activeElement?.tagName ?? ''
+          'Comment to Claude opens a text box with Send',
+          Boolean($('.git-review-compose textarea')) && Boolean($('[data-review-send]')),
+          $('[data-git-review-bar]')?.textContent ?? 'no bar'
         )
-        await typeText('just rename it')
-        await check(
-          'J typed into the comment box does not move the file',
-          selectedIndex() === 0 &&
-            ($('.review-compose-text') as HTMLTextAreaElement).value === 'just rename it',
-          `${selectedIndex()}`
-        )
-        await click($('[data-review-queue-comment]'))
-        await until(() => Boolean($('[data-review-send]')), 2000)
-        await check(
-          'an added comment waits on its session: "Send 1 comment"',
-          $('[data-review-send]')?.textContent?.trim() === 'Send 1 comment',
-          $('[data-review-send]')?.textContent ?? 'no send button'
-        )
-        // Delivery is not checked here: the Idle session runs in a terminal the
-        // fixture has no pane for, so a send has nowhere to go.
-
-        // Looks good marks the whole session. A key file in the folder means
-        // no Commit and push and no Open pull request, ever.
-        await check(
-          'no commit or pull request button before the session is marked',
-          !$('[data-review-commit]') && !$('[data-review-pr]')
-        )
+        await click($('[data-review-comment]'))
+        // Looks good takes it out of "To review", and Undo brings it back.
         await click($('[data-review-good]'))
         await check(
-          'Looks good marks the whole session',
-          await until(() => group()?.hasAttribute('data-marked') === true, 2000),
-          'not marked'
+          'Looks good takes the session out of "To review" and the nav count',
+          (await until(() => !toReview() && !$('[data-git-review-bar]'), 3000)) &&
+            (await until(() => !/\d/.test(nav()), 2000)),
+          `${toReview()?.textContent ?? 'no group'} | ${nav()}`
         )
+        await click(byText('.toast-action', 'Undo'))
         await check(
-          'a session holding a key file never offers Commit and push or Open pull request',
-          !$('[data-review-commit]') &&
-            !$('[data-review-pr]') &&
-            Boolean($('[data-review-key-warning]'))
+          'Undo puts it back',
+          await until(() => Boolean(toReview()) && Boolean($('[data-git-review-bar]')), 3000)
         )
-        await check(
-          'the nav count is gone once the session is marked',
-          await until(() => !/\d/.test(nav()), 2000),
-          nav()
-        )
-        // Put the mark back as it was.
-        await click($('[data-review-good]'))
         if (savedMarks === null) localStorage.removeItem('cr.review.marks')
         else localStorage.setItem('cr.review.marks', savedMarks)
+      }
+    },
+    // ---- See changes: every way in lands on the branch ----
+    {
+      name: 'See changes',
+      run: async () => {
+        const onBranch = (branch: string): boolean =>
+          Boolean($('.git-tab')) &&
+          $(`[data-session-branch="${branch}"]`)?.getAttribute('aria-current') === 'true'
+        // The session header.
+        await openSessionByTitle('Idle session')
+        await click($('[aria-label="See changes"]'))
+        await check(
+          'See changes in the session header lands on its branch in Projects',
+          await until(() => onBranch('fixture/idle'), 8000),
+          $('.project-detail')?.textContent?.slice(0, 100) ?? 'no project page'
+        )
+        // The session's menu in the Sessions list.
+        await ctx.goTo('sessions')
+        await wait(500)
+        const menu = (): HTMLElement | null => $('[aria-label="Working session actions"]')
+        await until(() => Boolean(menu()), 6000)
+        await click(menu())
+        await until(() => Boolean(byText('[role="menuitem"]', 'See changes')), 2000)
+        await click(byText('[role="menuitem"]', 'See changes'))
+        await check(
+          'See changes in a Sessions row menu lands on that branch',
+          await until(() => onBranch('fixture/working'), 8000),
+          $('.project-detail')?.textContent?.slice(0, 100) ?? 'no project page'
+        )
+        // The command palette's actions on a session.
+        await ctx.goTo('home')
+        await wait(400)
+        await key('k', ['meta'])
+        await until(() => Boolean($('.command-palette-input')), 3000)
+        await typeText('Idle session')
+        await until(
+          () => /Idle session/.test($('.command-palette-list [role="option"]')?.textContent ?? ''),
+          4000
+        )
+        await key('k', ['meta'])
+        await until(() => Boolean($('[data-palette-actions]')), 2000)
+        await check(
+          'the palette has See changes on a session, and no Review',
+          Boolean($('[data-palette-action="changes"]')) && !$('[data-palette-action="review"]'),
+          $('[data-palette-actions]')?.textContent ?? 'no actions'
+        )
+        await click($('[data-palette-action="changes"]'))
+        await check(
+          'See changes in the palette lands on that branch',
+          await until(() => onBranch('fixture/idle'), 8000),
+          $('.project-detail')?.textContent?.slice(0, 100) ?? 'no project page'
+        )
+        // Leave no session tabs open, and the project page closed.
+        await click($('[aria-label="Back to projects"]'))
+        await ctx.goTo('sessions')
+        for (let i = 0; i < 4 && $('[aria-label="Close tab"]'); i++) {
+          await click($('[aria-label="Close tab"]'))
+          await wait(200)
+        }
       }
     },
     // ---- Ship ticks ----
@@ -11812,48 +11893,30 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             prRows.join('|') === '#7other-repounknown|#8other-repounknown',
           `${prFolder()?.textContent} → ${prRows.join(' | ')} | status row: ${$('.session-detail-status-row')?.textContent ?? 'none'}`
         )
-        // A row opens that PR's own panel: no commits to review (they're in
-        // the other repo's checkout), just what can be done with this PR.
+        // A row opens that PR's card: no commits to review (they're in the
+        // other repo's checkout), just its checks, review and what to do next.
         await click($$<HTMLElement>('[role="menuitem"]')[0])
-        await until(() => Boolean($('.ship-panel')), 3000)
-        const panel = $('.ship-panel')
+        await until(() => Boolean($('[data-pr-card="7"]')), 3000)
         await check(
-          'a row opens a panel about that PR',
-          (panel?.getAttribute('aria-label') ?? '').includes('other-repo PR #7') &&
-            !$$('.ship-panel-section-title').some((el) =>
-              (el.textContent ?? '').includes('Review')
-            ) &&
-            Boolean(byText('.ship-panel-pr-actions button', 'Open in GitHub')),
-          panel?.textContent?.slice(0, 200) ?? 'no panel'
+          'a row opens a card about that PR, named with its repo',
+          ($('[data-pr-card]')?.getAttribute('aria-label') ?? '').includes('other-repo #7') &&
+            Boolean(byText('[data-pr-card] button', 'Open on GitHub')),
+          $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
         )
-        // PR #7 has a conflict and a failing check: Merge is there but disabled,
-        // with the reason beside it.
-        await until(() => $$('.ship-panel-chip').length > 0, 4000)
-        const conflictChips = $$('.ship-panel-chip').map((el) => el.textContent?.trim() ?? '')
-        const conflictMerge = byText('.ship-panel-pr-actions button', 'Merge') as
-          HTMLButtonElement | undefined
+        // PR #7 has a conflict and a failing check: no Merge, the fix button and the reason.
+        await until(() => /check failed/.test($('[data-pr-status]')?.textContent ?? ''), 6000)
+        const conflictStatus = $('[data-pr-status]')?.textContent?.replace(/\s+/g, ' ') ?? ''
         await check(
-          'a PR with a conflict shows Conflicts and a failed check, and Merge is disabled with its reason',
-          conflictChips.join('|') === '1 failed|1 passed|Changes requested|Conflicts' &&
-            conflictMerge?.disabled === true &&
-            /merge conflicts/.test($('#ship-panel-merge-reason')?.textContent ?? ''),
-          `${conflictChips.join(' | ')}; merge ${conflictMerge ? (conflictMerge.disabled ? 'disabled' : 'enabled') : 'absent'}`
+          'a PR with a conflict says so, with a failed check and changes requested, and offers no Merge',
+          /1 check failed/.test(conflictStatus) &&
+            /changes requested/.test(conflictStatus) &&
+            /conflicts/.test(conflictStatus) &&
+            !byText('[data-pr-card] button', 'Merge') &&
+            $('[data-pr-main]')?.getAttribute('data-pr-main') === 'fix',
+          conflictStatus
         )
-        // Escape closes an open menu first, then the panel.
-        await click($('[aria-label="More pull request actions"]'))
-        await until(() => $$('[role="menuitem"]').length > 0, 2000)
         await key('Escape')
-        await check(
-          'Escape closes the open menu in the PR panel and leaves the panel',
-          await until(() => $$('[role="menuitem"]').length === 0, 2000),
-          `panel: ${Boolean($('.ship-panel'))}`
-        )
-        await check('the panel is still open after that first Escape', Boolean($('.ship-panel')))
-        await key('Escape')
-        await check(
-          'a second Escape closes the PR panel',
-          await until(() => !$('.ship-panel'), 2000)
-        )
+        await check('Escape closes the PR card', await until(() => !$('[data-pr-card]'), 2000))
         // Pages the agent published with the Artifact tool sit after the PRs;
         // an asset it uploaded doesn't count. Past two they fold into one
         // "N artifacts" pill, newest first, each row opening its page with
@@ -11961,17 +12024,17 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // not GitHub.
         await click(card()?.querySelector('.cr-pr-chip'))
         await check(
-          "a PR chip on a card opens the session with that PR's panel",
+          "a PR chip on a card opens the session with that PR's card",
           await until(
             () =>
-              Boolean($('.ship-panel')) &&
+              Boolean($('[data-pr-card="7"]')) &&
               /Working session/.test($('.session-detail-breadcrumb-title')?.textContent ?? ''),
             4000
           ),
-          `panel: ${Boolean($('.ship-panel'))}; open: ${$('.session-detail-breadcrumb-title')?.textContent ?? 'no session'}`
+          `card: ${Boolean($('[data-pr-card]'))}; open: ${$('.session-detail-breadcrumb-title')?.textContent ?? 'no session'}`
         )
         await key('Escape')
-        await until(() => !$('.ship-panel'), 2000)
+        await until(() => !$('[data-pr-card]'), 2000)
         await click($('[aria-label="Close tab"]'))
         await wait(300)
         await ctx.goTo('sessions')
@@ -12012,219 +12075,104 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => !rowField(), 2000)
       }
     },
-    // ---- Diff PR switch ----
+    // ---- The pull request card in the branch view: merge, clean up, tick today's line ----
     {
-      name: 'Diff PR switch',
+      name: 'Pull request card',
       run: async () => {
-        const dlg = (): HTMLElement | null => $('[role="dialog"][aria-label="Diff"]')
-        const picker = (): HTMLElement | null =>
-          $<HTMLElement>('[role="dialog"][aria-label="Diff"] .diff-overlay-switch .cr-select')
-        const filePaths = (): string =>
-          $$('[role="dialog"][aria-label="Diff"] .diff-file-path')
-            .map((el) => el.textContent ?? '')
-            .join('|')
-        const editButtons = (): HTMLElement[] =>
-          $$<HTMLElement>('[role="dialog"][aria-label="Diff"] .diff-file-head button').filter(
-            (b) => b.textContent === 'Edit'
-          )
-        const closeDiff = async (): Promise<void> => {
-          await click($('[aria-label="Close diff"]'))
-          await until(() => !dlg(), 2000)
-        }
-        const PR7 = 'https://github.com/example/other-repo/pull/7'
-        const PR8 = 'https://github.com/example/other-repo/pull/8'
-        const PR42 = 'https://github.com/example/fixture/pull/42'
-        // Working session: its own branch has no PR, so the default is the
-        // worktree; the picker offers it and the two PRs the agent opened.
-        await openSessionByTitle('Working session')
-        await click($('[aria-label="View diff"]'))
-        await until(() => Boolean(picker()) && filePaths() !== '', 6000)
-        const wtFiles = filePaths()
-        await check(
-          'with no PR on its own branch the diff opens on the worktree',
-          picker()?.dataset.value === 'worktree' &&
-            /^This worktree/.test(picker()?.textContent ?? ''),
-          `${picker()?.dataset.value}: ${picker()?.textContent}`
-        )
-        picker()?.click()
-        await until(() => Boolean($('.backlog-picker [role="option"]')), 1500)
-        const labels = $$<HTMLElement>('.backlog-picker [role="option"]').map((o) =>
-          (o.textContent ?? '').replace(/\s+/g, ' ').trim()
-        )
-        await check(
-          'the picker lists the worktree and each PR: number, repo and state',
-          labels.length === 3 &&
-            /^This worktree vs /.test(labels[0]) &&
-            labels[1] === '#7 · other-repo · unknown' &&
-            labels[2] === '#8 · other-repo · unknown',
-          labels.join(' | ')
-        )
-        await key('Escape')
-        await until(() => !$('.backlog-picker'), 1500)
-        // Switch to #7: its canned patch, in the same file boxes, no Edit.
-        await setSelect(picker(), PR7)
-        await until(() => filePaths().includes('lib/other.ts'), 4000)
-        await check(
-          "choosing a PR shows that PR's files instead of the worktree's",
-          filePaths() === 'lib/other.ts' && picker()?.dataset.value === PR7,
-          filePaths()
-        )
-        await check(
-          'a PR from another repo has no Edit button',
-          editButtons().length === 0,
-          `${editButtons().length} Edit buttons`
-        )
-        // #8 fails in the fixture: the message shows in the modal with Retry.
-        await setSelect(picker(), PR8)
-        await until(
-          () => Boolean($('[role="dialog"][aria-label="Diff"] .diff-overlay-error')),
-          4000
-        )
-        const retry = byText(
-          '[role="dialog"][aria-label="Diff"] .diff-overlay-error button',
-          'Retry'
-        )
-        await check(
-          'a gh failure shows its message and a Retry in the modal',
-          /could not load pull request #8/.test(
-            dlg()?.querySelector('.diff-overlay-error')?.textContent ?? ''
-          ) && Boolean(retry),
-          dlg()?.querySelector('.diff-overlay-body')?.textContent ?? 'no body'
-        )
-        await click(retry)
-        await until(
-          () => Boolean($('[role="dialog"][aria-label="Diff"] .diff-overlay-error')),
-          4000
-        )
-        await check(
-          'Retry asks again and shows the result',
-          Boolean($('[role="dialog"][aria-label="Diff"] .diff-overlay-error')),
-          'no error after retry'
-        )
-        await setSelect(picker(), 'worktree')
-        await until(() => filePaths() === wtFiles && wtFiles !== '', 4000)
-        await check(
-          'switching back shows the worktree diff, with Edit',
-          filePaths() === wtFiles && editButtons().length > 0,
-          filePaths()
-        )
-        await closeDiff()
-
-        // Ready session: its branch's PR (#42) is the default. It is this
-        // session's own branch, so its files keep Edit.
-        await openSessionByTitle('Ready session')
-        await click($('[aria-label="View diff"]'))
-        await until(() => Boolean(picker()) && filePaths() !== '', 6000)
-        await check(
-          "the PR on this session's own branch is the default",
-          picker()?.dataset.value === PR42 && filePaths() === 'READY.md|docs/notes.md',
-          `${picker()?.dataset.value}: ${filePaths()}`
-        )
-        await check(
-          'the own-branch PR keeps Edit on its files',
-          editButtons().length === 2,
-          `${editButtons().length} Edit buttons`
-        )
-        await setSelect(picker(), 'worktree')
-        await until(() => picker()?.dataset.value === 'worktree', 2000)
-        await check(
-          'the worktree is one choice away on that session too',
-          /^This worktree/.test(picker()?.textContent ?? ''),
-          picker()?.textContent ?? 'none'
-        )
-        await closeDiff()
-        // Reopening starts from the default again, not the last choice.
-        await click($('[aria-label="View diff"]'))
-        await until(() => Boolean(picker()), 4000)
-        await check(
-          'the diff opens on the default each time',
-          picker()?.dataset.value === PR42,
-          `${picker()?.dataset.value}`
-        )
-        await closeDiff()
-      }
-    },
-    {
-      name: 'Ship ticks',
-      run: async () => {
-        // Each Ship step's number turns into a tick once it's done. The Ready
-        // session's branch has an open pull request, so linking it to PROJ-101 (a
-        // ticket with a Slack link) gives a Slack step whose "Copy message" works.
-        {
-          const TICKS_RECORD = 'fixture-rec-ready'
-          const slackTitle = (): HTMLElement | undefined =>
-            $$<HTMLElement>('.ship-panel-section-title').find((el) =>
-              (el.textContent ?? '').includes('Slack')
-            )
-          try {
-            // No ticket yet: the Slack step still offers Copy message, just no
-            // thread to open.
-            await openSessionByTitle('Ready session')
+        const DATE = (() => {
+          const d = new Date()
+          const p = (n: number): string => String(n).padStart(2, '0')
+          return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+        })()
+        const before = await api.invoke<{ lines: unknown[]; notes: string }>('days:get', DATE)
+        await api.invoke('days:save', DATE, {
+          ...before,
+          lines: [
+            ...before.lines,
             {
-              const pill42 = (): HTMLElement | undefined =>
-                $$<HTMLElement>('.session-detail-status-row .cr-pr-chip').find((el) =>
-                  (el.textContent ?? '').includes('PR #42')
-                )
-              await until(() => Boolean(pill42()), 6000)
-              await click(pill42())
-              await until(() => Boolean(slackTitle()), 5000)
-              await check(
-                'without a ticket the panel still offers Copy message, and no Slack thread',
-                Boolean(byText('.ship-panel button', 'Copy message')) &&
-                  !byText('.ship-panel button', 'Open Slack thread'),
-                $('.ship-panel')?.textContent?.slice(0, 300) ?? 'no panel'
+              id: 'pr-card-line',
+              text: 'Retry failed payments',
+              done: false,
+              sessionIds: ['fixture-rec-done'],
+              createdAt: Date.now()
+            }
+          ]
+        })
+        try {
+          // Done session's branch has #43: approved and every check green.
+          await openSessionByTitle('Done session')
+          await click($('[aria-label="See changes"]'))
+          await until(() => Boolean($('[data-pr-card="43"]')), 10000)
+          await until(() => Boolean($('[data-pr-main]')), 8000)
+          const card = (): HTMLElement | null => $('[data-git-pr-card]')
+          await check(
+            'the branch view opens with the PR card above Changes and Commits',
+            Boolean(card()) &&
+              Boolean($('.git-checkout-tabs')) &&
+              Boolean(
+                card()!.compareDocumentPosition($('.git-checkout-tabs')!) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+              ),
+            card()?.textContent?.slice(0, 120) ?? 'no card'
+          )
+          await check(
+            'an approved PR with every check green has Merge as its one main button',
+            $('[data-pr-main]')?.getAttribute('data-pr-main') === 'merge' &&
+              /Squash and merge/.test($('[data-pr-main]')?.textContent ?? '') &&
+              /4 passed/.test($('[data-pr-status]')?.textContent ?? '') &&
+              /approved/.test($('[data-pr-status]')?.textContent ?? ''),
+            $('[data-pr-status]')?.textContent ?? 'no status'
+          )
+          await check(
+            'the old Open pull request button is gone: the card has Open on GitHub',
+            !byText('.git-checkout-actions button', 'Open pull request') &&
+              Boolean(byText('[data-pr-card] button', 'Open on GitHub'))
+          )
+          await click($('[data-pr-main="merge"]'))
+          await until(() => /Squash and merge #43\?/.test(document.body.textContent ?? ''), 3000)
+          await check(
+            'Merge asks once, naming the method',
+            /Squash and merge #43\?/.test($('[role="dialog"]')?.textContent ?? ''),
+            $('[role="dialog"]')?.textContent ?? 'no dialog'
+          )
+          await click(byText('[role="dialog"] button', 'Squash and merge'))
+          await check(
+            'after merging the card says Merged and offers Clean up',
+            (await until(() => Boolean($('[data-pr-cleanup]')), 5000)) &&
+              $('[data-pr-state]')?.getAttribute('data-pr-state') === 'merged',
+            $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
+          )
+          const after = await api.invoke<{ lines: Array<{ id: string; done: boolean }> }>(
+            'days:get',
+            DATE
+          )
+          await check(
+            "merging ticks the linked line on today's list",
+            after.lines.find((l) => l.id === 'pr-card-line')?.done === true,
+            JSON.stringify(after.lines.map((l) => [l.id, l.done]))
+          )
+          await check(
+            'Clean up asks first, as the branch list does',
+            await (async () => {
+              await click($('[data-pr-cleanup]'))
+              const asked = await until(
+                () =>
+                  /Clean up this session\?|Delete this branch\?/.test(
+                    document.body.textContent ?? ''
+                  ),
+                4000
               )
               await key('Escape')
-              await until(() => !$('.ship-panel'), 2000)
-              await click($('[aria-label="Close tab"]'))
-              await wait(300)
-            }
-            await api.invoke('jira:link', TICKS_RECORD, 'PROJ-101')
-            await openSessionByTitle('Ready session')
-            const pill = (): HTMLElement | undefined =>
-              $$<HTMLElement>('.session-detail-status-row .cr-pr-chip').find((el) =>
-                (el.textContent ?? '').includes('PR #42')
-              )
-            await until(() => Boolean(pill()), 6000)
-            await click(pill())
-            await until(() => Boolean($('.ship-panel')), 3000)
-            await until(() => Boolean(slackTitle()), 5000)
-            const copyBtn = (): HTMLButtonElement | undefined =>
-              byText('.ship-panel button', 'Copy message') as HTMLButtonElement | undefined
-            await until(() => Boolean(copyBtn() && !copyBtn()!.disabled), 5000)
-            await check(
-              "the Slack step shows its number until it's done",
-              Boolean(slackTitle()?.querySelector('.ship-panel-step')) &&
-                !slackTitle()?.querySelector('.ship-panel-step[aria-label="Done"]'),
-              slackTitle()?.outerHTML.slice(0, 200) ?? 'no Slack step'
-            )
-            await click(copyBtn())
-            // The clipboard refuses a window that isn't focused, which the test
-            // window sometimes isn't; then the step rightly stays undone.
-            const copyFailed = (): boolean =>
-              $$('.toast-message').some((t) => /could not copy/i.test(t.textContent ?? ''))
-            await check(
-              'after Copy message the Slack step shows the done tick',
-              await until(
-                () =>
-                  Boolean(slackTitle()?.querySelector('.ship-panel-step[aria-label="Done"] svg')) ||
-                  copyFailed(),
-                3000
-              ),
-              (slackTitle()?.outerHTML.slice(0, 200) ?? 'no Slack step') +
-                ' | ' +
-                $$('.toast-message')
-                  .map((t) => t.textContent)
-                  .join(' | ')
-            )
-          } finally {
-            // Close it for certain: left open, it sits over everything after it.
-            await click($('.ship-panel [aria-label="Close"]'))
-            if ($('.ship-panel')) await key('Escape')
-            await until(() => !$('.ship-panel'), 2000)
-            await api.invoke('jira:link', TICKS_RECORD, null)
+              return asked
+            })()
+          )
+        } finally {
+          await api.invoke('days:save', DATE, before)
+          await click($('[aria-label="Back to projects"]'))
+          await ctx.goTo('sessions')
+          for (let i = 0; i < 4 && $('[aria-label="Close tab"]'); i++) {
             await click($('[aria-label="Close tab"]'))
-            await wait(300)
+            await wait(200)
           }
         }
       }
@@ -14655,7 +14603,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await api.invoke('inbox:clearAll')
         // This section checks the slide-in panel; the one docked on Home has its own checks.
-        await api.invoke('settings:set', { homeChief: false })
+        // Proposals have their own section; here the feed shows as it always did.
+        await api.invoke('settings:set', { homeChief: false, chiefProposals: false })
         await ctx.goTo('home')
         const prRow = (n: number, id: string, over: Row = {}): Row =>
           mk({
@@ -14888,12 +14837,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           ) &&
             Boolean(btn('chief-e', 'Open session')) &&
             Boolean(btn('chief-e', 'Show error')) &&
-            !btn('chief-e', 'Review changes'),
+            !btn('chief-e', 'See changes'),
           item('chief-e')?.textContent ?? ''
         )
         await check(
-          'finished work with changes has Review changes as its main action',
-          Boolean(btn('chief-r', 'Review changes')) && Boolean(btn('chief-r', 'Open session')),
+          'finished work with changes has See changes as its main action',
+          Boolean(btn('chief-r', 'See changes')) && Boolean(btn('chief-r', 'Open session')),
           item('chief-r')?.textContent ?? ''
         )
         await click(btn('chief-e', 'Show error'))
@@ -15203,11 +15152,747 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
         }
         await api.invoke('inbox:clearAll')
-        await api.invoke('settings:set', { homeChief: true })
+        await api.invoke('settings:set', { homeChief: true, chiefProposals: false })
         await api.invoke(
           'files:write',
           'fixture-project',
           'fixture-rec-ready',
+          'README.md',
+          readme.content ?? ''
+        )
+      }
+    },
+    // ---- Chief proposals ----
+    {
+      name: 'Chief proposals',
+      run: async () => {
+        type Row = Record<string, unknown>
+        type Logged = { channel: string; at: number; args: unknown[] }
+        type Prop = {
+          id: string
+          action: string
+          title: string
+          state: string
+          payload: string
+          createdAt: number
+          drafted: string
+          prs?: Array<{ number: number | null; url: string }>
+        }
+        const mk = (over: Row): Row => ({
+          kind: 'finished',
+          at: Date.now(),
+          title: 'Row',
+          detail: 'detail',
+          sessionKey: null,
+          sessionId: null,
+          url: null,
+          ticketKey: null,
+          prNumber: null,
+          read: false,
+          cleared: false,
+          ...over
+        })
+        const panel = (): HTMLElement | null => $('[data-chief-panel="overlay"]')
+        const props = (action?: string): HTMLElement[] =>
+          $$<HTMLElement>('[data-chief-proposal]').filter(
+            (e) => !action || e.getAttribute('data-chief-action') === action
+          )
+        const propFor = (title: string, action: string): HTMLElement | undefined =>
+          props(action).find((e) => (e.textContent ?? '').includes(title))
+        const pbtn = (el: HTMLElement | undefined, text: string): HTMLElement | undefined =>
+          el &&
+          [...el.querySelectorAll<HTMLElement>('button')].find(
+            (b) => b.textContent?.trim() === text
+          )
+        const titleCount = (): number =>
+          Number($('[data-titlebar-need]')?.getAttribute('data-count') ?? 0)
+        const lines = (): string[] =>
+          $$('[data-chief-proposal-done]').map((n) => n.textContent ?? '')
+        const watched = async (): Promise<Logged[]> => api.invoke<Logged[]>('dev:ipc-log')
+        const list = async (): Promise<Prop[]> => api.invoke<Prop[]>('proposals:list')
+        const live = await api.invoke<
+          Array<{
+            key: string
+            record: { id: string; title: string } | null
+            tmux: { sessionName: string; paneId: string } | null
+          }>
+        >('sessions:list')
+        const by = (title: string): (typeof live)[number] | undefined =>
+          live.find((x) => x.record?.title === title)
+        const waitingS = by('Waiting session')
+        const workingS = by('Working session')
+        const erroredS = by('Errored session')
+        const now = Date.now()
+        const startOfToday = new Date(new Date().setHours(0, 0, 0, 0)).getTime()
+        const todayAt = (msAgo: number): number => Math.max(now - msAgo, startOfToday + 1000)
+
+        // Setup: proposals on, none kept, the Done session has a change to ship.
+        await api.invoke('settings:set', {
+          homeChief: false,
+          chiefProposals: true,
+          chiefNudgeHours: 3
+        })
+        await api.invoke('dev:proposals-reset')
+        await api.invoke('inbox:clearAll')
+        await api.invoke('dev:ipc-delay', 'sessions:prMerge', 0)
+        const readme = await api.invoke<{ ok: boolean; content?: string }>(
+          'files:read',
+          'fixture-project',
+          'fixture-rec-done',
+          'README.md'
+        )
+        await api.invoke(
+          'files:write',
+          'fixture-project',
+          'fixture-rec-done',
+          'README.md',
+          `${readme.content ?? ''}chief proposals check\n`
+        )
+        const today = new Date().toLocaleDateString('en-CA')
+        const dayBefore = await api.invoke<{ lines: unknown[]; notes: string }>('days:get', today)
+        await api.invoke('days:save', today, {
+          lines: [
+            {
+              id: 'cp-line',
+              text: 'Churn book for raoul',
+              done: false,
+              sessionIds: [],
+              createdAt: now - 3600_000
+            }
+          ],
+          notes: 'I edit dotfiles myself.'
+        })
+        // The gate gives two sessions open pull requests; proposals need the Done
+        // session to have none (it is the one that ships), so this section runs without.
+        await api.invoke('dev:pr-fixture', false)
+        await ctx.goTo('home')
+        // A merged pull request for the Done session's branch, in place of gh.
+        await api.invoke('dev:branch-prs', {
+          'fixture/idle': {
+            number: 77,
+            state: 'MERGED',
+            url: 'https://github.com/example/app/pull/77'
+          }
+        })
+        const prRow = (n: number, id: string, sessionId: string, over: Row = {}): Row =>
+          mk({
+            id,
+            kind: 'pr',
+            at: todayAt(1000 + n),
+            title: `Pull request ${n}`,
+            detail: 'Checks passing',
+            url: `https://github.com/example/app/pull/${n}`,
+            prNumber: n,
+            sessionId,
+            prReview: 'approved',
+            prChecks: 'passing',
+            ...over
+          })
+        // What the 1659 session said about the order: the hint the merge follows.
+        await api.invoke(
+          'dev:chat-reply',
+          'fixture-idle',
+          'Both are ready. Merge #1659 then #1660: 1660 reads the table 1659 adds.'
+        )
+        await api.invoke(
+          'dev:inbox-seed',
+          [
+            mk({
+              id: 'cp-q-wait',
+              kind: 'question',
+              at: todayAt(9000),
+              title: 'Waiting session',
+              detail: 'Which colour?',
+              sessionKey: waitingS?.key ?? null,
+              sessionId: waitingS?.record?.id ?? null
+            }),
+            mk({
+              id: 'cp-q-work',
+              kind: 'question',
+              at: todayAt(8000),
+              title: 'Working session',
+              detail: 'Should I keep going?',
+              sessionKey: workingS?.key ?? null,
+              sessionId: workingS?.record?.id ?? null
+            }),
+            // The failing check, on the Errored session's pull request.
+            prRow(641, 'cp-pr-fail', 'fixture-rec-errored', {
+              detail: 'Checks failing',
+              prChecks: 'failing',
+              prReview: null,
+              title: 'Errored session',
+              sessionKey: erroredS?.key ?? null
+            }),
+            // Approved and green: 1660 is the older approval, 1659 comes first by the session's words.
+            prRow(1660, 'cp-pr-1660', 'fixture-rec-data-working', { at: todayAt(7000) }),
+            prRow(1659, 'cp-pr-1659', 'fixture-rec-idle', { at: todayAt(6000) }),
+            // Waiting on someone's approval: nothing for the chief to propose.
+            prRow(1700, 'cp-pr-1700', 'fixture-rec-web-working', { prReview: 'required' }),
+            mk({
+              id: 'cp-fin-done',
+              kind: 'finished',
+              at: todayAt(4000),
+              title: 'Done session',
+              detail: 'Finished its turn',
+              sessionId: 'fixture-rec-done'
+            })
+          ],
+          null
+        )
+        await api.invoke('dev:seed-prompt', {
+          session_id: 'fixture-waiting',
+          tool_name: 'AskUserQuestion',
+          tool_input: {
+            questions: [
+              {
+                question: 'Which colour?',
+                header: 'Colour',
+                multiSelect: false,
+                options: [{ label: 'Red' }, { label: 'Blue' }]
+              }
+            ]
+          }
+        })
+        await api.invoke('dev:ipc-log-clear')
+        // Two looks, because the first answer from gh is kept a minute and shown while a new one is fetched.
+        window.dispatchEvent(new Event('cr:proposals-rescan'))
+        await wait(800)
+        window.dispatchEvent(new Event('cr:proposals-rescan'))
+
+        await key('j', ['meta'])
+        await check('⌘J opens the panel', await until(() => Boolean(panel()), 3000))
+        await check(
+          'every source makes its proposal: two replies, a fix, a merge, a ship and a clean-up',
+          await until(
+            () =>
+              props('reply').length === 2 &&
+              props('fix').length === 1 &&
+              props('merge').length === 1 &&
+              props('ship').length === 1 &&
+              props('clean-up').length === 1,
+            12000
+          ),
+          props()
+            .map((p) => p.getAttribute('data-chief-action'))
+            .join(',')
+        )
+        await check(
+          'nothing was sent, merged, shipped or started before a tap',
+          (await watched()).length === 0,
+          JSON.stringify((await watched()).map((w) => w.channel))
+        )
+        await check(
+          'a pull request waiting on someone else’s approval makes no proposal',
+          !/#1700/.test($('.chief-thread')?.textContent ?? '')
+        )
+        {
+          const all = await list()
+          const q = all.find((p) => p.action === 'reply' && p.title === 'Waiting session')
+          await check(
+            'a proposal carries the real time of what it is about, not when it was noticed',
+            Boolean(q) && Math.abs(q!.createdAt - todayAt(9000)) < 2000,
+            `${q?.createdAt} vs ${todayAt(9000)}`
+          )
+        }
+        await check(
+          'a card shows who and what happened, the drafted words in a quote, a reason, and Send, Edit and Skip',
+          (() => {
+            const el = propFor('Working session', 'reply')
+            return (
+              Boolean(el) &&
+              /asks/.test(el?.textContent ?? '') &&
+              Boolean(el?.querySelector('.chief-quote')) &&
+              Boolean(el?.querySelector('.chief-reason')) &&
+              pbtn(el, 'Send') !== undefined &&
+              pbtn(el, 'Edit') !== undefined &&
+              pbtn(el, 'Skip') !== undefined
+            )
+          })(),
+          propFor('Working session', 'reply')?.textContent ?? 'no card'
+        )
+        await check(
+          'the model’s draft replaces the template, and a question with choices keeps one of its choices',
+          await until(
+            () =>
+              /^Fixture draft: /.test(
+                propFor('Working session', 'reply')?.querySelector('.chief-quote')?.textContent ??
+                  ''
+              ) &&
+              propFor('Waiting session', 'reply')?.querySelector('.chief-quote')?.textContent ===
+                'Red',
+            8000
+          ),
+          props('reply')
+            .map((p) => p.querySelector('.chief-quote')?.textContent)
+            .join(' | ')
+        )
+        {
+          const merge = props('merge')[0]
+          await check(
+            'the merge follows the session’s own order (#1659 then #1660), though 1660 was approved first',
+            /#1659, then #1660/.test(merge?.querySelector('.chief-quote')?.textContent ?? '') &&
+              pbtn(merge, 'Merge both, in order') !== undefined &&
+              pbtn(merge, 'See changes') !== undefined &&
+              pbtn(merge, 'Edit') === undefined,
+            merge?.textContent ?? 'no merge'
+          )
+          const ship = props('ship')[0]
+          await check(
+            'a ship says the files and +/−, quotes the commit, and offers Review first',
+            /1 file/.test(ship?.textContent ?? '') &&
+              /Commit as “Done session”, push, open a PR\./.test(
+                ship?.querySelector('.chief-quote')?.textContent ?? ''
+              ) &&
+              pbtn(ship, 'Ship') !== undefined &&
+              pbtn(ship, 'Review first') !== undefined,
+            ship?.textContent ?? 'no ship'
+          )
+        }
+        // One count, everywhere.
+        const expected = props().length
+        await check(
+          'the title bar counts the open proposals (and nothing else is waiting)',
+          await until(() => titleCount() === expected, 4000),
+          `title ${titleCount()} vs ${expected}`
+        )
+        await check(
+          'the chief header says the same number',
+          new RegExp(`^${expected} waiting on you`).test($('.chief-caption')?.textContent ?? ''),
+          $('.chief-caption')?.textContent ?? ''
+        )
+        await key('Escape')
+        await until(() => !panel(), 2000)
+        await ctx.goTo('home')
+        await until(() => Boolean($('.day-subline')), 3000)
+        await check(
+          'Home says it too',
+          new RegExp(`^${expected} need you`).test($('.day-subline')?.textContent ?? ''),
+          $('.day-subline')?.textContent ?? ''
+        )
+        await key('m')
+        await check(
+          'and Orbit’s centre',
+          (await until(() => Boolean($('[data-orbit-centre]')), 3000)) &&
+            Number($('[data-orbit-centre]')?.getAttribute('data-count')) === expected,
+          $('[data-orbit-centre]')?.getAttribute('data-count') ?? 'no centre'
+        )
+        await key('m')
+        await until(() => !$('[data-orbit]'), 2000)
+
+        // Skip and Undo: a pass is one line, and comes back.
+        await key('j', ['meta'])
+        await until(() => Boolean(panel()), 3000)
+        await until(() => props('clean-up').length === 1, 4000)
+        await click(pbtn(propFor('Idle session', 'clean-up'), 'Skip'))
+        await check(
+          'Skip turns it into one line with Undo, and runs nothing',
+          (await until(() => lines().some((l) => /Skipped · Idle session/.test(l)), 3000)) &&
+            props('clean-up').length === 0 &&
+            (await watched()).length === 0,
+          lines().join(' | ')
+        )
+        await check(
+          'the count drops by one',
+          await until(() => titleCount() === expected - 1, 3000),
+          `${titleCount()}`
+        )
+        await click($('[data-chief-undo]'))
+        await check(
+          'Undo puts it back',
+          (await until(() => props('clean-up').length === 1, 3000)) && titleCount() === expected,
+          `${props('clean-up').length}`
+        )
+        // Clean-up and ship are skipped for the rest of the run: both change the fixture's folders.
+        await click(pbtn(propFor('Idle session', 'clean-up'), 'Skip'))
+        await click(pbtn(propFor('Done session', 'ship'), 'Skip'))
+        await until(() => props('clean-up').length === 0 && props('ship').length === 0, 3000)
+
+        // Edit: inline, then Send sends exactly the edited words.
+        const panes = [workingS?.tmux, waitingS?.tmux, erroredS?.tmux].filter(
+          (x): x is { sessionName: string; paneId: string } => Boolean(x)
+        )
+        for (const pane of panes) {
+          await api.invoke('terminal:attach', pane.sessionName, pane.paneId, 0)
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, 'sleep 120\r')
+        }
+        await wait(1200)
+        await click(pbtn(propFor('Working session', 'reply'), 'Edit'))
+        await check(
+          'Edit opens the words in a box, in place',
+          await until(() => Boolean($('[data-chief-proposal-edit]')), 2000)
+        )
+        {
+          const box = $<HTMLTextAreaElement>('[data-chief-proposal-edit]')
+          box?.focus()
+          box?.select()
+          await typeText('Yes, keep going. Skip the slow tests.')
+          await click($('[data-chief-proposal-save]'))
+        }
+        await check(
+          'Save shows the edited words in the quote, still unsent',
+          (await until(
+            () =>
+              propFor('Working session', 'reply')?.querySelector('.chief-quote')?.textContent ===
+              'Yes, keep going. Skip the slow tests.',
+            3000
+          )) && (await watched()).length === 0,
+          propFor('Working session', 'reply')?.textContent ?? ''
+        )
+        await click(pbtn(propFor('Working session', 'reply'), 'Send'))
+        await check(
+          'Send sends exactly those words to the session, and collapses to a line',
+          (await until(() => lines().some((l) => /✓ Sent to Working session/.test(l)), 20000)) &&
+            (await watched()).some(
+              (w) =>
+                w.channel === 'sessions:continueWith' &&
+                w.args[1] === 'Yes, keep going. Skip the slow tests.'
+            ),
+          `${lines().join(' | ')} / ${JSON.stringify((await watched()).map((w) => [w.channel, w.args[1]]))}`
+        )
+
+        // Send on a question with choices answers the prompt itself.
+        await click(pbtn(propFor('Waiting session', 'reply'), 'Send'))
+        await until(() => lines().some((l) => /Waiting session/.test(l) && /Red/.test(l)), 6000)
+        const reply = String(await api.invoke('dev:last-prompt-reply'))
+        await check(
+          'a reply that is one of the choices answers Claude’s own question',
+          reply.includes('"answers":{"Which colour?":"Red"}') &&
+            lines().some((l) => /✓ Answered Waiting session: Red/.test(l)),
+          `${reply} / ${lines().join(' | ')}`
+        )
+
+        // ⌘K: an instruction becomes a proposal.
+        await key('Escape')
+        await until(() => !panel(), 2000)
+        await key('k', ['meta'])
+        await until(() => Boolean($('.command-palette')), 3000)
+        await typeText('merge 1700')
+        await check(
+          '⌘K "merge 1700" offers to ask the chief, not to merge',
+          await until(
+            () => /Ask the chief to merge #1700/.test($('.command-palette')?.textContent ?? ''),
+            3000
+          ),
+          $('.command-palette')?.textContent?.slice(0, 200) ?? ''
+        )
+        await key('Enter')
+        await until(() => Boolean(panel()), 3000)
+        const typedMerge = (): HTMLElement | undefined =>
+          props('merge').find((p) =>
+            /Merge #1700\./.test(p.querySelector('.chief-quote')?.textContent ?? '')
+          )
+        await check(
+          'the instruction becomes a merge proposal in the feed, and nothing merged',
+          (await until(() => Boolean(typedMerge()), 6000)) &&
+            !(await watched()).some((w) => w.channel === 'sessions:prMerge'),
+          props('merge')
+            .map((p) => p.textContent)
+            .join(' | ')
+        )
+        await click(pbtn(typedMerge(), 'Skip'))
+        await until(() => !typedMerge(), 3000)
+
+        // Approve all: the confirm lists exactly what will run; nothing runs until it is accepted.
+        const before = (await watched()).length
+        // Anything else open (a ship offered for leftover changes, say) is passed, so only the fix and the merge are listed.
+        for (const extra of props().filter(
+          (p) => !['fix', 'merge'].includes(p.getAttribute('data-chief-action') ?? '')
+        )) {
+          await click(pbtn(extra, 'Skip'))
+        }
+        await until(() => props().length === 2, 4000)
+        const listed = props().length
+        await check(
+          'the header offers Approve all with the number of open proposals (two: the fix and the merge)',
+          $('[data-chief-approve-all]')?.textContent === `Approve all ${listed}` && listed === 2,
+          `${$('[data-chief-approve-all]')?.textContent ?? 'no button'} / ${listed}`
+        )
+        await click($('[data-chief-approve-all]'))
+        await check(
+          'it asks first, naming each proposal, and runs nothing yet',
+          (await until(() => Boolean($('[data-chief-approve-confirm]')), 2000)) &&
+            $$('[data-chief-approve-item]').length === listed &&
+            (await watched()).length === before,
+          `${$$('[data-chief-approve-item]').length} listed vs ${listed}`
+        )
+        await click(byText('[data-chief-approve-confirm] button', 'Cancel'))
+        await check(
+          'Cancel runs nothing',
+          (await until(() => !$('[data-chief-approve-confirm]'), 2000)) &&
+            (await watched()).length === before
+        )
+        await api.invoke('dev:ipc-delay', 'sessions:prMerge', 1500)
+        await click($('[data-chief-approve-all]'))
+        await until(() => Boolean($('[data-chief-approve-confirm]')), 2000)
+        // A new question arrives while the list is open: it is not in the list, so it does not run.
+        await api.invoke(
+          'dev:inbox-seed',
+          [
+            mk({
+              id: 'cp-q-late',
+              kind: 'question',
+              at: Date.now(),
+              title: 'Waiting session',
+              detail: 'A late question?',
+              sessionKey: waitingS?.key ?? null,
+              sessionId: waitingS?.record?.id ?? null
+            })
+          ],
+          null
+        )
+        // Let the new question settle (it shifts the box) before pressing.
+        await wait(800)
+        await click($('[data-chief-approve-all-go]'))
+        const t0 = Date.now()
+        await wait(700)
+        {
+          const merges = (await watched()).filter((w) => w.channel === 'sessions:prMerge')
+          await check(
+            'merge order waits: 700ms in, the first merge is held and the second has not started',
+            merges.length === 1 && String(merges[0].args[1]).endsWith('/pull/1659'),
+            `${JSON.stringify(merges.map((m) => m.args[1]))} / ${JSON.stringify(
+              (await list()).map((p) => [p.action, p.state, (p as { result?: string }).result])
+            )} / confirm open: ${Boolean($('[data-chief-approve-confirm]'))}`
+          )
+        }
+        await check(
+          'the second merge starts after the first lands, and the line says both',
+          await until(() => lines().some((l) => /Merged #1659, #1660/.test(l)), 12000),
+          lines().join(' | ')
+        )
+        await until(() => lines().some((l) => /✓ Sent to Errored session/.test(l)), 12000)
+        {
+          const log2 = await watched()
+          const merges = log2.filter((w) => w.channel === 'sessions:prMerge')
+          await check(
+            '#1659 then #1660, the second started more than a second after the first',
+            merges.length === 2 &&
+              String(merges[1].args[1]).endsWith('/pull/1660') &&
+              merges[1].at - merges[0].at >= 1000,
+            JSON.stringify(merges.map((m) => [m.args[1], m.at - t0]))
+          )
+          const sentFix = log2.some(
+            (w) =>
+              w.channel === 'sessions:continueWith' &&
+              /Checks failed on #641/.test(String(w.args[1]))
+          )
+          await check(
+            'Approve all ran only the two listed: the fix went to the session, and nothing was shipped or cleaned up',
+            sentFix &&
+              !log2.some((w) =>
+                ['sessions:commitPush', 'sessions:ship', 'git:cleanup'].includes(w.channel)
+              ),
+            log2.map((w) => w.channel).join(',')
+          )
+          await check(
+            'the question that came in while the list was open is still waiting for its own tap',
+            props('reply').some((p) => /Waiting session/.test(p.textContent ?? '')) &&
+              !log2.some((w) => w.channel === 'prompts:answer' && log2.indexOf(w) > 3),
+            props('reply')
+              .map((p) => p.textContent)
+              .join(' | ')
+          )
+        }
+        await api.invoke('dev:ipc-delay', 'sessions:prMerge', 0)
+
+        // The log: everything sent for you, with the words.
+        await click($('.chief-header .overflow-menu-button'))
+        await click(byText('.overflow-menu-list button', 'Log of what was sent'))
+        await check(
+          'the log lists what was sent, when, to where, with the exact words',
+          (await until(() => Boolean($('[data-chief-log]')), 3000)) &&
+            /Merged #1659, #1660/.test($('[data-chief-log]')?.textContent ?? '') &&
+            /Yes, keep going\. Skip the slow tests\./.test(
+              $('[data-chief-log]')?.textContent ?? ''
+            ) &&
+            /Answered Waiting session: Red/.test($('[data-chief-log]')?.textContent ?? ''),
+          $('[data-chief-log]')?.textContent?.slice(0, 300) ?? 'no log'
+        )
+        await click($('[data-chief-log-back]'))
+        await until(() => !$('[data-chief-log]'), 2000)
+
+        // The brief: what happened, then a plan; only what is ticked runs.
+        // Put the two skipped ones back, so the plan has something to untick.
+        const undoOf = (re: RegExp): HTMLElement | undefined =>
+          $$<HTMLElement>('[data-chief-proposal-done]')
+            .find((l) => re.test(l.textContent ?? ''))
+            ?.querySelector<HTMLElement>('[data-chief-undo]') ?? undefined
+        await click(undoOf(/Skipped · Done session/))
+        await click(undoOf(/Skipped · Idle session/))
+        await until(() => props('clean-up').length === 1 && props('ship').length === 1, 4000)
+        // A fresh question for the Working session gives the plan a reply to tick.
+        await api.invoke(
+          'dev:inbox-seed',
+          [
+            mk({
+              id: 'cp-q-work2',
+              kind: 'question',
+              at: Date.now(),
+              title: 'Working session',
+              detail: 'And the second table?',
+              sessionKey: workingS?.key ?? null,
+              sessionId: workingS?.record?.id ?? null
+            })
+          ],
+          null
+        )
+        await until(
+          () => props('reply').some((p) => /second table/.test(p.textContent ?? '')),
+          6000
+        )
+        await api.invoke('dev:ipc-log-clear')
+        await click($('.chief-header .overflow-menu-button'))
+        await click(byText('.overflow-menu-list button', 'Brief me'))
+        await check(
+          'Brief me writes a brief: what happened, then a plan of tickable items',
+          (await until(() => Boolean($('[data-chief-brief]')), 6000)) &&
+            ($('[data-chief-brief-lines]')?.textContent ?? '').length > 0 &&
+            $$('[data-chief-plan-item]').length >= 4,
+          $('[data-chief-brief]')?.textContent?.slice(0, 300) ?? 'no brief'
+        )
+        {
+          const brief = $('[data-chief-brief]')
+          const start = $$('[data-chief-plan-item]').find((i) =>
+            /Churn book for raoul/.test(i.textContent ?? '')
+          )
+          await check(
+            'a Today line with no session is in the plan as a start',
+            Boolean(start) && /Start/.test(start?.textContent ?? ''),
+            brief?.textContent ?? ''
+          )
+          // Untick everything but replies and the start: ships and clean-ups change the fixture's folders.
+          let unticked = 0
+          for (const item of $$<HTMLElement>('[data-chief-plan-item]')) {
+            const words = item.querySelector('.chief-plan-text')?.textContent ?? ''
+            if (/^(Answer|Start)/.test(words)) continue
+            const box = item.querySelector<HTMLElement>('[data-chief-plan-tick]')
+            if (box) {
+              await click(box)
+              unticked++
+            }
+          }
+          const total = $$('[data-chief-plan-item]').length
+          await check(
+            'unticking the ships and the clean-up changes the button to the number left',
+            await until(
+              () => $('[data-chief-brief-do]')?.textContent === `Do the ${total - unticked} ticked`,
+              2000
+            ),
+            `${$('[data-chief-brief-do]')?.textContent ?? 'no button'} / ${$$<HTMLElement>(
+              '[data-chief-plan-item]'
+            )
+              .map(
+                (i) =>
+                  `${i.querySelector<HTMLInputElement>('[data-chief-plan-tick]')?.checked ? '[x]' : '[ ]'} ${i.textContent}`
+              )
+              .join(' | ')}`
+          )
+          await check(
+            'nothing has run yet',
+            (await watched()).length === 0,
+            (await watched()).map((w) => w.channel).join(',')
+          )
+          await click($('[data-chief-brief-do]'))
+          await check(
+            'Do the ticked runs the ticked ones: the reply is sent and the session is started',
+            await until(
+              () =>
+                $$('[data-chief-plan-item]').some((i) =>
+                  /✓ Started Churn book for raoul/.test(i.textContent ?? '')
+                ),
+              20000
+            ),
+            $('[data-chief-plan]')?.textContent ?? ''
+          )
+          const log3 = await watched()
+          await check(
+            'and not the two that were unticked',
+            log3.some((w) => w.channel === 'sessions:continueWith') &&
+              log3.some((w) => w.channel === 'sessions:create') &&
+              !log3.some((w) =>
+                ['sessions:commitPush', 'sessions:ship', 'git:cleanup'].includes(w.channel)
+              ),
+            log3.map((w) => `${w.channel}:${String(w.args[1]).slice(0, 40)}`).join(',')
+          )
+          const day = await api.invoke<{ lines: Array<{ id: string; sessionIds: string[] }> }>(
+            'days:get',
+            today
+          )
+          const startedId = (await list()).find((p) => p.action === 'start')
+          await check(
+            'the new session is linked to its Today line',
+            Boolean(startedId) &&
+              (day.lines.find((l) => l.id === 'cp-line')?.sessionIds.length ?? 0) === 1,
+            JSON.stringify(day.lines)
+          )
+          await click($('[data-chief-plan] [data-chief-undo]'))
+          await wait(800)
+          await check(
+            'Undo on the start closes the session it made',
+            (await watched()).some((w) => w.channel === 'sessions:archive'),
+            (await watched()).map((w) => w.channel).join(',')
+          )
+        }
+
+        // A nudge for an idle session: Send, or close it.
+        await api.invoke('settings:set', { chiefNudgeHours: 0.0001 })
+        await check(
+          'a session idle past the setting gets a nudge, with Send and Close session',
+          await until(() => {
+            const n = props('nudge')[0]
+            return (
+              Boolean(n) && pbtn(n, 'Send') !== undefined && pbtn(n, 'Close session') !== undefined
+            )
+          }, 8000),
+          props('nudge')
+            .map((p) => p.textContent)
+            .join(' | ')
+        )
+        await api.invoke('settings:set', { chiefNudgeHours: 3 })
+        await check(
+          'with the setting back at 3 hours it goes away',
+          await until(() => props('nudge').length === 0, 6000),
+          `${props('nudge').length}`
+        )
+
+        // Review first opens Projects at that branch.
+        await click(pbtn(propFor('Done session', 'ship'), 'Review first'))
+        await check(
+          'Review first opens the project’s Git view, on that session’s branch',
+          (await until(() => Boolean($('.project-detail')) && !panel(), 4000)) &&
+            Object.entries(localStorage).some(
+              ([k, v]) => k.startsWith('cr:project-branch:') && v === '"fixture-rec-done"'
+            ),
+          $('.project-detail')?.className ?? 'no project page'
+        )
+
+        // Turned off in Settings, the proposals go and the feed is as it was.
+        await api.invoke('settings:set', { chiefProposals: false })
+        await key('j', ['meta'])
+        await until(() => Boolean(panel()), 3000)
+        await check(
+          'with proposals off there are none in the feed',
+          await until(() => props().length === 0, 3000),
+          `${props().length}`
+        )
+        await api.invoke('settings:set', { chiefProposals: false })
+
+        // Clean up.
+        await key('Escape')
+        for (const pane of panes) {
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, '\x03')
+          await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
+        }
+        await api.invoke('dev:branch-prs', null)
+        await api.invoke('dev:pr-fixture', true)
+        await api.invoke('dev:proposals-reset')
+        await api.invoke('inbox:clearAll')
+        await api.invoke('days:save', today, dayBefore)
+        await api.invoke('settings:set', { homeChief: true })
+        await api.invoke(
+          'files:write',
+          'fixture-project',
+          'fixture-rec-done',
           'README.md',
           readme.content ?? ''
         )

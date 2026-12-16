@@ -1,4 +1,4 @@
-import { app, ipcMain, type BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { createHash } from 'crypto'
 import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
@@ -38,6 +38,37 @@ function exitWithCode(code: number): void {
     app.exit(code)
   })
   app.quit()
+}
+
+// Which actions a check watches: every IPC that sends, merges, ships, cleans up
+// or starts something. Recorded with the time main began running it, so a check
+// can say "nothing fired before the tap" and "the second merge waited".
+const WATCHED = new Set([
+  'sessions:prMerge',
+  'sessions:continueWith',
+  'sessions:ship',
+  'sessions:commitPush',
+  'sessions:create',
+  'sessions:archive',
+  'git:cleanup',
+  'prompts:answer',
+  'chat:send'
+])
+const invokeLog: { channel: string; at: number; args: unknown[] }[] = []
+const invokeDelay = new Map<string, number>()
+
+/** Wraps ipcMain.handle so watched channels are logged. Call before any handler is registered. */
+export function installInvokeLog(): void {
+  const original = ipcMain.handle.bind(ipcMain)
+  ipcMain.handle = ((channel: string, listener: Parameters<typeof ipcMain.handle>[1]) =>
+    original(channel, async (evt, ...args) => {
+      if (WATCHED.has(channel)) {
+        invokeLog.push({ channel, at: Date.now(), args })
+        const wait = invokeDelay.get(channel) ?? 0
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+      }
+      return listener(evt, ...args)
+    })) as typeof ipcMain.handle
 }
 
 /** Fixture transcripts moved aside by dev:hide-transcript, by session id. */
@@ -107,6 +138,46 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     })
     return true
   })
+  // Which branches have which pull request, in place of gh (null puts gh back).
+  ipcMain.handle('dev:branch-prs', async (_evt, prs: unknown) => {
+    const { setFixtureBranchPrs } = await import('../exec/git')
+    setFixtureBranchPrs(prs && typeof prs === 'object' ? (prs as Record<string, never>) : null)
+    const { forgetWorktreePrCache } = await import('../ipc')
+    const { getState } = await import('../store/store')
+    for (const project of getState().projects) forgetWorktreePrCache(project.id)
+    return true
+  })
+  // Starts the chief's proposals over: none kept.
+  ipcMain.handle('dev:proposals-reset', async () => {
+    const { mutate } = await import('../store/store')
+    mutate((d) => {
+      d.proposals = []
+    })
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('proposals:changed', [])
+    return true
+  })
+  // Turns the gate's stand-in pull requests off for a section that needs sessions without any.
+  const prFixture = process.env.CR_PR_FIXTURE
+  ipcMain.handle('dev:pr-fixture', (_evt, on: boolean) => {
+    // Off: no session has a stand-in pull request, but merge and ship stay faked.
+    if (on && prFixture) {
+      process.env.CR_PR_FIXTURE = prFixture
+      delete process.env.CR_SHIP_FIXTURE
+    } else {
+      delete process.env.CR_PR_FIXTURE
+      process.env.CR_SHIP_FIXTURE = '1'
+    }
+    return true
+  })
+  ipcMain.handle('dev:ipc-log', () => invokeLog)
+  ipcMain.handle('dev:ipc-log-clear', () => {
+    invokeLog.length = 0
+    return true
+  })
+  ipcMain.handle('dev:ipc-delay', (_evt, channel: string, ms: number) => {
+    invokeDelay.set(String(channel), Number(ms) || 0)
+    return true
+  })
   ipcMain.handle('dev:jira-sprint-patch', async (_evt, id: number, patch: object) => {
     const { fixtureSprintPatch } = await import('../exec/jira')
     return fixtureSprintPatch(id, patch)
@@ -123,6 +194,14 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
   ipcMain.handle('dev:jira-filler', async (_evt, count: number) => {
     const { fixtureFiller } = await import('../exec/jira')
     return fixtureFiller(Number(count) || 0)
+  })
+  // A page check saves the window as it stands, to .dev/shots/<name>.png.
+  ipcMain.handle('dev:capture', async (_evt, name: string) => {
+    const dir = join(process.cwd(), '.dev', 'shots')
+    await mkdir(dir, { recursive: true })
+    const image = await win.webContents.capturePage()
+    await writeFile(join(dir, `${String(name).replace(/[^\w-]/g, '')}.png`), image.toPNG())
+    return true
   })
   ipcMain.handle('dev:input', (_evt, input: Electron.InputEvent) => {
     win.webContents.sendInputEvent(input as Parameters<typeof win.webContents.sendInputEvent>[0])

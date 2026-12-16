@@ -428,7 +428,7 @@ export function TermChief({
         break
       case 'r':
         if (selected?.kind !== 'ready') return
-        ui.openReview()
+        ui.openReview(selected)
         break
       case 'p':
         if (!selected?.url) return
@@ -529,10 +529,10 @@ export function TermChief({
                     className="term-key-button"
                     onClick={(e) => {
                       e.stopPropagation()
-                      ui.openReview()
+                      ui.openReview(item)
                     }}
                   >
-                    [r] review
+                    [r] changes
                   </button>
                 )}
                 {item.url && (

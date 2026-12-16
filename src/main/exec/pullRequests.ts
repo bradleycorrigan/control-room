@@ -24,15 +24,24 @@ export async function pullRequestFor(
   // The fixture has no GitHub remote; CR_PR_FIXTURE names the one fixture
   // session that "has" a PR, so the gate can drive the offer.
   if (!app.isPackaged && process.env.CR_PR_FIXTURE) {
-    return process.env.CR_PR_FIXTURE === recordId
-      ? {
-          number: 42,
-          url: 'https://github.com/example/fixture/pull/42',
-          title: 'Fixture pull request',
-          state: 'OPEN',
-          isDraft: false
-        }
-      : null
+    // The ready session's #42 has a failed check; the done session's #43 is approved and green.
+    if (process.env.CR_PR_FIXTURE === recordId)
+      return {
+        number: 42,
+        url: 'https://github.com/example/fixture/pull/42',
+        title: 'Fixture pull request',
+        state: 'OPEN',
+        isDraft: false
+      }
+    if (recordId === 'fixture-rec-done')
+      return {
+        number: 43,
+        url: 'https://github.com/example/fixture/pull/43',
+        title: 'Retry failed payments',
+        state: 'OPEN',
+        isDraft: false
+      }
+    return null
   }
   if (!branch) return null
   // Two parts of a session asking at once (the header and the ship panel)

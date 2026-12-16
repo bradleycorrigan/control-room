@@ -361,6 +361,7 @@ const PAGE_SHARDS = [
     'Switching',
     'Home',
     'Home: layouts and looks',
+    'Home: leftovers',
     'Orbit',
     'Composer tab group',
     'Sidebar',

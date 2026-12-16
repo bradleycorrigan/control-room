@@ -45,6 +45,11 @@ interface Options {
  * "Mark as unread" / "Mark as read". Every session gets it, with a record or
  * without, so it is exported for the rows that build their own menu.
  */
+/** Asks App to open Projects on this session's branch: its changes, commits and pull request. */
+export function seeChanges(recordId: string): void {
+  window.dispatchEvent(new CustomEvent('cr:see-changes', { detail: recordId }))
+}
+
 /** Asks App to open a session in a tab, from wherever its menu was used. */
 function openSessionTab(key: string): void {
   window.dispatchEvent(new CustomEvent('cr:open-session', { detail: key }))
@@ -304,6 +309,16 @@ export function useSessionActions({
         : 'Its terminal isn’t attached yet'
     return [
       // Work on it.
+      ...(record.deletedAt || record.investigation
+        ? []
+        : [
+            {
+              label: 'See changes',
+              icon: 'FileDiff',
+              group: 'work',
+              onClick: () => seeChanges(record.id)
+            } satisfies SessionCardAction
+          ]),
       {
         label: `Open in ${editor}`,
         icon: 'FolderOpen',

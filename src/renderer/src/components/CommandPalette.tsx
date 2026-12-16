@@ -25,6 +25,7 @@ import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
 import { relativeTime } from '../lib/format-time'
 import { needsYou } from '../lib/needsYou'
 import { parseTicketRequest } from '../../../main/engine/chiefLogic'
+import { parseMergeRequest } from '../../../main/engine/proposals'
 import { matchRanges, matchScore, shortcutKeys, splitByRanges } from '../lib/paletteMatch'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
@@ -66,7 +67,8 @@ interface Props {
   /** ⌘↵ on a session: opens it as a tab without leaving where you are. */
   onOpenInBackground?: (liveKey: string) => void
   /** Opens the Review page. */
-  onOpenReview?: () => void
+  /** Opens the session's branch in Projects, by its record id. */
+  onSeeChanges?: (recordId: string) => void
   /** Closes a session's tab. */
   onCloseTab?: (liveKey: string) => void
   /** Sends "make a ticket for …" to the chief and opens it, so the draft shows. */
@@ -242,7 +244,7 @@ export default function CommandPalette({
   onAskChiefTicket,
   onSelectBranch,
   onOpenInBackground,
-  onOpenReview,
+  onSeeChanges,
   onCloseTab
 }: Props): React.JSX.Element | null {
   const [query, setQuery] = useState('')
@@ -937,6 +939,23 @@ export default function CommandPalette({
     }
   }, [onAskChiefTicket, themeMode, messagesMode, commandsOnly, launchpad, searchTerm])
 
+  // "merge 552 and 641" becomes a proposal in the chief's feed, to approve there.
+  const mergeAskItem = useMemo<PaletteItem | null>(() => {
+    if (!onAskChiefTicket || themeMode || messagesMode || commandsOnly || launchpad) return null
+    const numbers = parseMergeRequest(searchTerm)
+    if (!numbers) return null
+    return {
+      id: 'ask:merge',
+      section: 'ask',
+      icon: KIND_ICON.ask,
+      tone: 'var(--accent)',
+      label: `Ask the chief to merge ${numbers.map((n) => `#${n}`).join(', then ')}`,
+      sublabel: 'Drafts a proposal for you to approve',
+      searchText: searchTerm,
+      run: () => onAskChiefTicket(searchTerm)
+    }
+  }, [onAskChiefTicket, themeMode, messagesMode, commandsOnly, launchpad, searchTerm])
+
   const askItem = useMemo<PaletteItem | null>(() => {
     if (!wantsAsk || searchTerm.length < 2) return null
     return {
@@ -1032,7 +1051,12 @@ export default function CommandPalette({
     if (messagesMode) return messageItems
     const all = themeMode
       ? filtered
-      : [...(ticketAskItem ? [ticketAskItem] : []), ...(askItem ? [askItem] : []), ...matchesBase]
+      : [
+          ...(ticketAskItem ? [ticketAskItem] : []),
+          ...(mergeAskItem ? [mergeAskItem] : []),
+          ...(askItem ? [askItem] : []),
+          ...matchesBase
+        ]
     const narrowed =
       activeFilter === 'all'
         ? all
@@ -1054,6 +1078,7 @@ export default function CommandPalette({
     filtered,
     askItem,
     ticketAskItem,
+    mergeAskItem,
     matchesBase,
     activeFilter,
     ticketItem
@@ -1127,8 +1152,10 @@ export default function CommandPalette({
       list.push({ id: 'open', label: 'Open', keys: '↵', run: current.run })
       if (current.runBackground)
         list.push({ id: 'tab', label: 'Open in new tab', keys: '⌘↵', run: current.runBackground })
-      if (onOpenReview && (s.status === 'ready' || s.status === 'done'))
-        list.push({ id: 'review', label: 'Review', run: onOpenReview })
+      if (onSeeChanges && s.record && !s.record.investigation && s.record.branch) {
+        const recordId = s.record.id
+        list.push({ id: 'changes', label: 'See changes', run: () => onSeeChanges(recordId) })
+      }
       const linked = s.record ? ticketLinks[s.record.id] : undefined
       if (linked)
         list.push({ id: 'ticket', label: `Open ${linked}`, run: () => onSelectTicket(linked) })
@@ -1148,7 +1175,7 @@ export default function CommandPalette({
       list.push({ id: 'open', label: 'Open at this message', keys: '↵', run: current.run })
     }
     return list
-  }, [current, onOpenReview, onCloseTab, openTabKeys, ticketLinks, onSelectTicket])
+  }, [current, onSeeChanges, onCloseTab, openTabKeys, ticketLinks, onSelectTicket])
 
   if (!open) return null
 
@@ -1384,9 +1411,9 @@ export default function CommandPalette({
               sessions={sessions}
               onOpen={() => current && runItem(current)}
               onReview={
-                onOpenReview
+                onSeeChanges && current?.session?.record?.branch
                   ? () => {
-                      onOpenReview()
+                      onSeeChanges(current.session!.record!.id)
                       onClose()
                     }
                   : undefined

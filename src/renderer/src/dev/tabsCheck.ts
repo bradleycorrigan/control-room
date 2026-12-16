@@ -414,8 +414,8 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   // --- pinning, colour and groups
   {
     const menuItem = (label: string): HTMLElement | null =>
-      [...document.querySelectorAll<HTMLElement>('.cr-tab-menu .cr-popover-item')].find(
-        (b) => (b.textContent ?? '').trim().startsWith(label)
+      [...document.querySelectorAll<HTMLElement>('.cr-tab-menu .cr-popover-item')].find((b) =>
+        (b.textContent ?? '').trim().startsWith(label)
       ) ?? null
     const tabMenu = async (tab: HTMLElement | undefined, label: string): Promise<boolean> => {
       await click(tab ?? null, 'right')

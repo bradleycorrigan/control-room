@@ -32,6 +32,8 @@ export function useProjectBranches(
   prs: Record<string, WorktreePullRequest>
   cleaning: boolean
   cleanUp: (sessionId: string) => Promise<void>
+  /** Reads the branches' pull requests again, after one changed. */
+  refreshPrs: () => void
   confirmNode: React.ReactNode
 } {
   const { pushToast, onSessionsChanged, onCleaned } = opts
@@ -41,6 +43,7 @@ export function useProjectBranches(
   const [prs, setPrs] = useState<Record<string, WorktreePullRequest>>({})
   const [confirmNode, confirm] = useConfirm()
   const [cleaning, setCleaning] = useState(false)
+  const [prTick, setPrTick] = useState(0)
 
   // The branches load after the rest of the page; PR states fill in after
   // that, because gh can take seconds.
@@ -63,7 +66,7 @@ export function useProjectBranches(
     return () => {
       cancelled = true
     }
-  }, [projectId])
+  }, [projectId, prTick])
 
   // Closes out a session's worktree and branch, after saying exactly what goes.
   const cleanUp = useCallback(
@@ -168,5 +171,6 @@ export function useProjectBranches(
     [branches, cleaning, confirm, onCleaned, onSessionsChanged, projectId, prs, pushToast]
   )
 
-  return { branches, prs, cleaning, cleanUp, confirmNode }
+  const refreshPrs = useCallback(() => setPrTick((n) => n + 1), [])
+  return { branches, prs, cleaning, cleanUp, refreshPrs, confirmNode }
 }

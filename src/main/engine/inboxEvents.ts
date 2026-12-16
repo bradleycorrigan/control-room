@@ -223,3 +223,71 @@ export function prune(items: InboxItem[], now: number): InboxItem[] {
     .sort((a, b) => b.at - a.at)
     .slice(0, 400)
 }
+
+/** The kinds that are one session's current state: a session shows once, as its newest of these. */
+const STATE_KINDS = new Set<InboxKind>(['finished', 'question', 'failed', 'pr'])
+/** The same session and kind this close together is one event noticed twice. */
+export const DUPLICATE_WINDOW_MS = 10_000
+
+/** Who a row is about, for counting each session once. */
+export const rowOwner = (i: Pick<InboxItem, 'id' | 'sessionId' | 'sessionKey'>): string =>
+  i.sessionId ?? i.sessionKey ?? i.id
+
+const sameSession = (a: InboxItem, b: InboxItem): boolean =>
+  (a.sessionId !== null && a.sessionId === b.sessionId) ||
+  (a.sessionKey !== null && a.sessionKey === b.sessionKey)
+
+/**
+ * Adds new rows so each session appears once, with its latest state. A new
+ * row replaces that session's older rows, unless it is older itself. A row
+ * for the same session and kind within a few seconds of one already there is
+ * dropped. Rows that are not about a session (tickets) are added as they are.
+ */
+export function mergeRows(existing: InboxItem[], fresh: InboxItem[]): InboxItem[] {
+  let rows = [...existing]
+  for (const f of [...fresh].sort((a, b) => a.at - b.at)) {
+    if (rows.some((r) => r.id === f.id)) continue
+    const about = STATE_KINDS.has(f.kind) && (f.sessionId !== null || f.sessionKey !== null)
+    if (about) {
+      if (
+        rows.some(
+          (r) =>
+            !r.cleared &&
+            r.kind === f.kind &&
+            sameSession(r, f) &&
+            Math.abs(r.at - f.at) <= DUPLICATE_WINDOW_MS
+        )
+      )
+        continue
+      const newer = rows.some(
+        (r) => !r.cleared && STATE_KINDS.has(r.kind) && sameSession(r, f) && r.at > f.at
+      )
+      if (newer) continue
+      rows = rows.filter((r) => r.cleared || !(STATE_KINDS.has(r.kind) && sameSession(r, f)))
+    }
+    rows.push(f)
+  }
+  return rows
+}
+
+/** Unread rows, counted by session: three unread turns of one session are one. */
+export function unreadCount(items: InboxItem[]): number {
+  return new Set(items.filter((i) => !i.cleared && !i.read).map(rowOwner)).size
+}
+
+/** Opening a session reads its rows. True when any changed. */
+export function readRowsOfSession(
+  items: InboxItem[],
+  sessionKey: string,
+  sessionId: string | null
+): boolean {
+  let any = false
+  for (const i of items) {
+    if (i.read) continue
+    if (i.sessionKey === sessionKey || (sessionId && i.sessionId === sessionId)) {
+      i.read = true
+      any = true
+    }
+  }
+  return any
+}

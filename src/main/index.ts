@@ -19,7 +19,12 @@ import { checkRequiredBinaries } from './exec/run'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
-import { isBackgroundRun, isScreenshotMode, runScreenshotFlow } from './dev/screenshot'
+import {
+  installInvokeLog,
+  isBackgroundRun,
+  isScreenshotMode,
+  runScreenshotFlow
+} from './dev/screenshot'
 import { wireUiZoom } from './uiZoom'
 
 // Must run before app is ready — pins the data dir to the name in the plan
@@ -51,6 +56,7 @@ app.setPath(
 if (isBackgroundRun) app.dock?.hide()
 
 if (isScreenshotMode) {
+  installInvokeLog()
   app.commandLine.appendSwitch('disable-background-timer-throttling')
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')

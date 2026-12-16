@@ -5,6 +5,9 @@ import {
   type PrSnapshot,
   type TicketSnapshot,
   sessionEvents,
+  mergeRows,
+  readRowsOfSession,
+  unreadCount,
   ticketEvents,
   type InboxItem,
   type SessionSnapshot
@@ -191,5 +194,63 @@ check(
   'the digest ignores what came before you left',
   digestLines([row({ at: 100 })], 1000).length === 0
 )
+
+// One row per session
+{
+  const turn = (at: number, detail = 'Finished its turn'): InboxItem =>
+    sessionEvents([snap('a', 'working')], [{ ...snap('a', 'ready', detail), at }], at + 1000)[0]
+  let rows: InboxItem[] = []
+  for (const at of [100_000, 200_000, 300_000]) rows = mergeRows(rows, [turn(at)])
+  check('three turns of one session are one row', rows.length === 1, String(rows.length))
+  check('and it is the newest', rows[0]?.at === 300_000)
+  const asked = sessionEvents(
+    [snap('a', 'working')],
+    [{ ...snap('a', 'needs_attention', 'Which?'), at: 400_000 }],
+    401_000
+  )
+  rows = mergeRows(rows, asked)
+  check(
+    'a question replaces the finished row: latest state wins',
+    rows.length === 1 && rows[0].kind === 'question',
+    rows.map((r) => r.kind).join(',')
+  )
+  check(
+    'an older event arriving late does not replace a newer row',
+    mergeRows(rows, [turn(100_000)]).length === 1 &&
+      mergeRows(rows, [turn(100_000)])[0].kind === 'question'
+  )
+  const other = sessionEvents(
+    [snap('b', 'working')],
+    [{ ...snap('b', 'ready'), at: 500_000 }],
+    501_000
+  )
+  rows = mergeRows(rows, other)
+  check('another session keeps its own row', rows.length === 2)
+  const dup = mergeRows([turn(1_000_000)], [{ ...turn(1_004_000), id: 'other-id' }])
+  check('the same event seen twice within seconds is one row', dup.length === 1, String(dup.length))
+  const many = [turn(1), turn(2)].map((r, i) => ({ ...r, id: `x${i}`, read: false }))
+  check(
+    'unread counts sessions, not rows',
+    unreadCount([...many, ...other]) === 2,
+    String(unreadCount([...many, ...other]))
+  )
+  check('a read row is not counted', unreadCount([{ ...turn(1), read: true }, ...other]) === 1)
+}
+
+{
+  const row1 = sessionEvents(
+    [snap('a', 'working')],
+    [{ ...snap('a', 'ready'), at: 9_000 }],
+    9_500
+  )[0]
+  const row2 = sessionEvents(
+    [snap('b', 'working')],
+    [{ ...snap('b', 'ready'), at: 9_000 }],
+    9_500
+  )[0]
+  const rows = [row1, row2]
+  readRowsOfSession(rows, 'a', 'id-a')
+  check('opening a session reads its row and only its row', rows[0].read && !rows[1].read)
+}
 
 if (failed > 0) process.exit(1)

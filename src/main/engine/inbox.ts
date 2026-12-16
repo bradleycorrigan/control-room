@@ -10,6 +10,9 @@ import {
   prune,
   sessionEvents,
   ticketEvents,
+  mergeRows,
+  readRowsOfSession,
+  unreadCount,
   type InboxItem,
   type PrMemory,
   type PrSnapshot,
@@ -63,7 +66,8 @@ function data(): InboxFile {
   if (!file) {
     const raw = readInboxFile() as Partial<InboxFile> | null
     file = {
-      items: Array.isArray(raw?.items) ? raw.items : [],
+      // Older versions kept a row per turn: fold them to one row per session.
+      items: Array.isArray(raw?.items) ? mergeRows([], raw.items) : [],
       prs: raw?.prs && typeof raw.prs === 'object' ? raw.prs : {},
       tickets: raw?.tickets && typeof raw.tickets === 'object' ? raw.tickets : {},
       lastActiveAt: typeof raw?.lastActiveAt === 'number' ? raw.lastActiveAt : null,
@@ -82,7 +86,7 @@ export function inboxView(): InboxView {
   const items = d.items.filter((i) => !i.cleared).sort((a, b) => b.at - a.at)
   return {
     items,
-    unread: items.filter((i) => !i.read).length,
+    unread: unreadCount(items),
     awaySince: d.awaySince
   }
 }
@@ -96,10 +100,9 @@ function changed(): void {
 export function addInboxItems(items: InboxItem[]): void {
   if (items.length === 0) return
   const d = data()
-  const have = new Set(d.items.map((i) => i.id))
-  const fresh = items.filter((i) => !have.has(i.id))
-  if (fresh.length === 0) return
-  d.items = prune([...fresh, ...d.items], Date.now())
+  const merged = mergeRows(d.items, items)
+  if (merged.length === d.items.length && merged.every((r, i) => r === d.items[i])) return
+  d.items = prune(merged, Date.now())
   changed()
 }
 
@@ -122,10 +125,27 @@ function snapshotOf(s: LiveSession): SessionSnapshot {
   }
 }
 
+// The session open in the active tab while the window has focus; null otherwise.
+let viewed: { key: string; id: string | null } | null = null
+export function setViewedSession(key: string | null): void {
+  if (!key) viewed = null
+  else {
+    viewed = { key, id: lastSessions.find((s) => s.key === key)?.record?.id ?? null }
+    markSessionRowsRead(key)
+  }
+}
+const isViewed = (r: InboxItem): boolean =>
+  viewed !== null &&
+  (r.sessionKey === viewed.key || (viewed.id !== null && r.sessionId === viewed.id))
+
 /** Called by the poller with consecutive results. */
 export function recordSessionChanges(previous: LiveSession[], current: LiveSession[]): void {
   lastSessions = current
-  addInboxItems(sessionEvents(previous.map(snapshotOf), current.map(snapshotOf), Date.now()))
+  // A turn that ends in the session you are looking at is not news.
+  const rows = sessionEvents(previous.map(snapshotOf), current.map(snapshotOf), Date.now()).filter(
+    (r) => !(r.kind === 'finished' && viewed !== null && isViewed(r))
+  )
+  addInboxItems(rows)
 }
 
 /** The sessions as the poller last saw them (the chief reads these). */
@@ -142,14 +162,7 @@ export function seedInboxSessions(current: LiveSession[]): void {
 export function markSessionRowsRead(sessionKey: string): void {
   const d = data()
   const id = lastSessions.find((s) => s.key === sessionKey)?.record?.id ?? null
-  let any = false
-  for (const i of d.items) {
-    if (i.read) continue
-    if (i.sessionKey === sessionKey || (id && i.sessionId === id)) {
-      i.read = true
-      any = true
-    }
-  }
+  const any = readRowsOfSession(d.items, sessionKey, id)
   if (any) changed()
 }
 

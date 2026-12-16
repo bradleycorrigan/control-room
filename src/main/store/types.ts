@@ -4,6 +4,7 @@ import type { SavedMessage } from '../savedMessages'
 import type { DayDoc } from '../days'
 import type { HomeWidget } from '../homeGrid'
 import type { ChiefKinds, ChiefMessage } from '../engine/chiefLogic'
+import type { Proposal } from '../engine/proposals'
 export type SchemaVersion = 1
 
 export interface Project {
@@ -312,6 +313,10 @@ export interface AppSettings {
   homeLayout?: 'document' | 'grid'
   /** Home drawn as usual, or as monospace text. Absent means standard. */
   homeLook?: 'standard' | 'terminal'
+  /** The chief drafts actions for you to approve. Absent means on. */
+  chiefProposals?: boolean
+  /** Hours a session sits idle before the chief offers a nudge. 0 is never. Absent means 3. */
+  chiefNudgeHours?: number
   /** The chief docked beside the day. Absent means on. */
   homeChief?: boolean
   /** The docked chief's width in pixels, as dragged. Absent means a third of the window. */
@@ -345,6 +350,8 @@ export interface StateFile {
   days?: Record<string, DayDoc>
   /** The chief's conversation, by day ("2026-12-16"). Thirty days are kept. */
   chief?: Record<string, ChiefMessage[]>
+  /** The chief's proposals, open and handled (src/main/ipc-proposals.ts). Handled ones are kept thirty days, as the log. */
+  proposals?: Proposal[]
 }
 
 // Live status is never persisted — it is recomputed each poll into a view model.

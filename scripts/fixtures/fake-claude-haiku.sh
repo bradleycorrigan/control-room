@@ -15,6 +15,28 @@ if [ -z "$schema" ]; then
   # The chief's free question: counts the sessions it was shown, and when the
   # question says "tell", suggests telling the Waiting session something.
   case "$prompt" in
+    # Chief proposals: one draft per "ID:" line, worded so a check can tell the
+    # model's text from the template. Reply drafts keep a template answer that is
+    # one of the offered choices, as the real prompt asks.
+    *'Draft proposals:'*)
+      sleep 1
+      printf '%s\n' "$prompt" | awk '
+        /^ID: / { id=$2 }
+        /^Action: / { act=$2; choices=0 }
+        /^Choices: / { choices=1 }
+        /^Template: / { tpl=substr($0, 11); n++; ids[n]=id; acts[n]=act; tpls[n]=tpl; keep[n]=choices }
+        END {
+          out="["
+          for (i=1;i<=n;i++) {
+            text=(acts[i]=="ship" || keep[i]) ? tpls[i] : "Fixture draft: " tpls[i]
+            gsub(/"/, "\\\\\"", text)
+            out=out (i>1?",":"") "{\\\"id\\\":\\\"" ids[i] "\\\",\\\"payload\\\":\\\"" text "\\\",\\\"reason\\\":\\\"From your notes and the fixture\\\"}"
+          }
+          out=out "]"
+          printf "{\"type\":\"result\",\"is_error\":false,\"result\":\"%s\"}\n", out
+        }'
+      exit 0
+      ;;
     *'Chief question:'*)
       count=$(printf '%s\n' "$prompt" | grep -c '^- ')
       question=$(printf '%s\n' "$prompt" | sed -n 's/^Chief question: //p' | head -n 1)

@@ -427,11 +427,7 @@
 .cr-lane-bar[data-kind='run'] {
   /* Striped, so it reads apart from editing by pattern and lightness, not
      hue alone: the accent and a cyan were near twins in several themes. */
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--text-muted) 0 3px,
-    var(--text-faint) 3px 6px
-  );
+  background: repeating-linear-gradient(-45deg, var(--text-muted) 0 3px, var(--text-faint) 3px 6px);
 }
 
 /* Marks sit over the bars: your messages above them, the rest on them. */

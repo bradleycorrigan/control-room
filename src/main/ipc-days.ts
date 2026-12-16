@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { getState, mutate } from './store/store'
 import { emptyDay, isDayKey, latestBefore, pruned, type DayDoc, type DayLine } from './days'
 
@@ -44,6 +44,45 @@ export function registerDaysIpc(): void {
     mutate((d) => {
       d.days = pruned({ ...(d.days ?? {}), [date]: doc })
     })
+    return true
+  })
+  // What the chief does to a line without opening the day: link a session to it
+  // (a start), or tick every line a session is linked to (a merge). The page
+  // listens for 'days:changed' and reloads when it has nothing unsaved.
+  ipcMain.handle('days:mark', (_evt, date: unknown, change: unknown): boolean => {
+    const c = change as { link?: { lineId?: unknown; sessionId?: unknown }; tick?: unknown } | null
+    if (!isDayKey(date) || !c) return false
+    const day = getState().days?.[date]
+    if (!day) return false
+    const now = Date.now()
+    let touched = false
+    const lines = day.lines.map((l) => {
+      let next = l
+      const link = c.link
+      if (
+        link &&
+        typeof link.lineId === 'string' &&
+        typeof link.sessionId === 'string' &&
+        l.id === link.lineId &&
+        !l.sessionIds.includes(link.sessionId)
+      ) {
+        next = { ...next, sessionIds: [...next.sessionIds, link.sessionId] }
+      }
+      if (
+        Array.isArray(c.tick) &&
+        !l.done &&
+        next.sessionIds.some((id) => (c.tick as unknown[]).includes(id))
+      ) {
+        next = { ...next, done: true, doneAt: now }
+      }
+      if (next !== l) touched = true
+      return next
+    })
+    if (!touched) return false
+    mutate((d) => {
+      d.days = { ...(d.days ?? {}), [date]: { ...day, lines } }
+    })
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('days:changed', date)
     return true
   })
   ipcMain.handle('days:latestBefore', (_evt, date: unknown) => {

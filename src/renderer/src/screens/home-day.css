@@ -142,9 +142,8 @@
 .day-line-text {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: var(--space-8) 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-body-size);
   line-height: var(--text-body-line);
   color: var(--text);
@@ -198,18 +197,16 @@
   background: var(--surface-raised);
 }
 
-/* Hover actions sit over the right end of the row. */
+/* Hover actions take the place of the status word, in the row's own flow, so a long
+   title wraps beside them and is never covered. The word's slot is as wide as the
+   actions, so the title wraps the same with or without the pointer over it. */
 .day-actions {
-  position: absolute;
-  right: var(--space-4);
-  top: 50%;
-  transform: translateY(-50%);
   display: none;
   align-items: center;
+  flex-shrink: 0;
   gap: var(--space-4);
-  padding-left: var(--space-24);
-  border-radius: var(--radius-sm);
-  background: linear-gradient(to right, transparent, var(--surface) var(--space-24));
+  margin-left: auto;
+  align-self: center;
 }
 .day-line:hover .day-actions,
 .day-line:focus-within .day-actions {
@@ -254,8 +251,32 @@
   border-radius: 0;
 }
 .day-line {
-  height: 36px;
+  height: auto;
+  min-height: 36px;
+  align-items: flex-start;
   border-radius: var(--radius-row);
+}
+.day-line > .day-dot-button,
+.day-line > .day-key,
+.day-line > .day-mark-done {
+  margin-top: var(--space-8);
+}
+.day-line > .day-mark-done {
+  margin-top: var(--space-7);
+}
+.day-line--new,
+.day-line--editing {
+  height: 36px;
+  align-items: center;
+}
+.day-line--new > *,
+.day-line--editing > * {
+  margin-top: 0 !important;
+}
+.day-line > .day-words {
+  min-width: calc(4 * var(--space-7) + 3 * var(--space-4));
+  justify-content: flex-end;
+  align-self: center;
 }
 .day-section-tools {
   display: flex;
@@ -595,6 +616,24 @@
     width var(--motion-medium) var(--motion-easing),
     height var(--motion-medium) var(--motion-easing);
 }
+/* Outside Edit layout a widget is as tall as its content, up to its saved size. */
+.day-grid[data-auto] {
+  height: var(--grid-h);
+}
+.day-widget--auto {
+  top: var(--top);
+  height: var(--hpx);
+}
+.day-grid-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  width: var(--gap);
+  height: var(--row);
+}
+.day-widget-inner {
+  display: flow-root;
+}
 .day-grid--dragging .day-widget--held {
   transition: none;
   z-index: var(--layer-raised);
@@ -642,7 +681,8 @@
 /* The strip at the top of a widget: its title, a hairline under it. */
 .day-widget .day-section-head,
 .day-widget .day-notes > .day-section-title,
-.day-widget .day-widget-body > .day-section-title {
+.day-widget .day-widget-body > .day-section-title,
+.day-widget .day-widget-body > .cr-panel-header {
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -875,6 +915,26 @@ button.day-w-row {
   gap: var(--space-4);
   font-size: var(--text-caption-size);
   color: var(--text-muted);
+}
+.day-w-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  flex-shrink: 0;
+}
+.day-w-chip {
+  flex: none;
+  cursor: pointer;
+}
+.day-w-chip:hover {
+  background: color-mix(in srgb, var(--tag-tone) 25%, transparent);
+}
+.day-w-tag {
+  flex: none;
+}
+.day-w-caption {
+  margin: var(--space-8) 0 var(--space-4);
 }
 .day-w-status[data-kind='progress'],
 .day-w-status[data-kind='review'] {

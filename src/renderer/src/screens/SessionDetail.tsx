@@ -7,11 +7,10 @@ import { useDbt } from '../state/useDbt'
 import { LineagePanel } from '../components/DbtLineage'
 import { DbtUiContext, defaultFocus, type DbtUi } from '../components/dbtUi'
 import DbtFullScreen from '../components/DbtFullScreen'
-import DiffOverlay from '../components/DiffOverlay'
-import ShipPanel from '../components/ShipPanel'
+import PrCard from '../components/PrCard'
 import ContextWindowPanel from '../components/ContextWindowPanel'
 import SessionNotes from '../components/SessionNotes'
-import { startFork, useSessionActions } from '../components/useSessionActions'
+import { seeChanges, startFork, useSessionActions } from '../components/useSessionActions'
 import InlineRename from '../components/InlineRename'
 import {
   Button,
@@ -50,7 +49,7 @@ import {
   askClaude
 } from '../api-sessions'
 import type { LinkedPullRequest } from '../../../main/exec/pullRequests'
-import PrChip from '../components/PrChip'
+import { PrHeaderChip } from '../components/PrChip'
 import { ArtifactPills } from '../components/ArtifactChip'
 import { PillFolder } from '../components/PillFolder'
 import type { PrPanelTarget } from '../components/prPanelTarget'
@@ -213,16 +212,12 @@ export default function SessionDetail({
   onPrPanelOpened
 }: Props): React.JSX.Element {
   const [maximized, setMaximized] = useState(false)
-  const [diffOpen, setDiffOpen] = useState(false)
-  // A file the chat sent to the diff's editor, and where in it.
-  const [diffFocus, setDiffFocus] = useState<FileFocus | null>(null)
-  // The pull request the diff opens on, when it was opened from that PR's panel.
-  const [diffPrUrl, setDiffPrUrl] = useState<string | null>(null)
-  // The pull request panel: which PR it's about. `branch` is this session's
-  // own branch (its PR, or the form to open one); `linked` is a PR the agent
-  // opened elsewhere. Null when closed.
+  // The pull request card, in a popover under the header: which PR it is about.
+  // `branch` is this session's own branch's PR; `linked` is one the agent opened
+  // elsewhere. Null when closed.
   type ShipTarget = PrPanelTarget
   const [shipTarget, setShipTarget] = useState<ShipTarget | null>(openPrPanel ?? null)
+  const statusRowRef = useRef<HTMLDivElement>(null)
   // Asked for again while this session is already open: open it on render,
   // then tell App it's done so it doesn't open again.
   const [askedPrPanel, setAskedPrPanel] = useState(openPrPanel)
@@ -234,9 +229,6 @@ export default function SessionDetail({
     if (openPrPanel) onPrPanelOpened?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPrPanel])
-  // Set when "View diff" is clicked from inside the panel, so closing the
-  // diff brings the panel back rather than leaving it dismissed.
-  const shipReopenAfterDiff = useRef(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState<string | null>(null)
@@ -479,16 +471,6 @@ export default function SessionDetail({
     }
   })
 
-  // The same pull requests, as the Diff window's picker lists them.
-  const diffPrs = allPrs.map((p) => ({
-    number: p.pr.number,
-    url: p.pr.url,
-    title: p.pr.title ?? null,
-    repository:
-      p.repository || /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(p.pr.url)?.[1] || '',
-    word: p.word
-  }))
-
   // Opening a session marks it read (and decays M5's 'done'). Again whenever
   // its status changes while it is open: a turn that finishes in front of you
   // is not unread. Not on `unread` itself, or "Mark as unread" from this
@@ -580,10 +562,8 @@ export default function SessionDetail({
             const inDiff =
               d.files.some((x) => x.path === path && x.status !== 'deleted') ||
               d.untracked.includes(path)
-            if (inDiff) {
-              setDiffFocus(focus)
-              setDiffOpen(true)
-            } else setViewingFile(focus)
+            if (inDiff) seeChanges(id)
+            else setViewingFile(focus)
           })
         }
       }
@@ -722,7 +702,6 @@ export default function SessionDetail({
       pushToast?.(`Linked ${key} to this session`)
     })
   }
-  const branch = session.record?.branch ?? null
 
   return (
     <div
@@ -866,7 +845,7 @@ export default function SessionDetail({
               </span>
             )}
           </div>
-          <div className="session-detail-status-row">
+          <div className="session-detail-status-row" ref={statusRowRef}>
             <Badge status={session.status} variant="bare" read={!session.unread} />
             {!ticketKey && jiraReady && session.record && (
               <button
@@ -900,11 +879,12 @@ export default function SessionDetail({
             {/* One PR: its pill. More: one "N PRs" dropdown, a row each with
                 number, repo and state. Either opens that PR's panel. */}
             {allPrs.length === 1 ? (
-              <PrChip
+              <PrHeaderChip
+                sessionId={recordId ?? ''}
+                prRef={allPrs[0].target.kind === 'linked' ? allPrs[0].pr.url : allPrs[0].pr.number}
                 pr={allPrs[0].pr}
-                size={20}
                 repo={allPrs[0].repo}
-                onOpen={() => setShipTarget(allPrs[0].target)}
+                onOpen={() => setShipTarget(shipTarget ? null : allPrs[0].target)}
               />
             ) : (
               allPrs.length > 1 && (
@@ -964,10 +944,10 @@ export default function SessionDetail({
             {diffEligible && (
               <IconButton
                 icon="FileDiff"
-                label="View diff"
+                label="See changes"
                 size={28}
                 variant="ghost"
-                onClick={() => setDiffOpen(true)}
+                onClick={() => seeChanges(session.record!.id)}
               />
             )}
             {dbt && (
@@ -1126,11 +1106,7 @@ export default function SessionDetail({
                     ? {
                         sessionId: session.record.id,
                         projectId: session.record.projectId,
-                        worktreePath: session.record.worktreePath,
-                        openInDiff: (focus) => {
-                          setDiffFocus(focus)
-                          setDiffOpen(true)
-                        }
+                        worktreePath: session.record.worktreePath
                       }
                     : undefined
                 }
@@ -1200,61 +1176,58 @@ export default function SessionDetail({
 
       {sessionActionNode}
 
-      {session.record && (
-        <DiffOverlay
-          sessionId={session.record.id}
-          projectId={session.record.projectId}
-          open={diffOpen}
-          focus={diffFocus}
-          prs={diffPrs}
-          initialPrUrl={diffPrUrl}
-          ownPrUrl={branchPr && hasCommitsAhead ? branchPr.url : null}
-          onClose={() => {
-            setDiffOpen(false)
-            setDiffFocus(null)
-            setDiffPrUrl(null)
-            setShipCheck((n) => n + 1)
-            // "View diff" from the PR panel hides the panel to show the
-            // diff on top of it (neither uses a portal, so they'd otherwise
-            // share a layer and the panel — opened later — would win).
-            // Bring it back once the diff closes.
-            if (shipReopenAfterDiff.current) {
-              shipReopenAfterDiff.current = false
-              setShipTarget({ kind: 'branch' })
-            }
-          }}
-        />
-      )}
-
-      {shipTarget && session.record && (shipTarget.kind === 'linked' || branch) && (
-        <ShipPanel
-          key={shipTarget.kind === 'linked' ? shipTarget.pr.url : 'branch'}
-          session={session}
-          branch={branch ?? ''}
-          ticketKey={ticketKey}
-          jiraReady={jiraReady}
-          linkedPr={shipTarget.kind === 'linked' ? shipTarget.pr : undefined}
-          linkedRepo={
-            shipTarget.kind === 'linked'
-              ? (() => {
-                  const name = shipTarget.pr.repository.split('/').pop() ?? ''
-                  return name && name !== projectName ? name : undefined
-                })()
-              : undefined
-          }
+      {shipTarget && session.record && (shipTarget.kind === 'linked' || branchPr) && (
+        <Popover
+          open
           onClose={() => {
             setShipTarget(null)
-            // Opening a PR or taking one out of draft changes its pill.
+            // Taking a PR out of draft or merging it changes its chip.
             setShipCheck((n) => n + 1)
           }}
-          onOpenDiff={() => {
-            setDiffPrUrl(shipTarget.kind === 'linked' ? shipTarget.pr.url : (branchPr?.url ?? null))
-            shipReopenAfterDiff.current = true
-            setShipTarget(null)
-            setDiffOpen(true)
-          }}
-          pushToast={pushToast}
-        />
+          anchorRef={statusRowRef}
+          placement="bottom-start"
+          role="dialog"
+          aria-label="Pull request"
+          className="session-pr-popover"
+        >
+          {shipTarget.kind === 'linked' ? (
+            <PrCard
+              bare
+              sessionId={session.record.id}
+              pr={{
+                number: shipTarget.pr.number,
+                url: shipTarget.pr.url,
+                title: shipTarget.pr.title,
+                state: shipTarget.pr.state ?? 'OPEN',
+                isDraft: shipTarget.pr.isDraft
+              }}
+              prRef={shipTarget.pr.url}
+              repoName={(() => {
+                const name = shipTarget.pr.repository.split('/').pop() ?? ''
+                return name && name !== projectName ? name : undefined
+              })()}
+              pushToast={pushToast}
+            />
+          ) : (
+            branchPr && (
+              <PrCard
+                bare
+                sessionId={session.record.id}
+                pr={{
+                  number: branchPr.number,
+                  url: branchPr.url,
+                  title: branchPr.title,
+                  state: (['OPEN', 'MERGED', 'CLOSED'].includes(branchPr.state)
+                    ? branchPr.state
+                    : 'OPEN') as 'OPEN' | 'MERGED' | 'CLOSED',
+                  isDraft: branchPr.isDraft
+                }}
+                prRef={branchPr.number}
+                pushToast={pushToast}
+              />
+            )
+          )}
+        </Popover>
       )}
 
       {dbtUi && lineageFull && (

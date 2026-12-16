@@ -6,8 +6,9 @@ import {
   getBranchLog,
   getDefaultBranch,
   getGitFileDiff,
+  continueWithSession,
+  getSessionPullRequest,
   getStashes,
-  openExternal,
   putAside,
   readFile,
   throwAway,
@@ -20,9 +21,12 @@ import {
   type GitLogCommit,
   type GitStatusFile,
   type GitStatusResult,
+  type PullRequestInfo,
   type SessionBranch,
   type WorktreePullRequest
 } from '../../api'
+import PrCard from '../../components/PrCard'
+import type { ReviewGroup } from '../../state/useReviewQueue'
 import { pushSessionBranch } from '../../api-sessions'
 import { openProjectInIde } from '../../api-projects'
 import { splitPatchByFile } from '../../lib/patch'
@@ -54,6 +58,10 @@ interface Props {
   pushToast?: PushToast
   /** Opens a session by its record id. */
   onOpenSession?: (sessionId: string) => void
+  /** Set when this session is in the project's "To review" group: finished, changes, no PR. */
+  review?: { group: ReviewGroup; setMarked: (marked: boolean) => void }
+  /** Called after the branch's PR changed, so the branch list reads its PRs again. */
+  onPrChanged?: () => void
 }
 
 const LOG_PAGE_SIZE = 30
@@ -90,7 +98,9 @@ export default function GitTab({
   cleaning,
   onCleanUp,
   pushToast,
-  onOpenSession
+  onOpenSession,
+  review,
+  onPrChanged
 }: Props): React.JSX.Element {
   // Changes or Commits, and which changed file's diff shows, per checkout:
   // picking another branch starts it on its own defaults.
@@ -248,6 +258,38 @@ export default function GitTab({
   const row = branches?.find((b) => b.sessionId === sessionId) ?? null
   const gone = row?.worktreeGone ? row : null
   const rowPr = row ? prs[row.branch] : undefined
+  // The PR's title and draft flag, for the card; the list of PRs has only number and state.
+  const [prInfo, setPrInfo] = useState<{ number: number; info: PullRequestInfo | null } | null>(
+    null
+  )
+  const cardPrNumber = rowPr && sessionId ? rowPr.number : null
+  useEffect(() => {
+    if (!sessionId || cardPrNumber === null) return undefined
+    let cancelled = false
+    void getSessionPullRequest(sessionId)
+      .then((info) => {
+        if (!cancelled) setPrInfo({ number: cardPrNumber, info })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId, cardPrNumber])
+  const cardInfo = prInfo?.number === cardPrNumber ? prInfo.info : null
+  // To-review comment box.
+  const [commenting, setCommenting] = useState(false)
+  const [commentText, setCommentText] = useState('')
+  const [commentBusy, setCommentBusy] = useState(false)
+  const sendComment = async (): Promise<void> => {
+    if (!sessionId || !commentText.trim()) return
+    setCommentBusy(true)
+    const r = await continueWithSession(sessionId, commentText.trim(), [])
+    setCommentBusy(false)
+    if (!r.ok) return pushToast?.(r.error ?? 'Could not send the comment.', { tone: 'error' })
+    setCommentText('')
+    setCommenting(false)
+    pushToast?.('Sent to Claude.')
+  }
 
   const files = status?.files ?? []
   const stagedFiles = files.filter((f) => f.staged)
@@ -520,7 +562,6 @@ export default function GitTab({
   const diffKey = `${checkoutKey}|${selectedPath ?? ''}|${files.length}|${stagedPaths.size}|${refreshTick}`
   const diffLines =
     diff?.key === diffKey ? ([...splitPatchByFile(diff.patch).values()][0] ?? []) : null
-  const pr = status?.branch ? prs[status.branch] : undefined
   const selectedFile = changed.find((f) => f.path === selectedPath) ?? null
   const selectedSecret = selectedPath ? isSecretPath(selectedPath) : false
   const selectedDeleted = selectedFile
@@ -564,7 +605,11 @@ export default function GitTab({
   const syncWords = !status
     ? ''
     : !status.upstream
-      ? 'not on GitHub yet'
+      ? // A branch with a pull request is on GitHub even when this folder
+        // doesn't track it (sessions are cut with --no-track).
+        rowPr
+        ? `PR #${rowPr.number} on GitHub`
+        : 'not on GitHub yet'
       : status.ahead === 0 && status.behind === 0
         ? 'up to date with GitHub'
         : [
@@ -663,11 +708,6 @@ export default function GitTab({
                 Open in editor
               </Button>
             )}
-            {pr && (pr.state === 'OPEN' || pr.state === 'MERGED') && (
-              <Button variant="outlined" size="compact" onClick={() => void openExternal(pr.url)}>
-                Open pull request
-              </Button>
-            )}
             {sessionId && onOpenSession && (
               <Button
                 variant="ghost"
@@ -693,6 +733,25 @@ export default function GitTab({
           </div>
         </header>
 
+        {sessionId && rowPr && (rowPr.state === 'OPEN' || rowPr.state === 'MERGED') && (
+          <div className="git-checkout-pad git-checkout-pr" data-git-pr-card>
+            <PrCard
+              sessionId={sessionId}
+              pr={{
+                number: rowPr.number,
+                url: rowPr.url,
+                title: cardInfo?.title ?? null,
+                state: rowPr.state,
+                isDraft: cardInfo?.isDraft ?? false
+              }}
+              prRef={rowPr.number}
+              onCleanUp={onCleanUp}
+              onChanged={onPrChanged}
+              pushToast={pushToast}
+            />
+          </div>
+        )}
+
         {gone && (
           <div className="git-tab-gone git-checkout-pad" data-git-gone>
             <p>
@@ -709,7 +768,11 @@ export default function GitTab({
         )}
 
         {!gone && (
-          <div className="git-checkout-tabs cr-page-tabs" role="tablist" aria-label="Changes or commits">
+          <div
+            className="git-checkout-tabs cr-page-tabs"
+            role="tablist"
+            aria-label="Changes or commits"
+          >
             {(
               [
                 ['changes', 'Changes', changed.length],
@@ -726,7 +789,9 @@ export default function GitTab({
                 onClick={() => setTabChoice({ key: checkoutKey, tab: id })}
               >
                 {label}
-                {count ? <span className="git-checkout-tab-count cr-page-tab-count">{count}</span> : null}
+                {count ? (
+                  <span className="git-checkout-tab-count cr-page-tab-count">{count}</span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -758,6 +823,64 @@ export default function GitTab({
             {status && !clean && row && isMerged(row, rowPr) && (
               <div className="git-tab-merged-note git-checkout-pad" data-git-merged-note>
                 {mergedWords(rowPr)}. These changes were made after it merged.
+              </div>
+            )}
+            {review && sessionId && (
+              <div className="git-review-bar git-checkout-pad" data-git-review-bar>
+                <span className="git-review-summary" data-review-summary>
+                  {review.group.summary}
+                </span>
+                <span className="git-review-buttons">
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    data-review-comment
+                    onClick={() => setCommenting((v) => !v)}
+                  >
+                    Comment to Claude
+                  </Button>
+                  <Button
+                    variant="filled"
+                    size="compact"
+                    data-review-good
+                    onClick={() => {
+                      review.setMarked(true)
+                      pushToast?.('Marked as looks good.', {
+                        action: { label: 'Undo', onClick: () => review.setMarked(false) }
+                      })
+                    }}
+                  >
+                    <Icon name="Check" size={13} />
+                    Looks good
+                  </Button>
+                </span>
+                {commenting && (
+                  <div className="git-review-compose">
+                    <textarea
+                      className="git-tab-commit-message"
+                      aria-label="Comment to Claude"
+                      placeholder="What should Claude change?"
+                      rows={3}
+                      autoFocus
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                    />
+                    <span className="git-review-buttons">
+                      <Button variant="ghost" size="compact" onClick={() => setCommenting(false)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="filled"
+                        size="compact"
+                        data-review-send
+                        disabled={commentBusy || !commentText.trim()}
+                        onClick={() => void sendComment()}
+                      >
+                        {commentBusy ? 'Sending…' : 'Send'}
+                      </Button>
+                    </span>
+                  </div>
+                )}
               </div>
             )}
             {status && !clean && (

@@ -443,6 +443,35 @@ export default function SettingsScreen({
               </Item>
               <Item
                 as="label"
+                label="Chief proposals"
+                note="The chief drafts replies, fixes, merges and more. Nothing is sent, merged or started until you approve it."
+              >
+                <Switch
+                  aria-label="Chief proposals"
+                  checked={settings.chiefProposals !== false}
+                  onChange={(e) => void patchSettings({ chiefProposals: e.target.checked })}
+                />
+              </Item>
+              {settings.chiefProposals !== false && (
+                <Item
+                  label="Nudge idle sessions"
+                  note="Offer a nudge to a session that has sat finished this long with no reply."
+                >
+                  <SegmentedControl
+                    value={String(settings.chiefNudgeHours ?? 3)}
+                    onChange={(v) => void patchSettings({ chiefNudgeHours: Number(v) })}
+                    aria-label="Nudge idle sessions after"
+                    options={[
+                      { value: '0', label: 'Never' },
+                      { value: '2', label: '2h' },
+                      { value: '3', label: '3h' },
+                      { value: '6', label: '6h' }
+                    ]}
+                  />
+                </Item>
+              )}
+              <Item
+                as="label"
                 label="Offer a wrap-up"
                 note="In the evening, Home shows a card to carry lines over and note what you want to do tomorrow."
               >

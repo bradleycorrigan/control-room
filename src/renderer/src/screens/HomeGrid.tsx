@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icon, IconButton, Popover } from '../components/primitives'
 import {
   addWidget,
@@ -50,6 +50,43 @@ function box(w: HomeWidget): React.CSSProperties {
   return { '--x': w.x, '--y': w.y, '--w': w.w, '--h': w.h } as React.CSSProperties
 }
 
+/**
+ * Reports how tall its children want to be, in pixels, including the widget's
+ * bottom padding and border. A widget's saved height is only a ceiling: outside
+ * Edit layout it is as tall as this, or the ceiling if that is smaller.
+ */
+function Measured({
+  id,
+  onSize,
+  children
+}: {
+  id: string
+  onSize: (id: string, px: number) => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  const inner = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = inner.current
+    const content = el?.parentElement
+    const widget = content?.parentElement
+    if (!el || !content || !widget) return
+    const read = (): void => {
+      const pad = parseFloat(getComputedStyle(content).paddingBottom) || 0
+      const border = parseFloat(getComputedStyle(widget).borderTopWidth) || 0
+      onSize(id, Math.ceil(el.offsetHeight + pad + 2 * border))
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [id, onSize])
+  return (
+    <div ref={inner} className="day-widget-inner">
+      {children}
+    </div>
+  )
+}
+
 export default function HomeGrid({
   widgets,
   onChange,
@@ -75,6 +112,51 @@ export default function HomeGrid({
   // The arrangement the pointer is currently over, saved when it lets go.
   const latest = useRef<HomeWidget[] | null>(null)
   const shown = preview ?? widgets
+  const probe = useRef<HTMLDivElement>(null)
+  // Content heights by widget id, and the grid's row height and gap in pixels.
+  const [sizes, setSizes] = useState<Record<string, number>>({})
+  const [metrics, setMetrics] = useState({ row: 0, gap: 0 })
+  const onSize = useCallback((id: string, px: number) => {
+    setSizes((prev) => (prev[id] === px ? prev : { ...prev, [id]: px }))
+  }, [])
+  useLayoutEffect(() => {
+    const el = probe.current
+    if (!el) return
+    const read = (): void => {
+      const box = el.getBoundingClientRect()
+      setMetrics((m) =>
+        m.row === box.height && m.gap === box.width ? m : { row: box.height, gap: box.width }
+      )
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [widgets.length])
+  const auto = !editing && metrics.row > 0
+  // Outside Edit layout each widget is as tall as its content, up to its saved size;
+  // the ones below slide up into the space.
+  const placed = useMemo(() => {
+    const out: Record<string, { top: number; height: number }> = {}
+    if (!auto) return { out, total: 0 }
+    const { row, gap } = metrics
+    const order = [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)
+    let total = 0
+    for (const w of order) {
+      const max = w.h * row + (w.h - 1) * gap
+      const want = w.kind === 'chief' ? max : sizes[w.id]
+      const height = want === undefined ? max : Math.min(max, want)
+      let top = 0
+      for (const o of order) {
+        const p = out[o.id]
+        if (!p || o.y >= w.y || o.x >= w.x + w.w || w.x >= o.x + o.w) continue
+        top = Math.max(top, p.top + p.height + gap)
+      }
+      out[w.id] = { top, height }
+      total = Math.max(total, top + height)
+    }
+    return { out, total }
+  }, [auto, metrics, widgets, sizes])
   // Rows in use, plus one while editing so there is room to drag below the last widget.
   const rows = shown.reduce((m, w) => Math.max(m, w.y + w.h), 1) + (editing ? 1 : 0)
 
@@ -245,8 +327,15 @@ export default function HomeGrid({
         className={`day-grid${editing ? ' day-grid--editing' : ''}${held ? ' day-grid--dragging' : ''}`}
         data-home-grid
         data-editing={editing || undefined}
-        style={{ '--rows': rows } as React.CSSProperties}
+        data-auto={auto || undefined}
+        style={
+          {
+            '--rows': rows,
+            ...(auto ? { '--grid-h': `${placed.total}px` } : {})
+          } as React.CSSProperties
+        }
       >
+        <div ref={probe} className="day-grid-probe" aria-hidden />
         {held?.mode === 'move' &&
           shown
             .filter((w) => w.id === held.id)
@@ -255,15 +344,24 @@ export default function HomeGrid({
             ))}
         {shown.map((w) => {
           const lifted = held?.id === w.id && held.mode === 'move'
+          const at = auto ? placed.out[w.id] : undefined
           return (
             <div
               key={w.id}
-              className={`day-widget${held?.id === w.id ? ' day-widget--held' : ''}`}
+              className={`day-widget${held?.id === w.id ? ' day-widget--held' : ''}${at ? ' day-widget--auto' : ''}`}
               data-widget={w.kind}
               data-widget-id={w.id}
               data-widget-box={`${w.x},${w.y},${w.w},${w.h}`}
               style={
-                lifted ? { ...box(w), left: held.left + held.dx, top: held.top + held.dy } : box(w)
+                lifted
+                  ? { ...box(w), left: held.left + held.dx, top: held.top + held.dy }
+                  : at
+                    ? ({
+                        ...box(w),
+                        '--top': `${at.top}px`,
+                        '--hpx': `${at.height}px`
+                      } as React.CSSProperties)
+                    : box(w)
               }
             >
               {editing && (
@@ -300,7 +398,15 @@ export default function HomeGrid({
                   />
                 </div>
               )}
-              <div className="day-widget-content">{render(w.kind)}</div>
+              <div className="day-widget-content">
+                {w.kind === 'chief' ? (
+                  render(w.kind)
+                ) : (
+                  <Measured id={w.id} onSize={onSize}>
+                    {render(w.kind)}
+                  </Measured>
+                )}
+              </div>
               {editing && (
                 <span
                   className="day-widget-resize"

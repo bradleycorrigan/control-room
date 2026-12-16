@@ -1,4 +1,5 @@
 import { openExternal } from '../api'
+import { prChipWords, usePullRequest } from '../state/usePullRequest'
 import './pr-chip.css'
 
 export type PrChipState = 'OPEN' | 'MERGED' | 'CLOSED' | null
@@ -29,6 +30,8 @@ export interface PrChipProps {
   size?: 20 | 22
   /** Replaces opening GitHub: the session header opens the PR's panel instead. */
   onOpen?: () => void
+  /** Replaces "PR #12 open" with the chip's own words ("#12 · 1 check failed"). */
+  words?: string
 }
 
 /**
@@ -66,7 +69,13 @@ export function PrChips({
 }
 
 /** Dot, number and state. A button, so it opens the PR without opening the row. */
-export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): React.JSX.Element {
+export default function PrChip({
+  pr,
+  repo,
+  size = 22,
+  onOpen,
+  words
+}: PrChipProps): React.JSX.Element {
   const state = pr.state ? pr.state.toLowerCase() : 'unknown'
   const name = repo ? `${repo} #${pr.number}` : `#${pr.number}`
   return (
@@ -85,9 +94,8 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
     >
       <span className="cr-pr-chip-dot" aria-hidden="true" />
       {repo && <span className="cr-pr-chip-repo">{repo}</span>}
-      PR #{pr.number}
-      {pr.state && ` ${PR_WORDS[pr.state]}`}
-      {pr.checks && pr.state === 'OPEN' && (
+      {words ?? `PR #${pr.number}${pr.state ? ` ${PR_WORDS[pr.state]}` : ''}`}
+      {!words && pr.checks && pr.state === 'OPEN' && (
         <>
           <span
             className={`cr-pr-chip-checks cr-pr-chip-checks--${pr.checks}`}
@@ -97,5 +105,45 @@ export default function PrChip({ pr, repo, size = 22, onOpen }: PrChipProps): Re
         </>
       )}
     </button>
+  )
+}
+
+/**
+ * The session header's chip for one pull request: its number and the one thing
+ * to know about it ("#641 · 1 check failed"), read from the shared PR store, so
+ * it agrees with the card it opens.
+ */
+export function PrHeaderChip({
+  sessionId,
+  prRef,
+  pr,
+  repo,
+  onOpen
+}: {
+  sessionId: string
+  prRef: number | string
+  pr: PrChipProps['pr']
+  repo?: string
+  onOpen: () => void
+}): React.JSX.Element {
+  const snap = usePullRequest(sessionId, prRef, pr.state === 'OPEN')
+  const words =
+    pr.state === 'OPEN'
+      ? prChipWords(pr.number, snap)
+      : `#${pr.number} · ${pr.state ? PR_WORDS[pr.state] : 'unknown'}`
+  const failing = snap.status?.chips.checkState
+  return (
+    <span data-pr-header-chip={pr.number}>
+      <PrChip
+        pr={{
+          ...pr,
+          checks: failing && failing !== 'none' ? failing : pr.checks
+        }}
+        repo={repo}
+        size={20}
+        words={words}
+        onOpen={onOpen}
+      />
+    </span>
   )
 }

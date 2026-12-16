@@ -46,6 +46,7 @@ import { sessionTitle } from '../lib/session-title'
 import './sessions-list.css'
 import { PrChips, type PrChipProps } from '../components/PrChip'
 import { getAllLinkedPullRequests } from '../api-sessions'
+import { prChipWords, usePullRequest } from '../state/usePullRequest'
 import type { LinkedPullRequest } from '../../../main/exec/pullRequests'
 import type { PrPanelTarget } from '../components/prPanelTarget'
 import type { PushToast } from '../state/useToasts'
@@ -623,6 +624,19 @@ interface SessionListRowProps {
   pushToast?: PushToast
 }
 
+/**
+ * The state a proposal would be about, in a few words, from the shared PR read:
+ * "PR #641 · approved", "PR #642 · 1 check failed".
+ */
+function PrStateWords({ sessionId, pr }: { sessionId: string; pr: SessionPr }): React.JSX.Element {
+  const snap = usePullRequest(sessionId, pr.number, true)
+  return (
+    <span className="sessions-row-state" data-session-pr-state={pr.number}>
+      PR {prChipWords(pr.number, snap)}
+    </span>
+  )
+}
+
 // Plan 7 B4 — session row: two-line layout with fixed-width columns, one flex
 // title column, 2px status rail on the left showing the session's STATUS color.
 function SessionListRow({
@@ -806,6 +820,19 @@ function SessionListRow({
           <div className="sessions-row-badge">
             <Badge status={session.status} variant="bare" read={!session.unread} dot={false} />
           </div>
+          {session.status === 'needs_attention' ? (
+            <span className="sessions-row-state" data-session-state="asking">
+              asking
+            </span>
+          ) : (
+            session.record &&
+            prs.find((p) => p.state === 'OPEN') && (
+              <PrStateWords
+                sessionId={session.record.id}
+                pr={prs.find((p) => p.state === 'OPEN') as SessionPr}
+              />
+            )
+          )}
           {branch && (
             <span className="sessions-row-branch" title={branch}>
               {/* Only a real branch gets the icon: a session started

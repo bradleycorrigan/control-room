@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addChiefMessage,
   askChief,
@@ -32,6 +32,8 @@ import {
   type Timeline
 } from '../../../main/engine/chiefLogic'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
+import { parseMergeRequest } from '../../../main/engine/proposals'
+import { useProposals, type ProposalsController } from './useProposals'
 import type { LiveSession } from '../../../main/store/types'
 import type { JiraIssue } from '../api'
 import { getPullRequestStatus, mergePullRequest } from '../api-sessions'
@@ -106,6 +108,10 @@ export interface ChiefController {
   mergePrs: (items: FeedItem[]) => Promise<void>
   /** Whether every one of these pull requests can be merged from here. */
   canMerge: (items: FeedItem[]) => boolean
+  /** What the chief has drafted for you to approve. */
+  proposals: ProposalsController
+  /** Writes a brief now: what happened, and a plan to tick. */
+  brief: () => Promise<void>
 }
 
 /**
@@ -178,6 +184,35 @@ export function useChief(
     [feed, read]
   )
 
+  const proposals = useProposals({
+    feed,
+    inboxItems: inbox.view.items,
+    inboxLoaded: inbox.loaded,
+    review,
+    sessions,
+    prompts,
+    markHandled
+  })
+
+  const brief = useCallback(async (): Promise<void> => {
+    await window.api.invoke('proposals:brief', new Date().getHours() < 12 ? 'morning' : 'away')
+  }, [])
+  // Coming back after time away, with proposals waiting: one brief, once per absence.
+  const briefedFor = useRef<number | null>(null)
+  const away = inbox.view.awaySince
+  const waitingProposals = proposals.live.length + proposals.inBrief.length
+  const haveBrief = messages.some((m) => m.brief && away !== null && m.at >= away)
+  useEffect(() => {
+    if (!inbox.loaded || away === null || briefedFor.current === away) return
+    if (haveBrief) {
+      briefedFor.current = away
+      return
+    }
+    if (waitingProposals === 0) return
+    briefedFor.current = away
+    void brief()
+  }, [inbox.loaded, away, haveBrief, waitingProposals, brief])
+
   // With no message picked, a reply goes to the newest question from a session.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -229,6 +264,24 @@ export function useChief(
       const text = raw.trim()
       if (!text || asking) return false
       setError(null)
+      // "merge 552 and 641": a proposal to approve, never a merge on the spot.
+      const mergeNumbers = parseMergeRequest(text)
+      if (mergeNumbers) {
+        await addChiefMessage('you', text)
+        const r = await proposals.requestMerge(mergeNumbers)
+        await addChiefMessage(
+          'note',
+          r.ok
+            ? `Drafted a merge for you to approve: ${r.proposal.payload}`
+            : `I can't find pull request #${r.missing} among the ones I know about.`
+        )
+        return true
+      }
+      if (/\bwhile i was away\b|^\s*(?:brief me|morning brief)\b/i.test(text)) {
+        await addChiefMessage('you', text)
+        await brief()
+        return true
+      }
       const ticket = parseTicketRequest(text, named)
       if (ticket) {
         await addChiefMessage('you', text)
@@ -282,7 +335,7 @@ export function useChief(
       setReplyOff(false)
       return true
     },
-    [asking, named, replyTo, select, sendTo]
+    [asking, named, replyTo, select, sendTo, proposals, brief]
   )
 
   const confirm = useCallback(async () => {
@@ -404,10 +457,17 @@ export function useChief(
     [markHandled]
   )
 
+  const coveredIds = new Set(proposals.live.flatMap((p) => p.covers))
+  const waiting =
+    proposals.live.length +
+    proposals.inBrief.length +
+    waitingOn(feed).filter((f) => !f.ids.some((id) => coveredIds.has(id))).length
+
   return {
     feed,
     now,
-    waiting: waitingOn(feed).length,
+    // One count everywhere: proposals waiting on you, plus what else is waiting that no proposal covers.
+    waiting: waiting,
     messages,
     timeline,
     prompts,
@@ -426,6 +486,8 @@ export function useChief(
     markHandled,
     mergePrs,
     canMerge,
+    proposals,
+    brief,
     ticketDraft,
     createTicket,
     ticketCreated,
@@ -446,7 +508,8 @@ export interface ChiefUi {
   openSessionKey: (liveKey: string) => void
   /** The live session a feed message is about, if it is still running. */
   sessionFor: (item: FeedItem) => LiveSession | null
-  openReview: () => void
+  /** A feed item's session opens on its branch; with no item, the review list. */
+  openReview: (item?: FeedItem) => void
   /** Inbox rows not read yet, and a way to open the Inbox, which holds what the chief does not. */
   inboxUnread: number
   openInbox: () => void

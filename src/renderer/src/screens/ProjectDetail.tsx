@@ -62,6 +62,7 @@ import {
   type WorktreeDefaultsPatch
 } from '../api'
 import type { PushToast } from '../state/useToasts'
+import type { ReviewQueue } from '../state/useReviewQueue'
 
 function isLive(status: LiveSession['status']): boolean {
   return status !== 'stopped' && status !== 'missing'
@@ -84,6 +85,10 @@ interface Props {
   onOpenTicket?: (key: string, list?: string[]) => void
   /** Opens the New session sheet with this project chosen. */
   onNewSession?: (projectId: string) => void
+  /** The finished-with-changes sessions across projects: this project's become "To review". */
+  reviewQueue?: ReviewQueue
+  /** Asks the page to show one branch; a new `n` asks again. */
+  branchRequest?: { projectId: string; sessionId: string; n: number } | null
 }
 
 // What the shot harness and the Overview's links call a pane.
@@ -105,7 +110,9 @@ export default function ProjectDetail({
   onOpenTicket,
   onNewSession,
   initialTab,
-  initialHistoryTab
+  initialHistoryTab,
+  reviewQueue,
+  branchRequest
 }: Props): React.JSX.Element {
   // What the page shows, and which branch when it shows one: both remembered
   // per project.
@@ -131,19 +138,30 @@ export default function ProjectDetail({
     setPrevInitialTab(initialTab)
     setPaneState(toPane(initialTab))
   }
+  // "See changes" from elsewhere: show that branch. Adjusted during render, like initialTab.
+  const [seenRequest, setSeenRequest] = useState<number | null>(null)
+  if (branchRequest && branchRequest.projectId === project.id && branchRequest.n !== seenRequest) {
+    setSeenRequest(branchRequest.n)
+    setPaneState('branch')
+    setStoredPane('branch')
+    setStoredPick(branchRequest.sessionId)
+  }
   const pick: CheckoutPick =
     storedPick === 'project' ? { kind: 'project' } : { kind: 'session', id: storedPick }
   const setPick = (next: CheckoutPick): void =>
     setStoredPick(next.kind === 'project' ? 'project' : next.id)
 
-  const { branches, prs, cleaning, cleanUp, confirmNode } = useProjectBranches(project.id, {
-    pushToast,
-    onSessionsChanged,
-    // A branch you just cleaned up is no longer a page to show.
-    onCleaned: (id) => {
-      if (pick.kind === 'session' && pick.id === id) setPick({ kind: 'project' })
+  const { branches, prs, cleaning, cleanUp, refreshPrs, confirmNode } = useProjectBranches(
+    project.id,
+    {
+      pushToast,
+      onSessionsChanged,
+      // A branch you just cleaned up is no longer a page to show.
+      onCleaned: (id) => {
+        if (pick.kind === 'session' && pick.id === id) setPick({ kind: 'project' })
+      }
     }
-  })
+  )
   // A remembered branch that is gone falls back to the project's own checkout.
   const pickGone =
     pick.kind === 'session' && branches !== null && !branches.some((b) => b.sessionId === pick.id)
@@ -185,6 +203,12 @@ export default function ProjectDetail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, pane])
 
+  // Finished sessions with changes and no pull request, not marked "Looks good".
+  const toReview = (reviewQueue?.groups ?? []).filter(
+    (g) => g.projectId === project.id && !reviewQueue!.isMarked(g)
+  )
+  const reviewHere = shownPick.kind === 'session' ? shownPick.id : null
+  const reviewGroup = toReview.find((g) => g.sessionId === reviewHere)
   const [now] = useState(() => Date.now())
   const openBranchSession = (id: string): void => onOpenSession(`record:${id}`)
 
@@ -206,6 +230,7 @@ export default function ProjectDetail({
         projectChanged={projectChanged}
         onOpenSession={openBranchSession}
         onCleanUp={(id) => void cleanUp(id)}
+        toReview={toReview}
       />
 
       <div className="project-detail-pane">
@@ -243,6 +268,15 @@ export default function ProjectDetail({
             onCleanUp={(id) => void cleanUp(id)}
             pushToast={pushToast}
             onOpenSession={openBranchSession}
+            onPrChanged={refreshPrs}
+            review={
+              reviewGroup
+                ? {
+                    group: reviewGroup,
+                    setMarked: (m) => reviewQueue?.setMarked(reviewGroup, m)
+                  }
+                : undefined
+            }
           />
         )}
         {pane === 'graph' && (

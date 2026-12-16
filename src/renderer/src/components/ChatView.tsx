@@ -35,7 +35,7 @@ import { useAttachments } from './useAttachments'
 import CodeEditor from './CodeEditor'
 import ToolGlyph from './ToolGlyph'
 import { ModelHover } from './DbtModelHover'
-import { getSessionDiff, readFile } from '../api'
+import { readFile } from '../api'
 import { editRows, lineOfSnippet, relativeTo, tallyCounts, toolKind } from '../lib/chatTools'
 import './chat-view.css'
 
@@ -67,8 +67,6 @@ interface Props {
     sessionId: string
     projectId: string
     worktreePath: string
-    /** Opens a file of the session's diff in the diff view's editor. */
-    openInDiff: (focus: FileFocus) => void
   }
 }
 
@@ -451,13 +449,7 @@ export default function ChatView({
         line: t.line,
         find: t.name === 'Read' ? null : (t.edits?.[0]?.new ?? null)
       }
-      void getSessionDiff(f.sessionId).then((d) => {
-        const inDiff =
-          d.files.some((x) => x.path === path && x.status !== 'deleted') ||
-          d.untracked.includes(path)
-        if (inDiff) f.openInDiff(focus)
-        else setViewing(focus)
-      })
+      setViewing(focus)
     }
   }))
 

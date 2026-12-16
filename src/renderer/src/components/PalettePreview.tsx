@@ -131,9 +131,9 @@ export default function PalettePreview({
           <Button variant="outlined" size="compact" onClick={onOpen}>
             Open
           </Button>
-          {onReview && (session.status === 'ready' || session.status === 'done') && (
+          {onReview && (
             <Button variant="ghost" size="compact" onClick={onReview}>
-              Review
+              See changes
             </Button>
           )}
           {linked && (

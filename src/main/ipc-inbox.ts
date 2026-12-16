@@ -6,6 +6,7 @@ import {
   inboxView,
   markRead,
   refreshInbox,
+  setViewedSession,
   type InboxView
 } from './engine/inbox'
 
@@ -24,5 +25,8 @@ export function registerInboxIpc(): void {
   ipcMain.handle('inbox:read', (_evt, ids: unknown) => markRead(strings(ids)))
   ipcMain.handle('inbox:clear', (_evt, ids: unknown) => clearRows(strings(ids)))
   ipcMain.handle('inbox:clearAll', () => clearAllRows())
+  ipcMain.handle('inbox:viewing', (_evt, key: unknown) =>
+    setViewedSession(typeof key === 'string' ? key : null)
+  )
   ipcMain.handle('inbox:dismissDigest', () => dismissDigest())
 }

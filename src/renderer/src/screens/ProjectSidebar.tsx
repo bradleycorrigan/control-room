@@ -1,6 +1,7 @@
 import { Icon, SegmentedControl, type IconName } from '../components/primitives'
 import { SidebarPortal } from '../components/SidebarSlot'
 import type { SessionBranch, WorktreePullRequest } from '../api'
+import type { ReviewGroup } from '../state/useReviewQueue'
 import { BranchList, type CheckoutPick } from './tabs/GitBranches'
 
 /** What the page shows beside the sidebar. */
@@ -31,6 +32,7 @@ interface Props {
   projectChanged: number | null
   onOpenSession: (sessionId: string) => void
   onCleanUp: (sessionId: string) => void
+  toReview?: ReviewGroup[]
 }
 
 /**
@@ -52,7 +54,8 @@ export default function ProjectSidebar({
   onPick,
   projectChanged,
   onOpenSession,
-  onCleanUp
+  onCleanUp,
+  toReview
 }: Props): React.JSX.Element {
   const row = (
     id: ProjectPane,
@@ -130,6 +133,7 @@ export default function ProjectSidebar({
             }}
             onOpenSession={onOpenSession}
             onCleanup={onCleanUp}
+            toReview={toReview}
             beside={
               <SegmentedControl
                 aria-label="How to show branches"

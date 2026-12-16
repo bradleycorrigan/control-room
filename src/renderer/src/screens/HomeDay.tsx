@@ -205,6 +205,19 @@ export default function HomeDay({
     }
   }, [today, flush])
   useEffect(() => flush, [flush])
+  // The chief linked or ticked a line: take the saved copy, unless you are mid-edit.
+  useEffect(
+    () =>
+      window.api.on('days:changed', (date) => {
+        if (date !== dateRef.current || dirty.current) return
+        void getDay(dateRef.current).then((fresh) => {
+          if (dirty.current) return
+          dayRef.current = fresh
+          setDay(fresh)
+        })
+      }),
+    []
+  )
 
   useEffect(() => {
     void getAppSettings().then(setSettings)
@@ -690,11 +703,25 @@ export default function HomeDay({
       case 'chief':
         return <ChiefPanel variant="docked" />
       case 'needs':
-        return <NeedsYouWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
+        return (
+          <NeedsYouWidget
+            sessions={sessions}
+            waitingCount={chiefUi.chief.waiting}
+            onOpenSession={(k) => onOpenSession?.(k)}
+          />
+        )
       case 'working':
         return <WorkingNowWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
       case 'cycle':
-        return <ThisCycleWidget board={board} onOpenTicket={onOpenTicket} />
+        return (
+          <ThisCycleWidget
+            board={board}
+            sessions={sessions}
+            ticketLinks={ticketLinks}
+            onOpenTicket={onOpenTicket}
+            onOpenSession={(k) => onOpenSession?.(k)}
+          />
+        )
       case 'saved':
         return <SavedWidget onOpenSession={(k) => onOpenSession?.(k)} />
     }

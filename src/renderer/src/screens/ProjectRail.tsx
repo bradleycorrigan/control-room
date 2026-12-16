@@ -14,6 +14,7 @@ import SegmentedControl from '../components/primitives/SegmentedControl'
 import OpenTabsList, { type OpenTabsProps } from '../components/OpenTabsList'
 import type { TabsPlace } from '../state/useTabsPlace'
 import { useEffect } from 'react'
+import { useChiefUi } from '../state/useChief'
 
 interface Props {
   projects: Project[]
@@ -316,12 +317,15 @@ function NeedsYou({
         attentionRank(a.status) - attentionRank(b.status) ||
         (b.activityAt ?? 0) - (a.activityAt ?? 0)
     )
+  const chiefWaiting = useChiefUi().chief.waiting
   if (waiting.length === 0) return null
+  // The heading number is the chief's (the title bar's); finished-but-unread
+  // sessions sit in the list but are not counted as waiting on you.
+  const heading =
+    chiefWaiting > 0 ? `${chiefWaiting} waiting on you` : `${waiting.length} finished, not opened`
   return (
     <section className="projects-rail-needs-you" aria-label="Waiting on you" data-needs-you>
-      <h3 className="projects-rail-needs-you-title">
-        {waiting.length === 1 ? '1 session needs you' : `${waiting.length} sessions need you`}
-      </h3>
+      <h3 className="projects-rail-needs-you-title">{heading}</h3>
       <div className="projects-rail-needs-you-list">
         {waiting.slice(0, NEEDS_YOU_SHOWN).map((session) => (
           <div key={session.key} className="projects-rail-needs-you-row">

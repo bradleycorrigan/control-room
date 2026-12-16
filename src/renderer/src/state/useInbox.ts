@@ -9,11 +9,14 @@ import {
   refreshInbox,
   type InboxView
 } from '../api'
+import { unreadCount } from '../../../main/engine/inboxEvents'
 
 const EMPTY: InboxView = { items: [], unread: 0, awaySince: null }
 
 export interface InboxController {
   view: InboxView
+  /** False until the first read finishes: "nothing waiting" is not true before then. */
+  loaded: boolean
   /** Looks at pull requests and tickets, then reloads. */
   refresh: () => Promise<void>
   read: (ids: string[]) => void
@@ -28,9 +31,13 @@ export interface InboxController {
  */
 export function useInbox(): InboxController {
   const [view, setView] = useState<InboxView>(EMPTY)
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    void getInbox().then(setView)
+    void getInbox().then((v) => {
+      setView(v)
+      setLoaded(true)
+    })
     return onInboxChanged(setView)
   }, [])
 
@@ -42,7 +49,7 @@ export function useInbox(): InboxController {
     const set = new Set(ids)
     setView((v) => {
       const items = v.items.map((i) => (set.has(i.id) ? { ...i, read: true } : i))
-      return { ...v, items, unread: items.filter((i) => !i.read).length }
+      return { ...v, items, unread: unreadCount(items) }
     })
     void readInboxRows(ids)
   }, [])
@@ -51,7 +58,7 @@ export function useInbox(): InboxController {
     const set = new Set(ids)
     setView((v) => {
       const items = v.items.filter((i) => !set.has(i.id))
-      return { ...v, items, unread: items.filter((i) => !i.read).length }
+      return { ...v, items, unread: unreadCount(items) }
     })
     void clearInboxRows(ids)
   }, [])
@@ -66,5 +73,5 @@ export function useInbox(): InboxController {
     void dismissInboxDigest()
   }, [])
 
-  return { view, refresh, read, clear, clearAll, dismissDigest }
+  return { view, loaded, refresh, read, clear, clearAll, dismissDigest }
 }

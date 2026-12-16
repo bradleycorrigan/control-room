@@ -24,6 +24,7 @@ import {
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
 import { useProjects } from '../state/useProjects'
+import { useChiefUi } from '../state/useChief'
 import './orbit.css'
 
 // Dot sizes come from the last hour of activity, refreshed while Orbit is open.
@@ -116,6 +117,8 @@ function projectLabel(projects: Project[], id: string): string {
 
 export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX.Element {
   const { projects } = useProjects()
+  // The same count as the title bar and Home: what needs you.
+  const needYou = useChiefUi().chief.waiting
   const [events, setEvents] = useState<Record<string, number>>({})
   const [links, setLinks] = useState<Record<string, string>>({})
   const [hoverKey, setHoverKey] = useState<string | null>(null)
@@ -379,6 +382,15 @@ export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX
               )
             })}
         </svg>
+        <div
+          className="orbit-centre"
+          data-orbit-centre
+          data-count={needYou}
+          data-needs={needYou > 0 || undefined}
+        >
+          <b>{needYou}</b>
+          <span>{needYou === 0 ? 'all clear' : 'need you'}</span>
+        </div>
 
         {RING_EDGES.map((edge, i) => (
           <div

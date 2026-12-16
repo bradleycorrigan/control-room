@@ -585,6 +585,9 @@ const state = {
     hooksInstalledUrl: null,
     theme: 'tokyo-night',
     themeFollowsSystem: false,
+    // Proposals depend on every session's folder and pull requests, so the other
+    // checks keep their exact counts with them off. The Chief proposals section turns them on.
+    chiefProposals: false,
     // The standard commands, pointed at the stub above.
     devContainerByDefault: false,
     devContainerUpCommand: `'${devcontainerStub}' up --workspace-folder {folder}`,

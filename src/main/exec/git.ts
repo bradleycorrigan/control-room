@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { lstat, realpath, rm, unlink, copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -523,10 +524,30 @@ export interface BranchPullRequest {
   headRefOid?: string
 }
 
+// The gate has no GitHub: a check can say which branches have which pull request.
+let fixtureBranchPrs: Map<string, BranchPullRequest> | null = null
+export function setFixtureBranchPrs(prs: Record<string, BranchPullRequest> | null): void {
+  fixtureBranchPrs = prs ? new Map(Object.entries(prs)) : null
+}
+
 /** Each branch's most recent pull request, from one `gh pr list`. Empty when gh fails. */
 export async function pullRequestsByBranch(
   repoPath: string
 ): Promise<Map<string, BranchPullRequest>> {
+  // A check that named its own branches' PRs wins over the fixture's defaults.
+  if (fixtureBranchPrs && !app.isPackaged) return fixtureBranchPrs
+  // The fixture has no GitHub remote: two of its branches "have" a PR.
+  if (!app.isPackaged && process.env.CR_PR_FIXTURE)
+    return new Map([
+      [
+        'fixture/ready',
+        { number: 42, state: 'OPEN', url: 'https://github.com/example/fixture/pull/42' }
+      ],
+      [
+        'fixture/done',
+        { number: 43, state: 'OPEN', url: 'https://github.com/example/fixture/pull/43' }
+      ]
+    ])
   const res = await run(
     'gh',
     [

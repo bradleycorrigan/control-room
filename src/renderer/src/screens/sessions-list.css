@@ -1133,3 +1133,12 @@
 .session-card-title-edit {
   display: block;
 }
+
+/* What a proposal would be about, beside the status word: short, quiet. */
+.sessions-row-state {
+  flex: 0 0 auto;
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
