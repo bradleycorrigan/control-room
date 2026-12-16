@@ -68,6 +68,27 @@
   flex: 0 0 auto;
 }
 
+/* One line: the caption gives way (full text in its tooltip), the buttons never wrap. */
+.chief-header .chief-heading {
+  flex: 1;
+  min-width: 0;
+}
+.chief-header .chief-title {
+  flex: none;
+}
+.chief-header .chief-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-header .chief-controls {
+  flex: none;
+}
+.chief-header .chief-controls button {
+  white-space: nowrap;
+}
+
 /* ---- the thread ---- */
 
 .chief-thread {
@@ -842,20 +863,101 @@
   color: var(--text-muted);
 }
 
-/* The cards sit in a narrow column: the title on one line, what it is under it. */
-.chief-sidebar .chief-screen-cards > * {
+/* Sidebar rows: the shared list row, two lines. The primary action and the
+   ⋯ menu sit over the end of the title line and show on hover or focus. */
+.chief-srows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chief-srow {
+  position: relative;
+  display: block;
   min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
+  padding: var(--space-4) var(--space-8);
 }
-.chief-sidebar .chief-card-head {
-  flex-wrap: wrap;
-  row-gap: 0;
+.chief-srow-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.chief-sidebar .chief-card-head .chief-message-time {
-  flex-basis: 100%;
+.chief-srow-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.chief-srow-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.chief-srow-title,
+.chief-srow-sub {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-srow-title {
+  flex: 1;
+}
+.chief-srow-sub {
   padding-left: calc(8px + var(--space-8));
+}
+.chief-srow-tag {
+  flex: none;
+  --tag-tone: var(--status-done);
+}
+.chief-srow-actions .cr-button {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-srow-actions {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-left: var(--space-8);
+  background: linear-gradient(to right, transparent, var(--surface) var(--space-8));
+  opacity: 0;
+  pointer-events: none;
+}
+.chief-srow:hover .chief-srow-actions,
+.chief-srow:focus-within .chief-srow-actions,
+.chief-srow-actions:has([aria-expanded='true']) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.chief-srow--selected .chief-srow-actions {
+  background: linear-gradient(to right, transparent, var(--surface-raised) var(--space-8));
+}
+
+/* The full card of a sidebar row, above the chat. */
+.chief-detail {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+.chief-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
 }

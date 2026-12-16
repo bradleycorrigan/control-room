@@ -799,6 +799,23 @@ export function homeLayouts(h: Harness): Section {
         const dockedCount = /^(\d+) waiting/.exec(
           $('[data-chief-column] .chief-caption')?.textContent ?? ''
         )?.[1]
+        {
+          // The docked header: the caption stays on one line beside the buttons.
+          const cap = $('[data-chief-column] .chief-caption')
+          const lh = cap ? parseFloat(getComputedStyle(cap).lineHeight) || 16 : 16
+          const capH = cap?.getBoundingClientRect().height ?? 999
+          const headH =
+            $('[data-chief-column] .chief-header')?.getBoundingClientRect().height ?? 999
+          await check(
+            'the docked chief caption is one line, with its full text as a tooltip',
+            Boolean(cap) &&
+              capH <= lh * 1.5 &&
+              headH <= 64 &&
+              getComputedStyle(cap as Element).whiteSpace === 'nowrap' &&
+              (cap?.getAttribute('title') ?? '').length > 0,
+            `caption ${Math.round(capH)}px (line ${lh}), header ${Math.round(headH)}px, "${cap?.getAttribute('title') ?? ''}"`
+          )
+        }
         await api.invoke('dev:window-size', { width: 760, height: 800 })
         try {
           await until(

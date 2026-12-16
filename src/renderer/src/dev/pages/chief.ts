@@ -1,6 +1,18 @@
 // Page checks: chief.
 
-import { api, wait, click, key, typeText, until, byText, $, $$, type Section } from './helpers'
+import {
+  api,
+  input,
+  wait,
+  click,
+  key,
+  typeText,
+  until,
+  byText,
+  $,
+  $$,
+  type Section
+} from './helpers'
 import type { Harness } from './harness'
 
 export function sessionCoordinator(h: Harness): Section {
@@ -243,29 +255,132 @@ export function sessionCoordinator(h: Harness): Section {
         )
       )
 
-      // Cards in the Chief tab's side panel: Open session on each, the name a link.
+      // The sidebar's rows: compact, one line of title and one muted line.
       await ctx.goTo('chief')
-      await until(() => $$('[data-chief-proposal]').length >= 8, 6000)
-      // A start has no session until it runs, so there is nothing to open.
-      const cards = $$('[data-chief-proposal]').filter(
-        (c) => c.getAttribute('data-chief-action') !== 'start'
+      await until(() => $$('[data-chief-proposal-row]').length >= 8, 6000)
+      const rows = $$<HTMLElement>('[data-chief-proposal-row]')
+      const lineOf = (el: Element | null): number => {
+        if (!el) return 999
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || 16
+        return Math.round(el.getBoundingClientRect().height / lh)
+      }
+      const heights = (): string =>
+        $$<HTMLElement>('[data-chief-srow]')
+          .map((r) => `${Math.round(r.getBoundingClientRect().height)}`)
+          .join(',')
+      await check(
+        'every sidebar row is compact: at most 56px tall, a one-line title and a one-line muted line',
+        $$<HTMLElement>('[data-chief-srow]').length >= 8 &&
+          $$<HTMLElement>('[data-chief-srow]').every(
+            (r) =>
+              r.getBoundingClientRect().height <= 56 &&
+              lineOf(r.querySelector('.chief-srow-title')) <= 1 &&
+              lineOf(r.querySelector('.chief-srow-sub')) <= 1
+          ) &&
+          !$('.chief-sidebar .chief-card') &&
+          !$('.chief-sidebar .chief-quote'),
+        heights()
       )
       await check(
-        'every card has Open session and its name is a link',
-        cards.length >= 7 &&
-          cards.every(
-            (c) =>
-              Boolean(c.querySelector('[data-chief-open-session]')) &&
-              Boolean(c.querySelector('[data-chief-title-link]'))
-          ),
-        `need=${$('[data-titlebar-need]')?.getAttribute('data-count')} list=${(await proposalList()).length} side=${$('.chief-sidebar')?.textContent?.slice(0, 160)} ` +
-          cards
-            .map(
-              (c) =>
-                `${c.getAttribute('data-chief-action')}:${Boolean(c.querySelector('[data-chief-open-session]'))}:${Boolean(c.querySelector('[data-chief-title-link]'))}`
-            )
-            .join(' ')
+        'each proposal row has its primary button and a ⋯ menu',
+        rows.every(
+          (r) =>
+            Boolean(r.querySelector('[data-chief-srow-primary]')) &&
+            Boolean(r.querySelector('.overflow-menu-button'))
+        ),
+        rows.map((r) => r.querySelector('[data-chief-srow-primary]')?.textContent).join(',')
       )
+      // The row itself is a focusable button; the primary button is the next Tab stop.
+      const firstRow = rows[0]
+      firstRow.querySelector<HTMLElement>('.chief-srow-main')?.focus()
+      await key('Tab')
+      await check(
+        'keyboard: the row is focusable and Tab reaches its primary action',
+        document.activeElement?.hasAttribute('data-chief-srow-primary') === true &&
+          firstRow.contains(document.activeElement),
+        document.activeElement?.outerHTML.slice(0, 120) ?? 'nothing focused'
+      )
+      // A person clicks a row on its name, left of the hover buttons.
+      const clickRowEnd = async (r: HTMLElement): Promise<void> => {
+        r.scrollIntoView({ block: 'center' })
+        await wait(100)
+        const b = r.getBoundingClientRect()
+        const x = Math.round(b.left + 40)
+        const y = Math.round(b.top + b.height / 2)
+        await input({ type: 'mouseMove', x, y })
+        await input({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+        await input({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+      }
+      // Clicking a row shows its full card above the chat; each card keeps Open session and the name link.
+      let allCards = true
+      const missing: string[] = []
+      for (const r of rows.filter((x) => x.getAttribute('data-chief-action') !== 'start')) {
+        const id = r.getAttribute('data-chief-proposal-row')
+        await clickRowEnd(r)
+        await until(() => Boolean($(`[data-chief-detail] [data-chief-proposal="${id}"]`)), 2000)
+        const card = $(`[data-chief-detail] [data-chief-proposal="${id}"]`)
+        const ok =
+          Boolean(card?.querySelector('[data-chief-open-session]')) &&
+          Boolean(card?.querySelector('[data-chief-title-link]')) &&
+          Boolean(card?.querySelector('[data-chief-approve]')) &&
+          Boolean(card?.querySelector('[data-chief-skip]'))
+        if (!ok) {
+          allCards = false
+          missing.push(
+            `${r.getAttribute('data-chief-action')}[${card ? [...card.querySelectorAll('button')].map((b) => b.textContent).join('/') : 'no card: ' + ($('[data-chief-detail]')?.textContent ?? 'no panel').slice(0, 60)}]`
+          )
+        }
+      }
+      await check(
+        'clicking a row opens its full card above the chat, with Open session, the name link, the primary button and Skip',
+        allCards,
+        `missing: ${missing.join(',')}`
+      )
+      await click($('[data-chief-detail-close]'))
+      await until(() => !$('[data-chief-detail]'), 2000)
+      await check('the card panel closes', !$('[data-chief-detail]'))
+      // The ⋯ menu: Edit, Skip, See changes, Open session (a ship proposal has all four).
+      const shipRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="ship"]')
+      await click(shipRow?.querySelector('.overflow-menu-button'))
+      await until(() => Boolean(byText('.overflow-menu-item', 'Open session')), 1500)
+      const menuItems = $$<HTMLElement>('.overflow-menu-item').map((b) => b.textContent?.trim())
+      await check(
+        'the ⋯ menu on a row has Edit, Skip, See changes and Open session',
+        ['Edit', 'Skip', 'See changes', 'Open session'].every((l) => menuItems.includes(l)),
+        menuItems.join(',')
+      )
+      // Edit from the menu opens the card with its text box.
+      await click(byText('.overflow-menu-item', 'Edit'))
+      await until(() => Boolean($('[data-chief-detail] [data-chief-proposal-edit]')), 2000)
+      await check(
+        'Edit in the menu opens the card with the text ready to change',
+        Boolean($('[data-chief-detail] [data-chief-proposal-edit]')) &&
+          Boolean($('[data-chief-detail] [data-chief-proposal-save]'))
+      )
+      await click(byText('[data-chief-detail] button', 'Cancel'))
+      await click($('[data-chief-detail-close]'))
+      // Skip from the menu on a row removes it.
+      const skipRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="clean-up"]')
+      const skipId = skipRow?.getAttribute('data-chief-proposal-row')
+      await click(skipRow?.querySelector('.overflow-menu-button'))
+      await until(() => Boolean(byText('.overflow-menu-item', 'Skip')), 1500)
+      await click(byText('.overflow-menu-item', 'Skip'))
+      await check(
+        'Skip in the menu removes the row',
+        await until(() => !$(`[data-chief-proposal-row="${skipId}"]`), 3000),
+        String(skipId)
+      )
+      // The primary action works from the row: Send delivers to the session and the row goes.
+      const sendRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="send"]')
+      const sendId = sendRow?.getAttribute('data-chief-proposal-row')
+      await api.invoke('dev:fake-claude', 'fixture-rec-working', true)
+      await click(sendRow?.querySelector('[data-chief-srow-primary]'))
+      await check(
+        'the primary button on a row does the action: the row leaves',
+        await until(() => !$(`[data-chief-proposal-row="${sendId}"]`), 6000),
+        `${sendId}: ${$(`[data-chief-proposal-row="${sendId}"]`)?.textContent ?? 'gone'}`
+      )
+      await api.invoke('dev:fake-claude', 'fixture-rec-working', false)
       await check(
         'the side panel has a To review section in place of the old tab',
         Boolean($('[data-sidebar-section="chief-review"]'))
@@ -329,6 +444,9 @@ export function sessionCoordinator(h: Harness): Section {
       )
       const thread = (): HTMLElement | null => $('[data-chief-delivery="fixture-rec-done"]')
       await ctx.goTo('chief')
+      // The sidebar row opens the thread in the main area.
+      await until(() => Boolean($('[data-chief-thread-row="fixture-rec-done"]')), 20000)
+      await click($('[data-chief-thread-row="fixture-rec-done"] .chief-srow-main'))
       await until(() => /Fixture heard: say hello/.test(thread()?.textContent ?? ''), 20000)
       await check(
         'its reply comes back inside the thread, folded, with Open session',
@@ -337,6 +455,22 @@ export function sessionCoordinator(h: Harness): Section {
           Boolean(thread()?.querySelector('[data-chief-thread-input]')),
         thread()?.textContent?.slice(0, 200) ?? 'no thread'
       )
+      // Thread rows: a failed send offers Resume and send on the row; ⋯ has Open session.
+      const stoppedRow = $<HTMLElement>('[data-chief-thread-row="fixture-rec-stopped"]')
+      await check(
+        'a failed thread row has Resume and send as its primary button',
+        /Resume and send/.test(
+          stoppedRow?.querySelector('[data-chief-srow-primary]')?.textContent ?? ''
+        ),
+        stoppedRow?.textContent ?? 'no row'
+      )
+      await click(stoppedRow?.querySelector('.overflow-menu-button'))
+      await until(() => Boolean(byText('.overflow-menu-item', 'Open session')), 1500)
+      await check(
+        'a thread row ⋯ menu has Open session',
+        Boolean(byText('.overflow-menu-item', 'Open session'))
+      )
+      await key('Escape')
       await api.invoke('dev:fake-claude', 'fixture-rec-done', false)
 
       // One chief everywhere: the docked/⌘K ask goes to the same session.

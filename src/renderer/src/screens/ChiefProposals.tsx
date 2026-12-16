@@ -23,10 +23,17 @@ const clock = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 /** One drafted action: who, what happened, the words in a quote, why, and the three ways on. */
-export function ProposalMessage({ p }: { p: Proposal }): React.JSX.Element {
+export function ProposalMessage({
+  p,
+  startEditing = false
+}: {
+  p: Proposal
+  /** Opens with the text already in its edit box (from the sidebar's Edit). */
+  startEditing?: boolean
+}): React.JSX.Element {
   const ui = useChiefUi()
   const pr = ui.chief.proposals
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [text, setText] = useState(p.payload)
   const busy = pr.busy.has(p.id)
   const failed = p.state === 'failed'

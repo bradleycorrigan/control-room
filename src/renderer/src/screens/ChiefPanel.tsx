@@ -769,6 +769,15 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     </div>
   )
 
+  const captionText = [
+    chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`,
+    liveProposals.length > 0 && liveProposals.length !== chief.waiting
+      ? `${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`
+      : null,
+    ui.inboxUnread > 0 ? `${ui.inboxUnread} unread in your Inbox` : null
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const header = (
     <div className="chief-header cr-panel-header">
       <div className="chief-heading cr-panel-header__heading">
@@ -776,6 +785,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
         <p
           className="chief-caption cr-panel-header__sub"
           data-needs={chief.waiting > 0 || undefined}
+          title={captionText}
         >
           {chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`}
           {liveProposals.length > 0 &&

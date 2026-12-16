@@ -1,5 +1,6 @@
 import { relativeTime } from '../lib/format-time'
 import type { ReviewQueue } from '../state/useReviewQueue'
+import { ChiefSideRow } from './ChiefSideRow'
 import './review.css'
 
 interface Props {
@@ -28,31 +29,21 @@ export default function ReviewList({ queue, onOpenBranch }: Props): React.JSX.El
   }
 
   return (
-    <ul className="review-list" data-review-list>
+    <div className="chief-srows" data-review-list>
       {groups.map((g) => (
-        <li key={g.sessionId}>
-          <button
-            type="button"
-            className="review-row cr-list-row"
-            data-review-group={g.sessionId}
-            onClick={() => onOpenBranch(g.sessionId)}
-          >
-            <span className="review-row-line">
-              <span className="cr-list-row__title">{g.title}</span>
-              {isMarked(g) && <span className="cr-tag review-row-tag">looks good</span>}
-            </span>
-            <span className="cr-list-row__sub review-row-summary">{g.summary}</span>
-            <span className="review-row-line">
-              <span className="cr-list-row__sub">
-                {g.projectName} · {fileCount(g.files.length + g.newFiles.length)}
-              </span>
-              <span className="cr-list-row__fact">
-                {g.finishedAt ? `finished ${relativeTime(g.finishedAt)}` : ''}
-              </span>
-            </span>
-          </button>
-        </li>
+        <ChiefSideRow
+          key={g.sessionId}
+          dot="done"
+          title={g.title}
+          sub={`${g.projectName} · ${fileCount(g.files.length + g.newFiles.length)} · ${g.summary}`}
+          tag={isMarked(g) ? 'looks good' : undefined}
+          fact={g.finishedAt ? relativeTime(g.finishedAt) : undefined}
+          onOpen={() => onOpenBranch(g.sessionId)}
+          menu={[]}
+          menuLabel={`More for ${g.title}`}
+          data-review-group={g.sessionId}
+        />
       ))}
-    </ul>
+    </div>
   )
 }

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, PanelHeader } from '../components/primitives'
+import { Button, EmptyState, IconButton, PanelHeader } from '../components/primitives'
 import ChatView from '../components/ChatView'
 import { useChiefUi } from '../state/useChief'
 import type { ReviewQueue } from '../state/useReviewQueue'
 import { OverflowMenu } from './SessionsScreen'
-import ChiefSidebar from './ChiefSidebar'
+import ChiefSidebar, { type ChiefOpen } from './ChiefSidebar'
+import { ProposalMessage } from './ChiefProposals'
+import { DeliveryThread } from './ChiefThread'
 import { dayLabel } from '../lib/dayLabel'
 import { startsThread } from './chiefThreads'
 import './chief.css'
@@ -71,6 +73,8 @@ export default function ChiefScreen({
   // An earlier day's conversation on show, read only.
   const [viewing, setViewing] = useState<string | null>(null)
   const [previous, setPrevious] = useState<{ day: string; claudeSessionId: string }[]>([])
+  // The sidebar row whose full card is on show above the chat.
+  const [openItem, setOpenItem] = useState<ChiefOpen | null>(null)
   const todayId = status?.claudeSessionId ?? null
   useEffect(() => {
     void window.api
@@ -82,6 +86,11 @@ export default function ChiefScreen({
     () => ui.chief.messages.filter((m) => startsThread(ui.chief.messages, m)).slice(-5),
     [ui.chief.messages]
   )
+  const openProposal =
+    openItem?.kind === 'proposal' ? (proposals.find((p) => p.id === openItem.id) ?? null) : null
+  const openThread =
+    openItem?.kind === 'thread' ? (threads.find((m) => m.id === openItem.id) ?? null) : null
+  const detailOpen = !shown && (openProposal !== null || openThread !== null)
   const running = status?.state === 'running' && status.claudeSessionId
   const sub = !status
     ? 'Starting…'
@@ -112,6 +121,30 @@ export default function ChiefScreen({
             )
           }
         />
+        {detailOpen && (
+          <div className="chief-detail" data-chief-detail>
+            <div className="chief-detail-head">
+              <span className="cr-caption">{openProposal ? 'Waiting on you' : 'Thread'}</span>
+              <IconButton
+                icon="X"
+                label="Close"
+                tooltip="Close"
+                size={28}
+                variant="ghost"
+                data-chief-detail-close
+                onClick={() => setOpenItem(null)}
+              />
+            </div>
+            {openProposal && (
+              <ProposalMessage
+                key={`${openProposal.id}:${openItem?.kind === 'proposal' && openItem.edit ? 'edit' : 'view'}`}
+                p={openProposal}
+                startEditing={openItem?.kind === 'proposal' && openItem.edit === true}
+              />
+            )}
+            {openThread && <DeliveryThread message={openThread} />}
+          </div>
+        )}
         <div
           className="chief-screen-chat"
           data-chief-session-chat
@@ -157,6 +190,8 @@ export default function ChiefScreen({
         previous={previous}
         viewing={viewing}
         onView={setViewing}
+        open={openItem}
+        onOpenItem={setOpenItem}
       />
     </div>
   )
