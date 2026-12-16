@@ -350,6 +350,11 @@ export function getContextWindowUsage(
 const transcriptPaths = new Map<string, string>()
 const notFoundAt = new Map<string, number>()
 
+/** A transcript that did not exist a moment ago may exist now: look again at once. */
+export function forgetTranscriptMiss(sessionId: string): void {
+  notFoundAt.delete(sessionId)
+}
+
 export function findSessionTranscriptPath(sessionId: string): string | null {
   const known = transcriptPaths.get(sessionId)
   if (known && existsSync(known)) return known

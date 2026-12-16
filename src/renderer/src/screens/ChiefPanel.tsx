@@ -22,6 +22,8 @@ import type { PendingPrompt } from '../../../main/engine/prompts'
 import type { SessionStatus } from '../../../main/store/types'
 import { promptAnswers } from './chiefPrompts'
 import ChiefSays from './ChiefSays'
+import { DeliveryThread } from './ChiefThread'
+import { startsThread } from './chiefThreads'
 import {
   ApproveAllConfirm,
   BriefMessage,
@@ -387,8 +389,10 @@ function PrMessage({ need, items }: { need: PrNeed; items: FeedItem[] }): React.
   )
 }
 
-function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
+function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element | null {
   const { chief } = useChiefUi()
+  if (message.delivery)
+    return startsThread(chief.messages, message) ? <DeliveryThread message={message} /> : null
   if (message.brief) return <BriefMessage message={message} />
   if (message.role === 'note')
     return (
@@ -414,7 +418,6 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
       </p>
     )
   const mine = message.role === 'you'
-  const sug = message.suggestion
   return (
     <div
       className={mine ? 'chief-message chief-you' : 'chief-message chief-card'}
@@ -433,20 +436,6 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element {
       ) : (
         <div className="chief-message-text">
           <ChiefText text={message.text} />
-        </div>
-      )}
-      {sug && (
-        <div className="chief-item-actions">
-          <Button
-            variant="outlined"
-            size="compact"
-            data-chief-suggestion
-            onClick={() => chief.offerSuggestion(message)}
-          >
-            {sug.targets.length > 1
-              ? `Send to ${sug.targets.length}`
-              : `Send to ${sug.targets[0].title}`}
-          </Button>
         </div>
       )}
     </div>

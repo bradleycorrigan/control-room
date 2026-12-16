@@ -1245,3 +1245,9 @@
 .git-checkout-pr {
   padding-bottom: var(--space-8);
 }
+
+/* After Save in the branch view's editor: the file is on disk, not in a commit. */
+.git-saved-note {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}

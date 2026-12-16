@@ -10,7 +10,12 @@ import {
   forgetPullRequestDetails,
   pullRequestDiff
 } from './exec/pullRequests'
-import { listTranscriptPrLinks, listTranscriptArtifacts, listUserPrompts } from './exec/transcripts'
+import {
+  forgetTranscriptMiss,
+  listTranscriptPrLinks,
+  listTranscriptArtifacts,
+  listUserPrompts
+} from './exec/transcripts'
 import { resolveClaudeBinary } from './exec/claude'
 import { readSessionActivity } from './exec/sessionActivity'
 import {
@@ -689,11 +694,13 @@ export function registerSessionsIpc(): void {
   // session's pane like the terminal would.
   const PANE_ID = /^%\d{1,6}$/
   const CLAUDE_ID = /^[A-Za-z0-9-]{8,64}$/
-  ipcMain.handle('chat:transcript', (_evt, claudeSessionId: unknown, known: unknown) =>
-    typeof claudeSessionId === 'string' && CLAUDE_ID.test(claudeSessionId)
-      ? readChat(claudeSessionId, typeof known === 'string' ? known : undefined)
-      : null
-  )
+  ipcMain.handle('chat:transcript', (_evt, claudeSessionId: unknown, known: unknown) => {
+    if (typeof claudeSessionId !== 'string' || !CLAUDE_ID.test(claudeSessionId)) return null
+    // The chief's file appears with its first message: do not wait out a cached miss.
+    if (claudeSessionId === getState().chiefAgent?.claudeSessionId)
+      forgetTranscriptMiss(claudeSessionId)
+    return readChat(claudeSessionId, typeof known === 'string' ? known : undefined)
+  })
   ipcMain.handle('chat:image', (_evt, claudeSessionId: unknown, key: unknown) =>
     typeof claudeSessionId === 'string' &&
     CLAUDE_ID.test(claudeSessionId) &&

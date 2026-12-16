@@ -19,19 +19,15 @@ function Empty({ children }: { children: string }): React.JSX.Element {
 }
 
 /**
- * What needs you: the heading number is the chief's waiting count, the one in
- * the title bar. Under it, the sessions waiting on you (a question, a
- * permission, an error), then finished ones you haven't opened. Those are
- * labelled apart and counted apart, so the heading can't contradict the title bar.
+ * What needs you: sessions waiting on you (a question, a permission, an error),
+ * then finished ones you haven't opened. The heading number counts the rows listed
+ * and is hidden when there are none, so it can't show a count over an empty list.
  */
 export function NeedsYouWidget({
   sessions,
-  waitingCount,
   onOpenSession
 }: {
   sessions: LiveSession[]
-  /** The chief's count: the same number as the title bar, so the two never disagree. */
-  waitingCount: number
   onOpenSession?: (liveKey: string) => void
 }): React.JSX.Element {
   const waiting = sessions
@@ -80,7 +76,7 @@ export function NeedsYouWidget({
   )
   return (
     <section className="day-widget-body" aria-label="Needs you" data-widget-body="needs">
-      <PanelHeader title="Needs you" sub={waitingCount > 0 ? String(waitingCount) : undefined} />
+      <PanelHeader title="Needs you" sub={rows.length > 0 ? String(rows.length) : undefined} />
       {rows.length === 0 && <Empty>Nothing needs you and nothing unread.</Empty>}
       {waiting.length > 0 && <p className="cr-caption day-w-caption">Waiting on you</p>}
       {waiting.map((s) => row(s, 'waiting'))}

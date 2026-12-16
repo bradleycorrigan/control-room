@@ -141,3 +141,37 @@
 .cr-pr-chip-checks--failing {
   background: var(--status-error);
 }
+
+/* The session header's list of several pull requests: repo, number and title on
+   one line, state and checks under it. */
+.cr-pill-folder-list.cr-pr-list {
+  min-width: 340px;
+  max-width: 480px;
+}
+.cr-pr-list-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+.cr-pr-list-row .cr-pr-chip-dot {
+  flex: none;
+  margin-top: var(--space-8);
+}
+.cr-pr-list-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.cr-pr-list-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cr-pr-list-number {
+  color: var(--text-muted);
+}
+.cr-pr-list-meta {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}

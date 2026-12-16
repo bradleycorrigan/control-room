@@ -19,6 +19,9 @@ import { checkRequiredBinaries } from './exec/run'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
+import { startChiefMcp, stopChiefMcp } from './engine/chiefMcp'
+import { closeFixtureChief } from './engine/chiefAgent'
+import { startChiefEvents } from './engine/chiefEvents'
 import {
   installInvokeLog,
   isBackgroundRun,
@@ -221,6 +224,8 @@ if (!gotSingleInstanceLock) {
 
     startPoller()
     startInbox()
+    startChiefEvents()
+    void startChiefMcp()
 
     const mainWindow = createWindow()
 
@@ -279,6 +284,8 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', () => {
     stopPoller()
     stopHooksServer()
+    stopChiefMcp()
+    closeFixtureChief()
     flushPendingSave()
     stopAllPtys()
     stopAllControlSessions()

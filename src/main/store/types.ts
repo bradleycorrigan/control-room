@@ -313,6 +313,8 @@ export interface AppSettings {
   homeLayout?: 'document' | 'grid'
   /** Home drawn as usual, or as monospace text. Absent means standard. */
   homeLook?: 'standard' | 'terminal'
+  /** The model the chief session runs on (Settings › Chief). Absent means Opus. */
+  chiefModel?: 'opus' | 'sonnet' | 'haiku'
   /** The chief drafts actions for you to approve. Absent means on. */
   chiefProposals?: boolean
   /** Hours a session sits idle before the chief offers a nudge. 0 is never. Absent means 3. */
@@ -352,6 +354,24 @@ export interface StateFile {
   chief?: Record<string, ChiefMessage[]>
   /** The chief's proposals, open and handled (src/main/ipc-proposals.ts). Handled ones are kept thirty days, as the log. */
   proposals?: Proposal[]
+  /** The chief's own Claude session and what it was asked to watch (src/main/engine/chiefAgent.ts). */
+  chiefAgent?: ChiefAgentState
+}
+
+export interface ChiefWatch {
+  id: string
+  sessionId: string
+  title: string
+  /** What to tell the chief about: a turn finishing, a question, an error, or the session's pull request changing. */
+  event: 'finished' | 'asked' | 'errored' | 'pr'
+  createdAt: number
+}
+
+export interface ChiefAgentState {
+  /** The Claude session id the chief runs as. Kept across launches so it resumes. */
+  claudeSessionId: string
+  startedAt: number
+  watches: ChiefWatch[]
 }
 
 // Live status is never persisted — it is recomputed each poll into a view model.

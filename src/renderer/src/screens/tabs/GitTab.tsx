@@ -9,6 +9,8 @@ import {
   continueWithSession,
   getSessionPullRequest,
   getStashes,
+  getSwitchableBranches,
+  switchProjectBranch,
   putAside,
   readFile,
   throwAway,
@@ -30,7 +32,8 @@ import type { ReviewGroup } from '../../state/useReviewQueue'
 import { pushSessionBranch } from '../../api-sessions'
 import { openProjectInIde } from '../../api-projects'
 import { splitPatchByFile } from '../../lib/patch'
-import { Button, Icon, IconButton, useConfirm } from '../../components/primitives'
+import { Button, Icon, IconButton, Popover, useConfirm } from '../../components/primitives'
+import { MenuItems, type MenuItem } from '../../components/MenuItems'
 import CodeEditor from '../../components/CodeEditor'
 import { isSecretPath } from '../../../../main/exec/reviewFilter'
 import GitDiffView from './GitDiffView'
@@ -141,6 +144,12 @@ export default function GitTab({
     saved: string
     error: string | null
   } | null>(null)
+  // The file just saved from the editor: it is on disk, not in a commit yet.
+  const [savedNote, setSavedNote] = useState<{ key: string; path: string } | null>(null)
+  const commitBox = useRef<HTMLTextAreaElement>(null)
+  // Switch branch (the project's own folder only).
+  const switchRef = useRef<HTMLSpanElement>(null)
+  const [switchItems, setSwitchItems] = useState<MenuItem[] | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
   const [logHasMore, setLogHasMore] = useState(false)
   const [logLoading, setLogLoading] = useState(true)
@@ -481,6 +490,40 @@ export default function GitTab({
       setStashBusy(false)
     }
   }
+  const switchTo = async (name: string): Promise<void> => {
+    if (changed.length > 0) {
+      const ok = await confirm({
+        title: `Switch to ${name}?`,
+        confirmLabel: 'Put aside and switch',
+        body: (
+          <p>
+            The folder has {changed.length} unsaved change{changed.length === 1 ? '' : 's'}. They
+            are put aside first, and you can bring them back from the Put aside list.
+          </p>
+        )
+      })
+      if (!ok) return
+      const a = await putAside(projectId, `${status?.branch ?? 'detached'} · before switching`)
+      if (!a.ok) {
+        pushToast?.(a.error ?? 'Could not put the changes aside.', { tone: 'error' })
+        return
+      }
+    }
+    const r = await switchProjectBranch(projectId, name)
+    if (!r.ok) pushToast?.(r.error ?? 'Could not switch branch.', { tone: 'error' })
+    await afterChange()
+  }
+  const openSwitch = async (): Promise<void> => {
+    const list = await getSwitchableBranches(projectId).catch(() => [])
+    const others = list.filter((b) => !b.current)
+    // The default branch first, then the rest as git lists them.
+    others.sort((a, b) => Number(b.name === defaultName) - Number(a.name === defaultName))
+    if (others.length === 0) {
+      pushToast?.('There is no other local branch to switch to.')
+      return
+    }
+    setSwitchItems(others.map((b) => ({ label: b.name, onClick: () => void switchTo(b.name) })))
+  }
   const handleBringBack = async (s: StashEntry): Promise<void> => {
     setStashBusy(true)
     try {
@@ -530,6 +573,7 @@ export default function GitTab({
       setEdit({ ...edit, error: r.error ?? 'Could not save.' })
       return
     }
+    setSavedNote({ key: checkoutKey, path: edit.path })
     setEdit(null)
     await afterChange()
   }
@@ -703,6 +747,18 @@ export default function GitTab({
                 Put aside
               </Button>
             )}
+            {!gone && !sessionId && status && (
+              <span ref={switchRef}>
+                <Button
+                  variant="outlined"
+                  size="compact"
+                  data-git-switch-branch
+                  onClick={() => void openSwitch()}
+                >
+                  Switch branch…
+                </Button>
+              </span>
+            )}
             {!gone && (
               <Button variant="outlined" size="compact" onClick={() => void openInEditor()}>
                 Open in editor
@@ -732,6 +788,20 @@ export default function GitTab({
             )}
           </div>
         </header>
+        <Popover
+          open={switchItems !== null}
+          onClose={() => setSwitchItems(null)}
+          anchorRef={switchRef}
+          placement="bottom-end"
+          aria-label="Switch branch"
+        >
+          {switchItems && <MenuItems items={switchItems} onPicked={() => setSwitchItems(null)} />}
+        </Popover>
+        {!sessionId && !gone && status && status.branch !== defaultName && (
+          <p className="git-tab-muted git-checkout-pad" data-git-main-note>
+            To look at {defaultName} without switching, use Main › Open clean main.
+          </p>
+        )}
 
         {sessionId && rowPr && (rowPr.state === 'OPEN' || rowPr.state === 'MERGED') && (
           <div className="git-checkout-pad git-checkout-pr" data-git-pr-card>
@@ -969,6 +1039,7 @@ export default function GitTab({
                   </ul>
                   <div className="git-tab-commit">
                     <textarea
+                      ref={commitBox}
                       className="git-tab-commit-message"
                       placeholder="Commit message"
                       aria-label="Commit message"
@@ -1031,6 +1102,21 @@ export default function GitTab({
                           </>
                         ) : (
                           <>
+                            {savedNote?.key === checkoutKey && savedNote.path === selectedPath && (
+                              <>
+                                <span className="git-saved-note" data-git-saved-note>
+                                  Saved to the folder · not committed
+                                </span>
+                                <Button
+                                  variant="ghost"
+                                  size="compact"
+                                  data-git-saved-commit
+                                  onClick={() => commitBox.current?.focus()}
+                                >
+                                  Commit
+                                </Button>
+                              </>
+                            )}
                             {canEdit && (
                               <Button
                                 variant="ghost"

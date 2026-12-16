@@ -26,7 +26,18 @@ import {
   type ProposalState
 } from './engine/proposals'
 
-const ACTIONS: ProposalAction[] = ['reply', 'fix', 'ship', 'merge', 'clean-up', 'start', 'nudge']
+const ACTIONS: ProposalAction[] = [
+  'reply',
+  'fix',
+  'ship',
+  'merge',
+  'clean-up',
+  'start',
+  'nudge',
+  'send',
+  'close',
+  'ticket'
+]
 const DOTS = ['needs_attention', 'errored', 'ready', 'done', 'idle', 'working']
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
@@ -65,7 +76,7 @@ function clean(raw: unknown, now: number): ProposalCandidate | null {
       .map((s) => s.id)
   )
   const sessionId = typeof c.sessionId === 'string' && known.has(c.sessionId) ? c.sessionId : null
-  if (c.action !== 'start' && !sessionId) return null
+  if (c.action !== 'start' && c.action !== 'ticket' && !sessionId) return null
   const prs: ProposalPr[] | undefined = Array.isArray(c.prs)
     ? c.prs
         .filter(
@@ -200,7 +211,18 @@ async function draftTemplates(): Promise<void> {
 
 // ---- the brief --------------------------------------------------------------
 
-const ORDER: ProposalAction[] = ['reply', 'fix', 'merge', 'ship', 'clean-up', 'nudge', 'start']
+const ORDER: ProposalAction[] = [
+  'reply',
+  'send',
+  'fix',
+  'merge',
+  'ship',
+  'clean-up',
+  'close',
+  'nudge',
+  'ticket',
+  'start'
+]
 
 function projectFor(text: string): string | null {
   const { projects, sessions } = getState()
@@ -289,6 +311,45 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
 
 const PATCH_STATES: ProposalState[] = ['open', 'sent', 'skipped', 'failed']
 
+/**
+ * A proposal that stays until it is handled: one you typed, or one the chief
+ * session drafted through its tools. A live one for the same target and
+ * action is updated with the new wording rather than doubled.
+ */
+export function addManualProposal(raw: unknown, drafted: 'you' | 'model' = 'you'): Proposal | null {
+  const now = Date.now()
+  const c = clean(raw, now)
+  if (!c) return null
+  const manual = { ...c, manual: true, createdAt: now }
+  const dup = list().find((p) => isLive(p) && keyOf(p) === keyOf(manual))
+  if (dup) {
+    if (drafted === 'model') {
+      save(
+        list().map((p) =>
+          p.id === dup.id
+            ? {
+                ...p,
+                payload: manual.payload,
+                reason: manual.reason,
+                what: manual.what,
+                manual: true
+              }
+            : p
+        )
+      )
+    }
+    return list().find((p) => p.id === dup.id) ?? dup
+  }
+  const next = mergeOffers(list(), [manual], now)
+  const made = next.find((p) => isLive(p) && keyOf(p) === keyOf(manual)) ?? null
+  save(
+    drafted === 'model' && made
+      ? next.map((p) => (p.id === made.id ? { ...p, drafted: 'model' as const } : p))
+      : next
+  )
+  return list().find((p) => p.id === made?.id) ?? made
+}
+
 export function registerProposalsIpc(): void {
   ipcMain.handle('proposals:list', (): Proposal[] => list())
 
@@ -313,17 +374,7 @@ export function registerProposalsIpc(): void {
   })
 
   // An instruction you typed ("merge 552 and 641"): a proposal that stays until you act.
-  ipcMain.handle('proposals:add', (_evt, raw: unknown): Proposal | null => {
-    const now = Date.now()
-    const c = clean(raw, now)
-    if (!c) return null
-    const manual = { ...c, manual: true, createdAt: now }
-    const dup = list().find((p) => isLive(p) && keyOf(p) === keyOf(manual))
-    if (dup) return dup
-    const next = mergeOffers(list(), [manual], now)
-    save(next)
-    return next.find((p) => isLive(p) && keyOf(p) === keyOf(manual)) ?? null
-  })
+  ipcMain.handle('proposals:add', (_evt, raw: unknown): Proposal | null => addManualProposal(raw))
 
   ipcMain.handle('proposals:edit', (_evt, id: unknown, payload: unknown): boolean => {
     const text = str(payload, 2000).trim()

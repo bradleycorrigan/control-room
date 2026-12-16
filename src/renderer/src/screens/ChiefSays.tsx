@@ -8,6 +8,7 @@ export default function ChiefSays({
   dot,
   title,
   what,
+  onOpenTitle,
   children,
   ...rest
 }: {
@@ -15,13 +16,26 @@ export default function ChiefSays({
   dot: SessionStatus
   title: string
   what: string
+  /** Makes the title a link to its session. */
+  onOpenTitle?: () => void
   children: React.ReactNode
 } & React.HTMLAttributes<HTMLDivElement>): React.JSX.Element {
   return (
     <div className="chief-message chief-card cr-list-row" {...rest}>
       <span className="chief-card-head">
         <StatusDot status={dot} size={8} aria-label={what} />
-        <b className="chief-card-title">{title}</b>
+        {onOpenTitle ? (
+          <button
+            type="button"
+            className="chief-card-title chief-card-title--link"
+            data-chief-title-link
+            onClick={onOpenTitle}
+          >
+            {title}
+          </button>
+        ) : (
+          <b className="chief-card-title">{title}</b>
+        )}
         <span className="chief-message-time">
           {what} · {relativeTime(at)}
         </span>

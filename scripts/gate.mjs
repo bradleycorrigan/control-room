@@ -318,7 +318,14 @@ results.push(...(await Promise.all(staticRuns)))
 // cycle" and the two cycle sections before it sit together and last in their
 // shard: they close the fixture's current cycle.
 const PAGE_SHARDS = [
-  ['Backlog', 'Ticket bar filter', 'Status dots', 'dbt lineage', 'Resume from the New session box'],
+  [
+    'Backlog',
+    'Ticket bar filter',
+    'Status dots',
+    'dbt lineage',
+    'Resume from the New session box',
+    'Session coordinator'
+  ],
   [
     'Session: header',
     'Terminal settings',
@@ -417,7 +424,8 @@ function shardEnv(fixtureRoot) {
     CR_GLOBAL_SKILLS_DIR: join(fixtureRoot, 'global-skills'),
     CR_JIRA_FIXTURE: join(root, 'scripts', 'fixtures', 'jira-issues.json'),
     CR_PR_FIXTURE: 'fixture-rec-ready',
-    CR_HAIKU_BIN: join(root, 'scripts', 'fixtures', 'fake-claude-haiku.sh')
+    CR_HAIKU_BIN: join(root, 'scripts', 'fixtures', 'fake-claude-haiku.sh'),
+    CR_CHIEF_BIN: join(root, 'scripts', 'fixtures', 'fake-claude-chief.mjs')
   }
 }
 

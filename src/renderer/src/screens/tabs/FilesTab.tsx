@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getFileTree,
+  getGitStatus,
   readFile,
   searchFiles,
   writeFile,
@@ -16,6 +17,8 @@ import './FilesTab.css'
 interface Props {
   projectId: string
   sessionId?: string
+  /** Opens the checkout's changes so the saved file can be committed. */
+  onCommit?: () => void
 }
 
 // A tree node built by splitting the flat, posix-relative paths getFileTree
@@ -140,7 +143,7 @@ function FileResult({
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'error'
 
-export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Element {
+export default function FilesTab({ projectId, sessionId, onCommit }: Props): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   // The tree's width: dragged on its right edge, kept between sessions.
   const [treeWidth, setTreeWidth] = useState(readTreeWidth)
@@ -182,6 +185,8 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
   const [contentLoading, setContentLoading] = useState(false)
   const [contentError, setContentError] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('clean')
+  // Where the file just saved stands in git: not tracked yet, changed, or nothing to say.
+  const [gitNote, setGitNote] = useState<'untracked' | 'uncommitted' | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const [query, setQuery] = useState('')
@@ -279,12 +284,16 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
   const handleSave = async (): Promise<void> => {
     if (!selectedPath || saveState === 'saving') return
     setSaveState('saving')
+    setGitNote(null)
     setSaveError(null)
     try {
       const result = await writeFile(projectId, selectedPath, content, sessionId)
       if (result.ok) {
         setSavedContent(content)
         setSaveState('saved')
+        const status = await getGitStatus(projectId, sessionId).catch(() => null)
+        const hit = status?.files.find((f) => f.path === selectedPath)
+        setGitNote(!hit ? null : hit.index === '?' ? 'untracked' : 'uncommitted')
       } else {
         setSaveState('error')
         setSaveError(result.error ?? 'Save failed.')
@@ -484,11 +493,21 @@ export default function FilesTab({ projectId, sessionId }: Props): React.JSX.Ele
                 }
               >
                 {saveState === 'saving' && 'Saving…'}
-                {saveState === 'saved' && 'Saved'}
+                {saveState === 'saved' &&
+                  (gitNote === 'untracked'
+                    ? 'Saved · not in git yet'
+                    : gitNote === 'uncommitted'
+                      ? 'Saved · not committed'
+                      : 'Saved')}
                 {saveState === 'dirty' && 'Unsaved changes'}
                 {saveState === 'clean' && 'Saved'}
                 {saveState === 'error' && 'Save failed'}
               </span>
+              {saveState === 'saved' && gitNote && onCommit && (
+                <Button variant="ghost" size="compact" data-files-commit onClick={onCommit}>
+                  Commit
+                </Button>
+              )}
               <Button
                 variant="filled"
                 size="compact"

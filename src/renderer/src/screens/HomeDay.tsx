@@ -703,13 +703,7 @@ export default function HomeDay({
       case 'chief':
         return <ChiefPanel variant="docked" />
       case 'needs':
-        return (
-          <NeedsYouWidget
-            sessions={sessions}
-            waitingCount={chiefUi.chief.waiting}
-            onOpenSession={(k) => onOpenSession?.(k)}
-          />
-        )
+        return <NeedsYouWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
       case 'working':
         return <WorkingNowWidget sessions={sessions} onOpenSession={(k) => onOpenSession?.(k)} />
       case 'cycle':

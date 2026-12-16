@@ -1,37 +1,24 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { basename } from 'node:path'
-import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { getState, mutate } from './store/store'
-import { log } from './log'
-import { run } from './exec/run'
-import { resolveClaudeBinary } from './exec/claude'
-import { headlessHaikuArgs } from './exec/ticketDraft'
-import { lastAssistantMessage } from './exec/handoffNote'
-import { sessionBranchSummary } from './exec/sessionGit'
-import { liveSessionsSnapshot } from './engine/inbox'
+import { ensureChief, chiefStatus, restartChief, sendToChief } from './engine/chiefAgent'
 import {
-  addMessage,
-  parseChiefAnswer,
-  pruneDays,
-  sessionSummaryText,
-  type ChiefMessage,
-  type ChiefTarget,
-  type SessionDigest
-} from './engine/chiefLogic'
+  entryIds,
+  findSent,
+  followReply,
+  retryDelivery,
+  sendToSession
+} from './engine/sessionDelivery'
+import { addMessage, pruneDays, type ChiefMessage, type ChiefTarget } from './engine/chiefLogic'
 
 const MAX_TEXT = 8000
-
-const CHIEF_SYSTEM_PROMPT = `You are the chief of staff for someone running several coding-agent sessions. You are given a short summary of every session and one question. Answer from the summary only, in plain words, in a few short lines. If a detail is not in the summary, say you do not know.
-Name a session by its title only, exactly as written. Never write a number, id or position for a session, and never put the title in brackets or quotes of your own. You may use Markdown: **bold**, short "- " lists and \`code\`.
-You only answer. You never act. If the person should tell a session something, add one line per session at the very end, exactly: SEND: <session title> | <what to tell it>. Use the session's title exactly as written.`
 
 function broadcast(): void {
   const chief = getState().chief ?? {}
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('chief:changed', chief)
 }
 
-function append(message: ChiefMessage): ChiefMessage {
+export function append(message: ChiefMessage): ChiefMessage {
   mutate((d) => {
     d.chief = addMessage(d.chief ?? {}, message)
   })
@@ -39,11 +26,20 @@ function append(message: ChiefMessage): ChiefMessage {
   return message
 }
 
-const makeMessage = (over: Omit<ChiefMessage, 'id' | 'at'>): ChiefMessage => ({
+export const makeMessage = (over: Omit<ChiefMessage, 'id' | 'at'>): ChiefMessage => ({
   id: randomUUID(),
   at: Date.now(),
   ...over
 })
+
+/** Changes a message already in the thread (a delivery moving from sending to replied). */
+export function patchMessage(id: string, patch: Partial<ChiefMessage>): void {
+  mutate((d) => {
+    for (const day of Object.keys(d.chief ?? {}))
+      d.chief![day] = d.chief![day].map((m) => (m.id === id ? { ...m, ...patch } : m))
+  })
+  broadcast()
+}
 
 function targetsOf(v: unknown): ChiefTarget[] {
   if (!Array.isArray(v)) return []
@@ -54,73 +50,46 @@ function targetsOf(v: unknown): ChiefTarget[] {
     .map((sessionId) => ({ sessionId, title: known.get(sessionId) as string }))
 }
 
-/** Every session that is not deleted, as the chief reads it. */
-async function digests(): Promise<{ digests: SessionDigest[]; named: ChiefTarget[] }> {
-  const state = getState()
-  const live = liveSessionsSnapshot()
-  const records = state.sessions.filter((s) => !s.deletedAt && !s.archivedAt)
-  const out = await Promise.all(
-    records.slice(0, 40).map(async (r) => {
-      const project = state.projects.find((p) => p.id === r.projectId)
-      const l = live.find((s) => s.record?.id === r.id)
-      let changed: number | null = null
-      if (!r.investigation && !r.worktreeRemovedAt) {
-        try {
-          changed = (await sessionBranchSummary(r.worktreePath, project?.baseRef ?? 'main')).changed
-        } catch {
-          changed = null
-        }
-      }
-      const digest: SessionDigest = {
-        title: r.title,
-        project: project?.name ?? basename(r.worktreePath),
-        status: l?.status ?? 'stopped',
-        lastReply: lastAssistantMessage(r.claudeSessionId),
-        branch: r.investigation ? null : r.branch,
-        changedFiles: changed
-      }
-      return { digest, named: { sessionId: r.id, title: r.title } }
-    })
-  )
-  return { digests: out.map((o) => o.digest), named: out.map((o) => o.named) }
-}
-
-const haikuBin = async (): Promise<string | null> =>
-  process.env.CR_HAIKU_BIN ?? (process.env.CR_SESSIONS_DIR ? null : await resolveClaudeBinary())
-
-/** One answer, read-only: the chief reads the summary and talks, nothing else. */
-async function answer(question: string): Promise<ChiefMessage> {
-  const bin = await haikuBin()
-  if (!bin)
-    return append(makeMessage({ role: 'chief', text: 'Claude Code was not found.', failed: true }))
-  const { digests: ds, named } = await digests()
-  const prompt = `Sessions:\n${sessionSummaryText(ds)}\n\nChief question: ${question}`
-  const started = Date.now()
-  const res = await run(bin, headlessHaikuArgs(prompt, CHIEF_SYSTEM_PROMPT), {
-    cwd: tmpdir(),
-    timeoutMs: 60_000
-  })
-  let outer: { is_error?: boolean; result?: string } | null = null
-  try {
-    outer = JSON.parse(res.stdout.trim())
-  } catch {
-    outer = null
+/**
+ * One question to the chief session. It is typed into the chief's own pane,
+ * like anything typed in the Chief tab, and its reply is copied into the
+ * thread when its turn ends. If the turn runs long, the thread says so and
+ * the reply still lands when it comes.
+ */
+async function ask(question: string): Promise<ChiefMessage> {
+  const before = entryIds(getState().chiefAgent?.claudeSessionId ?? null)
+  const sent = await sendToChief(question)
+  if (!sent.ok)
+    return append(
+      makeMessage({ role: 'chief', text: sent.error ?? 'The chief is not running.', failed: true })
+    )
+  const claudeId = getState().chiefAgent?.claudeSessionId ?? null
+  const deadline = Date.now() + 15_000
+  let found = findSent(claudeId, question, before)
+  while (!found.entry && !found.queued && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 500))
+    found = findSent(claudeId, question, before)
   }
-  const raw = outer && !outer.is_error ? String(outer.result ?? '').trim() : ''
-  log[raw ? 'info' : 'warn']('chief answer', {
-    ms: Date.now() - started,
-    promptChars: prompt.length
+  if (!found.entry)
+    return append(
+      makeMessage({
+        role: 'chief',
+        text: 'I typed it to the chief but it did not show up in its conversation.',
+        failed: true
+      })
+    )
+  const reply = await followReply({
+    claudeId,
+    afterId: found.entry.id,
+    timeoutMs: 4 * 60_000,
+    isWorking: async () => (await chiefStatus()).working
   })
-  if (!raw) {
-    const why =
-      outer?.is_error && outer.result
-        ? String(outer.result).slice(0, 200)
-        : res.stderr.trim().split('\n').pop() || 'Claude stopped without an answer.'
-    return append(makeMessage({ role: 'chief', text: why, failed: true }))
-  }
-  const parsed = parseChiefAnswer(raw, named)
+  if (reply.text) return append(makeMessage({ role: 'chief', text: reply.text.slice(0, 20_000) }))
   return append(
-    makeMessage({ role: 'chief', text: parsed.text || raw, suggestion: parsed.suggestion })
+    makeMessage({
+      role: 'chief',
+      text: 'The chief is still working on it. Its answer will be in the Chief tab.'
+    })
   )
 }
 
@@ -158,10 +127,23 @@ export function registerChiefIpc(): void {
     }
   )
 
-  // A free question. Records the question, then the answer.
+  // A question for the chief session. Records it, then the answer.
   ipcMain.handle('chief:ask', async (_evt, question: unknown): Promise<ChiefMessage | null> => {
     if (typeof question !== 'string' || !question.trim()) return null
     append(makeMessage({ role: 'you', text: question.slice(0, MAX_TEXT) }))
-    return answer(question.trim().slice(0, MAX_TEXT))
+    return ask(question.trim().slice(0, MAX_TEXT))
   })
+
+  ipcMain.handle('chief:status', () => chiefStatus())
+  ipcMain.handle('chief:start', () => ensureChief())
+  ipcMain.handle('chief:restart', () => restartChief())
+
+  // A message to a session, with delivery states shown in the thread.
+  ipcMain.handle('delivery:send', async (_evt, sessionId: unknown, text: unknown) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || !text.trim()) return null
+    return sendToSession(sessionId, text.trim().slice(0, MAX_TEXT))
+  })
+  ipcMain.handle('delivery:retry', (_evt, messageId: unknown) =>
+    typeof messageId === 'string' ? retryDelivery(messageId) : null
+  )
 }

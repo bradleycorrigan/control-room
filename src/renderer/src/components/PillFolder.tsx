@@ -10,11 +10,14 @@ export function PillFolder({
   icon,
   label,
   menuLabel,
+  listClassName,
   children
 }: {
   icon: IconName
   label: string
   menuLabel: string
+  /** Extra class on the list, for a wider panel. */
+  listClassName?: string
   /** The rows; `close` shuts the list once one is used. */
   children: (close: () => void) => React.ReactNode
 }): React.JSX.Element {
@@ -42,7 +45,7 @@ export function PillFolder({
         onClose={close}
         anchorRef={anchor}
         placement="bottom-start"
-        className="cr-pill-folder-list"
+        className={`cr-pill-folder-list${listClassName ? ` ${listClassName}` : ''}`}
         aria-label={menuLabel}
       >
         {children(close)}

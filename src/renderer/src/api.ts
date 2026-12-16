@@ -692,6 +692,15 @@ export interface CleanupPreview {
   inUse?: boolean
   changed?: number
   unpushed?: number
+  /** Paths of the changed files (first 20), as git lists them. */
+  files?: string[]
+  /** Those of them that hold a secret: a private key, an env file. */
+  keyFiles?: string[]
+}
+
+/** Reveals one of the files that blocks clean-up in Finder. */
+export function revealCleanupFile(sessionId: string, relPath: string): Promise<{ ok: boolean }> {
+  return window.api.invoke<{ ok: boolean }>('git:cleanupReveal', sessionId, relPath)
 }
 
 /** What cleaning up a session's worktree and branch would remove. */
@@ -798,6 +807,20 @@ export function putAside(
   sessionId?: string
 ): Promise<{ ok: boolean; error?: string }> {
   return window.api.invoke('git:stashPut', projectId, sessionId, label)
+}
+
+/** Local branches the project's own folder can switch to. */
+export function getSwitchableBranches(
+  projectId: string
+): Promise<{ name: string; current: boolean }[]> {
+  return window.api.invoke('git:switchableBranches', projectId)
+}
+
+export function switchProjectBranch(
+  projectId: string,
+  branch: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke('git:switchBranch', projectId, branch)
 }
 
 export function bringBack(

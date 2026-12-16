@@ -2,14 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   addChiefMessage,
   askChief,
-  continueWithSession,
-  createJiraIssue,
   getAppSettings,
   getChiefDays,
   getJiraStatus,
   linkSessionToTicket,
-  loadJiraBoard,
-  loadJiraIssueTypes,
   onChiefChanged,
   onSettingsChanged
 } from '../api'
@@ -34,6 +30,7 @@ import {
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
 import { parseMergeRequest } from '../../../main/engine/proposals'
 import { useProposals, type ProposalsController } from './useProposals'
+import { createTicketWithDefaults } from './makeTicket'
 import type { LiveSession } from '../../../main/store/types'
 import type { JiraIssue } from '../api'
 import { getPullRequestStatus, mergePullRequest } from '../api-sessions'
@@ -56,16 +53,6 @@ export interface TicketDraft {
   session: NamedSession | null
   busy: boolean
   error: string | null
-}
-
-/** What a stored choice from the New ticket form holds, read without the form. */
-function storedChoice<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw === null ? fallback : (JSON.parse(raw) as T)
-  } catch {
-    return fallback
-  }
 }
 
 export interface ChiefController {
@@ -92,8 +79,6 @@ export interface ChiefController {
   submit: (text: string) => Promise<boolean>
   confirm: () => Promise<void>
   cancel: () => void
-  /** Offers the chief's own suggestion as a send to confirm. */
-  offerSuggestion: (message: ChiefMessage) => void
   /** Answers a held prompt, and marks the message it came from as handled. */
   answerPrompt: (promptId: string, answer: PromptAnswer, itemId: string) => Promise<void>
   markHandled: (itemIds: string[]) => void
@@ -123,7 +108,8 @@ export interface ChiefController {
 export function useChief(
   inbox: InboxController,
   sessions: LiveSession[],
-  review: ReviewQueue
+  review: ReviewQueue,
+  onSeeChanges?: (sessionId: string) => void
 ): ChiefController {
   const [days, setDays] = useState<Record<string, ChiefMessage[]>>({})
   const [kinds, setKinds] = useState<ChiefKinds>(chiefKinds(undefined))
@@ -191,7 +177,8 @@ export function useChief(
     review,
     sessions,
     prompts,
-    markHandled
+    markHandled,
+    onSeeChanges
   })
 
   const brief = useCallback(async (): Promise<void> => {
@@ -234,27 +221,23 @@ export function useChief(
     setReplyOff(id === null)
   }, [])
 
+  // Each send is a thread message that moves from sending to delivered (seen in the
+  // session's own transcript) to replied, or says why it did not arrive.
   const sendTo = useCallback(
     async (p: PendingSend): Promise<void> => {
       const results = await Promise.all(
-        p.targets.map(async (t) => ({ t, r: await continueWithSession(t.sessionId, p.text, []) }))
+        p.targets.map(async (t) => ({
+          t,
+          r: await window.api.invoke<{ state: string; reason?: string } | null>(
+            'delivery:send',
+            t.sessionId,
+            p.text
+          )
+        }))
       )
-      const sent = results.filter((x) => x.r.ok).map((x) => x.t)
-      const failed = results.filter((x) => !x.r.ok)
-      if (sent.length > 0) {
-        await addChiefMessage(
-          'you',
-          p.text,
-          sent.map((t) => t.sessionId)
-        )
-        await addChiefMessage('note', `Sent to ${sent.map((t) => t.title).join(', ')}`)
-        if (p.itemId) markHandled([p.itemId])
-      }
-      setError(
-        failed.length > 0
-          ? `Could not reach ${failed.map((f) => f.t.title).join(', ')}: ${failed[0].r.error ?? 'no answer'}`
-          : null
-      )
+      const sent = results.filter((x) => x.r && x.r.state !== 'failed')
+      if (sent.length > 0 && p.itemId) markHandled([p.itemId])
+      setError(null)
     },
     [markHandled]
   )
@@ -347,11 +330,6 @@ export function useChief(
     setReplyOff(false)
   }, [pending, select, sendTo])
 
-  const offerSuggestion = useCallback((m: ChiefMessage) => {
-    if (!m.suggestion) return
-    setPending({ text: m.suggestion.text, targets: m.suggestion.targets, itemId: null })
-  }, [])
-
   const answerPrompt = useCallback(
     async (promptId: string, answer: PromptAnswer, itemId: string) => {
       const r = await window.api.invoke<{ ok: boolean; error: string | null }>(
@@ -378,42 +356,15 @@ export function useChief(
     [ticketDraft]
   )
 
-  // The same defaults the New ticket form opens with: its last project, that
-  // project's last type (else Task), Medium priority, assigned to you.
   const createTicket = useCallback(async (): Promise<void> => {
     if (!ticketDraft || ticketDraft.busy) return
     setTicketDraft({ ...ticketDraft, busy: true, error: null })
-    const fail = (message: string): void =>
-      setTicketDraft((d) => (d ? { ...d, busy: false, error: message } : d))
-    const status = await getJiraStatus()
-    const project = storedChoice<string>('backlog-create-project', status.projects[0] ?? '')
-    if (!status.projects.includes(project) && !status.projects[0])
-      return fail('No Jira project to make it in.')
-    const inProject = status.projects.includes(project) ? project : status.projects[0]
-    const [types, board] = await Promise.all([loadJiraIssueTypes(inProject), loadJiraBoard()])
-    if (!types.ok) return fail(types.error)
-    const remembered = storedChoice<Record<string, string>>('backlog-create-types', {})
-    const type =
-      types.value.find((t) => t.id === remembered[inProject]) ??
-      types.value.find((t) => /^task$/i.test(t.name)) ??
-      types.value.find((t) => t.name !== 'Epic') ??
-      types.value[0]
-    if (!type) return fail('No ticket type to use.')
-    const priorities = board.ok ? board.value.priorities : []
-    const made = await createJiraIssue({
-      project: inProject,
-      issueTypeId: type.id,
-      summary: ticketDraft.title,
-      descriptionWiki: ticketDraft.description,
-      priority: priorities.includes('Medium') ? 'Medium' : (priorities[0] ?? null),
-      parentKey: null,
-      labels: [],
-      sprintId: null,
-      assignToMe: true,
-      estimate: null
-    })
-    if (!made.ok) return fail(made.error)
-    await ticketCreated(made.value.issue, made.value.skipped)
+    const made = await createTicketWithDefaults(ticketDraft.title, ticketDraft.description)
+    if (!made.ok) {
+      setTicketDraft((d) => (d ? { ...d, busy: false, error: made.error } : d))
+      return
+    }
+    await ticketCreated(made.issue, made.skipped)
   }, [ticketDraft, ticketCreated])
 
   const canMerge = useCallback(
@@ -481,7 +432,6 @@ export function useChief(
     submit,
     confirm,
     cancel: () => setPending(null),
-    offerSuggestion,
     answerPrompt,
     markHandled,
     mergePrs,

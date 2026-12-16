@@ -52,6 +52,7 @@ import type { LinkedPullRequest } from '../../../main/exec/pullRequests'
 import { PrHeaderChip } from '../components/PrChip'
 import { ArtifactPills } from '../components/ArtifactChip'
 import { PillFolder } from '../components/PillFolder'
+import PrListRow from '../components/PrListRow'
 import type { PrPanelTarget } from '../components/prPanelTarget'
 // Every disabled control below is gated by a condition named after one of
 // these — never a literal true/false or a "not implemented yet" string
@@ -848,9 +849,11 @@ export default function SessionDetail({
           <div className="session-detail-status-row" ref={statusRowRef}>
             <Badge status={session.status} variant="bare" read={!session.unread} />
             {!ticketKey && jiraReady && session.record && (
-              <button
-                type="button"
-                className="session-detail-ticket session-detail-ticket--create"
+              <Button
+                variant="outlined"
+                size="compact"
+                className="session-detail-ticket--create"
+                data-ticket-create
                 title="Make a Jira ticket from this session, or link one you already have"
                 disabled={ticketBoard === 'loading'}
                 onClick={(e) => {
@@ -874,7 +877,7 @@ export default function SessionDetail({
               >
                 <Icon name="Plus" size={12} />
                 {ticketBoard === 'loading' ? 'Opening…' : 'Create or link ticket'}
-              </button>
+              </Button>
             )}
             {/* One PR: its pill. More: one "N PRs" dropdown, a row each with
                 number, repo and state. Either opens that PR's panel. */}
@@ -892,28 +895,23 @@ export default function SessionDetail({
                   icon="GitPullRequest"
                   label={`${allPrs.length} PRs`}
                   menuLabel="Pull requests"
+                  listClassName="cr-pr-list"
                 >
                   {(close) =>
                     allPrs.map(({ pr, repoName, target, word }) => (
-                      <button
+                      <PrListRow
                         key={pr.url}
-                        type="button"
-                        role="menuitem"
-                        className="cr-popover-item cr-pill-folder-main"
-                        title={pr.url}
-                        onClick={() => {
+                        sessionId={recordId ?? ''}
+                        prRef={target.kind === 'linked' ? pr.url : pr.number}
+                        number={pr.number}
+                        repoName={repoName}
+                        title={pr.title}
+                        word={word}
+                        onOpen={() => {
                           close()
                           setShipTarget(target)
                         }}
-                      >
-                        <span
-                          className={`cr-pr-chip-dot cr-pr-chip-dot--${word}`}
-                          aria-hidden="true"
-                        />
-                        <span className="cr-pill-folder-number">#{pr.number}</span>
-                        <span className="cr-artifact-chip-title">{repoName}</span>
-                        <span className="cr-pill-folder-meta">{word}</span>
-                      </button>
+                      />
                     ))
                   }
                 </PillFolder>
@@ -1202,6 +1200,7 @@ export default function SessionDetail({
                 isDraft: shipTarget.pr.isDraft
               }}
               prRef={shipTarget.pr.url}
+              ticketKey={ticketKey}
               repoName={(() => {
                 const name = shipTarget.pr.repository.split('/').pop() ?? ''
                 return name && name !== projectName ? name : undefined
@@ -1223,6 +1222,8 @@ export default function SessionDetail({
                   isDraft: branchPr.isDraft
                 }}
                 prRef={branchPr.number}
+                ticketKey={ticketKey}
+                onSeeChanges={diffEligible ? () => seeChanges(session.record!.id) : undefined}
                 pushToast={pushToast}
               />
             )

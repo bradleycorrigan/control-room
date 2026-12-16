@@ -52,7 +52,8 @@ const WATCHED = new Set([
   'sessions:archive',
   'git:cleanup',
   'prompts:answer',
-  'chat:send'
+  'chat:send',
+  'delivery:send'
 ])
 const invokeLog: { channel: string; at: number; args: unknown[] }[] = []
 const invokeDelay = new Map<string, number>()
@@ -154,6 +155,69 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
       d.proposals = []
     })
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('proposals:changed', [])
+    return true
+  })
+  // The chief's MCP server, called over real HTTP the way the chief's Claude would.
+  // auth false sends the wrong token, to see it refused.
+  ipcMain.handle(
+    'dev:chief-mcp',
+    async (_evt, method: string, params: unknown, auth: boolean = true) => {
+      const { chiefMcpPort, chiefMcpToken, startChiefMcp } = await import('../engine/chiefMcp')
+      await startChiefMcp()
+      const res = await fetch(`http://127.0.0.1:${chiefMcpPort()}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${auth ? chiefMcpToken() : 'wrong'}`
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+      })
+      const body = res.status === 202 ? null : await res.json().catch(() => null)
+      return { status: res.status, body }
+    }
+  )
+  // Runs the fake Claude inside a fixture session's own pane, so a message typed there
+  // reaches a transcript. Null stops it (Ctrl-C).
+  ipcMain.handle('dev:fake-claude', async (_evt, sessionId: string, on: boolean) => {
+    const { liveSessionsSnapshot } = await import('../engine/inbox')
+    const { runTmux } = await import('../exec/run')
+    const live = liveSessionsSnapshot().find((l) => l.record?.id === sessionId)
+    const pane = live?.tmux?.paneId
+    const bin = process.env.CR_CHIEF_BIN
+    if (!pane || !bin || !live?.claudeSessionId) return false
+    await runTmux(['send-keys', '-t', pane, 'C-c'])
+    if (!on) return true
+    await new Promise((r) => setTimeout(r, 300))
+    const env = `CR_CLAUDE_PROJECTS_DIR='${process.env.CR_CLAUDE_PROJECTS_DIR}'`
+    await runTmux([
+      'send-keys',
+      '-t',
+      pane,
+      '-l',
+      '--',
+      `${env} node '${bin}' --session-id '${live.claudeSessionId}' --no-session-file`
+    ])
+    await runTmux(['send-keys', '-t', pane, 'C-m'])
+    await new Promise((r) => setTimeout(r, 1200))
+    return true
+  })
+  // A row as if the poller had made it: what the chief's events listen to.
+  ipcMain.handle('dev:chief-event', async (_evt, row: object) => {
+    const { addInboxItems } = await import('../engine/inbox')
+    addInboxItems([
+      {
+        id: `dev-${Date.now()}`,
+        at: Date.now(),
+        read: false,
+        cleared: false,
+        sessionKey: null,
+        url: null,
+        ticketKey: null,
+        prNumber: null,
+        ...row
+      } as never
+    ])
     return true
   })
   // Turns the gate's stand-in pull requests off for a section that needs sessions without any.

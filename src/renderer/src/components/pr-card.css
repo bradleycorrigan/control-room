@@ -217,3 +217,63 @@
   justify-content: flex-end;
   gap: var(--space-8);
 }
+
+/* The description: its first lines, with the rest behind Show more. */
+.pr-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+.pr-card-body-text {
+  max-height: calc(var(--text-caption-line) * 3);
+  overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pr-card-body-text--open {
+  max-height: none;
+}
+.pr-card-body .pr-card-part {
+  color: var(--text);
+}
+
+/* Files changed, See changes and the linked ticket, on one line. */
+.pr-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.pr-card-ticket {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+}
+button.pr-card-ticket {
+  cursor: pointer;
+}
+button.pr-card-ticket:hover {
+  border-color: var(--text-faint);
+}
+.pr-card-ticket-status {
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+}
+.pr-card-body-text * {
+  margin-top: 0;
+  margin-bottom: 0;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}

@@ -1,5 +1,14 @@
-import { useRef, useState } from 'react'
-import { continueWithSession, openExternal } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import {
+  addJiraComment,
+  continueWithSession,
+  getJiraStatus,
+  getSessionTicketLinks,
+  loadJiraBoard,
+  moveJiraIssue,
+  openExternal,
+  type JiraIssue
+} from '../api'
 import {
   closePullRequest,
   convertPullRequestToDraft,
@@ -18,7 +27,8 @@ import {
 } from '../state/usePullRequest'
 import type { PushToast } from '../state/useToasts'
 import { GitHubGlyph } from '../screens/backlogGlyphs'
-import { MenuItems } from './MenuItems'
+import { MenuItems, type MenuItem } from './MenuItems'
+import MarkdownText from './MarkdownText'
 import { Button, Icon, IconButton, Popover, Skeleton, useConfirm } from './primitives'
 import './pr-card.css'
 
@@ -46,6 +56,50 @@ interface Props {
   pushToast?: PushToast
   /** The popover's card sits tighter and has no outer border. */
   bare?: boolean
+  /** The session's Jira ticket, when the caller knows it; else the card looks it up. */
+  ticketKey?: string | null
+  /** Opens the session's branch to read the changes. Without it the card only counts files. */
+  onSeeChanges?: () => void
+}
+
+/** The session's ticket and what Jira says about it: the linked one, else a key in the PR title. */
+function useCardTicket(
+  sessionId: string,
+  title: string | null | undefined,
+  given: string | null | undefined,
+  wanted: boolean
+): { key: string | null; issue: JiraIssue | null; reviewStatus: string | null } {
+  const [key, setKey] = useState<string | null>(null)
+  const [issue, setIssue] = useState<JiraIssue | null>(null)
+  const [reviewStatus, setReviewStatus] = useState<string | null>(null)
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    void (async () => {
+      const status = await getJiraStatus().catch(() => null)
+      if (!live || !status?.configured) return
+      const links = await getSessionTicketLinks().catch(() => ({}) as Record<string, string>)
+      const projects = status.projects.map((p) => p.toUpperCase())
+      const found = (title ?? '')
+        .toUpperCase()
+        .match(/\b[A-Z][A-Z0-9]+-\d+\b/g)
+        ?.find((k) => projects.includes(k.split('-')[0]))
+      const k = given ?? links[sessionId] ?? found ?? null
+      if (!live) return
+      setKey(k)
+      if (!k) return
+      const board = await loadJiraBoard().catch(() => null)
+      if (!live || !board?.ok) return
+      setIssue(board.value.issues.find((i) => i.key === k) ?? null)
+      setReviewStatus(
+        board.value.projectStatuses[k.split('-')[0]]?.find((st) => /review/i.test(st)) ?? null
+      )
+    })()
+    return () => {
+      live = false
+    }
+  }, [sessionId, title, given, wanted])
+  return { key, issue, reviewStatus }
 }
 
 const MERGE_WORDS: Record<MergeMethod, string> = {
@@ -90,7 +144,9 @@ export default function PrCard({
   onCleanUp,
   onChanged,
   pushToast,
-  bare
+  bare,
+  ticketKey: givenTicket,
+  onSeeChanges
 }: Props): React.JSX.Element {
   const snap = usePullRequest(sessionId, prRef, pr.state === 'OPEN')
   const state = snap.finished ?? pr.state
@@ -111,6 +167,14 @@ export default function PrCard({
   const moreRef = useRef<HTMLDivElement>(null)
   const [confirmNode, confirm] = useConfirm()
   const name = repoName ? `${repoName} #${pr.number}` : `#${pr.number}`
+  const body = snap.details?.body ?? null
+  const files = snap.details?.files ?? null
+  // GitHub's word on draft wins over what the list that opened this card said.
+  const isDraft = snap.details?.isDraft ?? pr.isDraft ?? false
+  const [bodyOpen, setBodyOpen] = useState(false)
+  const ticket = useCardTicket(sessionId, pr.title, givenTicket, true)
+  const [ticketBusy, setTicketBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
 
   const loadLog = async (check: PrCheck): Promise<string | null> => {
     const key = check.name
@@ -196,6 +260,47 @@ export default function PrCard({
     onChanged?.()
   }
 
+  const moveTicket = async (): Promise<void> => {
+    if (!ticket.key || !ticket.reviewStatus) return
+    setTicketBusy(true)
+    setError(null)
+    const r = await moveJiraIssue(ticket.key, ticket.reviewStatus)
+    setTicketBusy(false)
+    if (!r.ok) return setError(`Jira: ${r.error}`)
+    pushToast?.(`Moved ${ticket.key} to ${ticket.reviewStatus}.`)
+  }
+  const sendNote = async (): Promise<void> => {
+    if (!ticket.key || !note?.trim()) return
+    setTicketBusy(true)
+    setError(null)
+    // Internal: the team sees it, a service desk's requester doesn't.
+    const r = await addJiraComment(ticket.key, note.trim(), true)
+    setTicketBusy(false)
+    if (!r.ok) return setError(`Jira: ${r.error}`)
+    setNote(null)
+    pushToast?.(`Added a note to ${ticket.key}.`)
+  }
+  const ticketItems: MenuItem[] = !ticket.key
+    ? []
+    : [
+        ...(ticket.reviewStatus && ticket.issue?.status !== ticket.reviewStatus
+          ? [
+              {
+                label: `Move ticket to ${ticket.reviewStatus}`,
+                icon: 'ArrowRight' as const,
+                group: 'ticket',
+                onClick: () => void moveTicket()
+              }
+            ]
+          : []),
+        {
+          label: 'Add a Jira note',
+          icon: 'StickyNote' as const,
+          group: 'ticket',
+          onClick: () => setNote(`PR ready for review: ${pr.url}`)
+        }
+      ]
+
   const copySlack = async (): Promise<void> => {
     try {
       // The way review requests go out in Slack: the title, then the changes link.
@@ -215,16 +320,11 @@ export default function PrCard({
     ? chips.failed === 0 && !chips.checks.some((c) => /running/.test(c.label))
     : false
   const canMerge =
-    open &&
-    !pr.isDraft &&
-    Boolean(snap.status?.method) &&
-    !snap.status?.blocked &&
-    approved &&
-    green
+    open && !isDraft && Boolean(snap.status?.method) && !snap.status?.blocked && approved && green
   const waitingOn = reviewers.filter((r) => r.state === 'requested' || r.state === 'changes')
   const waitingLine = !open
     ? null
-    : pr.isDraft
+    : isDraft
       ? 'This is a draft.'
       : chips && chips.failed === 0 && chips.checks.some((c) => /running/.test(c.label))
         ? 'Waiting on checks to finish.'
@@ -235,7 +335,7 @@ export default function PrCard({
             : 'Waiting on a review.'
   const mainButton = ((): React.ReactNode => {
     if (!open) return null
-    if (pr.isDraft)
+    if (isDraft)
       return (
         <Button
           variant="filled"
@@ -285,12 +385,12 @@ export default function PrCard({
 
   const stateWord =
     merged || state === 'MERGED'
-      ? 'Merged'
+      ? 'merged'
       : state === 'CLOSED'
-        ? 'Closed'
-        : pr.isDraft
-          ? 'Draft'
-          : 'Open'
+        ? 'closed'
+        : isDraft
+          ? 'draft'
+          : 'open'
 
   return (
     <section
@@ -311,10 +411,61 @@ export default function PrCard({
         >
           <span className="pr-card-number">{name}</span> {pr.title ?? ''}
         </a>
-        <span className="pr-card-state cr-tag" data-pr-state={stateWord.toLowerCase()}>
+        <span className="pr-card-state cr-tag" data-pr-state={stateWord}>
           {stateWord}
         </span>
       </header>
+
+      {body && (
+        <div className="pr-card-body" data-pr-body>
+          <div className={`pr-card-body-text${bodyOpen ? ' pr-card-body-text--open' : ''}`}>
+            <MarkdownText text={body} />
+          </div>
+          {(body.split('\n').length > 3 || body.length > 220) && (
+            <button
+              type="button"
+              className="pr-card-part"
+              data-pr-body-toggle
+              aria-expanded={bodyOpen}
+              onClick={() => setBodyOpen((v) => !v)}
+            >
+              {bodyOpen ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {(files !== null || ticket.key) && (
+        <div className="pr-card-meta" data-pr-meta>
+          {files !== null && (
+            <span className="pr-card-files" data-pr-files>
+              {files} file{files === 1 ? '' : 's'} changed
+            </span>
+          )}
+          {files !== null && onSeeChanges && (
+            <Button variant="ghost" size="compact" data-pr-see-changes onClick={onSeeChanges}>
+              See changes
+            </Button>
+          )}
+          {ticket.key &&
+            (ticket.issue ? (
+              <button
+                type="button"
+                className="pr-card-ticket"
+                data-pr-ticket={ticket.key}
+                title={ticket.issue.summary}
+                onClick={() => void openExternal(ticket.issue!.url)}
+              >
+                {ticket.key}
+                <span className="pr-card-ticket-status">{ticket.issue.status.toLowerCase()}</span>
+              </button>
+            ) : (
+              <span className="pr-card-ticket" data-pr-ticket={ticket.key}>
+                {ticket.key}
+              </span>
+            ))}
+        </div>
+      )}
 
       {open && (
         <div className="pr-card-status" data-pr-status>
@@ -493,7 +644,8 @@ export default function PrCard({
               <MenuItems
                 onPicked={() => setMoreOpen(false)}
                 items={[
-                  ...(pr.isDraft
+                  ...ticketItems,
+                  ...(isDraft
                     ? []
                     : [
                         {
@@ -537,6 +689,32 @@ export default function PrCard({
               onClick={() => void sendFix()}
             >
               {busy === 'send' ? 'Sending…' : 'Send to Claude'}
+            </Button>
+          </div>
+        </div>
+      )}
+      {note !== null && (
+        <div className="pr-card-draft" data-pr-note>
+          <textarea
+            className="pr-card-draft-text"
+            aria-label={`Note for ${ticket.key ?? 'the ticket'}`}
+            rows={3}
+            autoFocus
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <div className="pr-card-draft-actions">
+            <Button variant="ghost" size="compact" onClick={() => setNote(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="filled"
+              size="compact"
+              data-pr-note-send
+              disabled={ticketBusy || !note.trim()}
+              onClick={() => void sendNote()}
+            >
+              {ticketBusy ? 'Adding…' : `Add note to ${ticket.key}`}
             </Button>
           </div>
         </div>

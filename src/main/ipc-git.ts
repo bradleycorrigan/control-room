@@ -11,7 +11,9 @@ import {
   stashDrop,
   stashList,
   stashPop,
-  stashPut
+  stashPut,
+  switchableBranches,
+  switchBranch
 } from './exec/gitActions'
 
 // The branch view's actions: discard, put aside, a branch's own commits, one
@@ -51,6 +53,17 @@ export function registerGitIpc(resolveFilesRoot: Resolve): void {
       )
     }
   )
+
+  // The project's own folder only: a session folder is its branch.
+  ipcMain.handle('git:switchableBranches', async (_evt, projectId: string) => {
+    const root = rootOf(projectId)
+    return root ? switchableBranches(root) : []
+  })
+  ipcMain.handle('git:switchBranch', async (_evt, projectId: string, branch: string) => {
+    const root = rootOf(projectId)
+    if (!root) return { ok: false, error: 'unknown checkout' }
+    return switchBranch(root, String(branch))
+  })
 
   ipcMain.handle('git:stashList', async (_evt, projectId: string, sessionId?: string) => {
     const root = rootOf(projectId, sessionId)

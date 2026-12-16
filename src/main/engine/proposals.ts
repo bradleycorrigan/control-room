@@ -6,7 +6,19 @@
 
 import type { FeedItem } from './chiefLogic'
 
-export type ProposalAction = 'reply' | 'fix' | 'ship' | 'merge' | 'clean-up' | 'start' | 'nudge'
+export type ProposalAction =
+  | 'reply'
+  | 'fix'
+  | 'ship'
+  | 'merge'
+  | 'clean-up'
+  | 'start'
+  | 'nudge'
+  // What only the chief session proposes: a message of its own to a session,
+  // closing one, and a ticket to make.
+  | 'send'
+  | 'close'
+  | 'ticket'
 
 /** open: waiting on you. sent: you approved it and it ran. skipped: you passed. failed: you approved it and it could not run. */
 export type ProposalState = 'open' | 'sent' | 'skipped' | 'failed'
@@ -82,7 +94,10 @@ export const ACTION_WORD: Record<ProposalAction, string> = {
   merge: 'Merge',
   'clean-up': 'Clean up',
   start: 'Start',
-  nudge: 'Nudge'
+  nudge: 'Nudge',
+  send: 'Send',
+  close: 'Close',
+  ticket: 'Ticket'
 }
 
 /** The main button's words. */
@@ -91,7 +106,12 @@ export function primaryLabel(p: Pick<Proposal, 'action' | 'prs'>): string {
   switch (p.action) {
     case 'reply':
     case 'nudge':
+    case 'send':
       return 'Send'
+    case 'close':
+      return 'Close session'
+    case 'ticket':
+      return 'Make ticket'
     case 'fix':
       return 'Send to session'
     case 'ship':
@@ -156,7 +176,7 @@ export interface GenIdle {
   status: string
   /** When the session last did anything, epoch ms. */
   activityAt: number | null
-  /** It has changed files waiting: that is a ship, not a nudge. */
+  /** It has changed files waiting. Not used to decide a nudge any more; kept for the ship check. */
   hasChanges: boolean
 }
 
@@ -285,10 +305,11 @@ export function generateProposals(input: GenInput): ProposalCandidate[] {
     })
   }
 
-  // A session idle for hours with nothing said back: nudge.
+  // A session stuck mid-work: still marked working, with nothing from it for hours. Nudge.
+  // A session that finished and waits for you is your turn, not Claude's: nothing to nudge.
   if (input.nudgeHours > 0) {
     for (const s of input.idle) {
-      if (s.hasChanges || s.activityAt === null) continue
+      if (s.status !== 'working' || s.activityAt === null) continue
       const age = (now - s.activityAt) / 3_600_000
       if (age < input.nudgeHours) continue
       const hours = Math.max(1, Math.floor(age))
@@ -297,10 +318,10 @@ export function generateProposals(input: GenInput): ProposalCandidate[] {
         target: s.sessionId,
         sessionId: s.sessionId,
         title: s.title,
-        dot: 'idle',
-        what: `idle for ${hours}h, no reply`,
-        payload: 'Still on this? If you’re done, write a two-line summary.',
-        reason: `Nothing from it in ${hours} hours.`,
+        dot: 'working',
+        what: `no sign of life for ${hours}h while working`,
+        payload: 'Still on this? Tell me where you are, and what is stopping you.',
+        reason: `Nothing from it in ${hours} hours, and it has not stopped.`,
         covers: [],
         createdAt: s.activityAt
       })
@@ -540,6 +561,12 @@ export function planLine(p: Proposal): string {
       return `Clean up ${p.title}`
     case 'start':
       return `Start “${p.title}”`
+    case 'send':
+      return `Tell ${p.title}`
+    case 'close':
+      return `Close ${p.title}`
+    case 'ticket':
+      return `Make a ticket: ${p.title}`
   }
 }
 

@@ -48,7 +48,7 @@ import SessionTabs from './components/SessionTabs'
 import ScreenBoundary from './components/ScreenBoundary'
 import BacklogScreen, { type ComposerSeed } from './screens/BacklogScreen'
 import ArtifactsScreen from './screens/ArtifactsScreen'
-import ReviewScreen from './screens/ReviewScreen'
+import ChiefScreen from './screens/ChiefScreen'
 import { useReviewQueue } from './state/useReviewQueue'
 import ArtifactsRail from './screens/ArtifactsRail'
 import { SidebarSlotContext } from './components/sidebarSlotContext'
@@ -420,7 +420,8 @@ function App(): React.JSX.Element {
   const { sessions, refresh: refreshSessions } = useSessions()
   const inbox = useInbox()
   const reviewQueue = useReviewQueue(projects, sessions)
-  const chiefFeed = useChief(inbox, sessions, reviewQueue)
+  const seeChangesRef = useRef<(id: string) => void>(() => undefined)
+  const chiefFeed = useChief(inbox, sessions, reviewQueue, (id) => seeChangesRef.current(id))
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
@@ -603,6 +604,11 @@ function App(): React.JSX.Element {
     setView('projects')
     return true
   }, [])
+  useEffect(() => {
+    seeChangesRef.current = (id) => {
+      if (!openBranch(id)) setView('chief')
+    }
+  })
   const chiefUi: ChiefUi = {
     chief: chiefFeed,
     mode: chiefMode,
@@ -624,7 +630,7 @@ function App(): React.JSX.Element {
       setChiefMode('closed')
       // A feed item names its session: open that branch. Without one, the list.
       if (item?.sessionId && openBranch(item.sessionId)) return
-      setView('review')
+      setView('chief')
     },
     inboxUnread: inbox.view.unread,
     openInbox: () => {
@@ -1363,6 +1369,28 @@ function App(): React.JSX.Element {
       document.querySelector<HTMLElement>('[data-session-branch="fixture/working"]')?.click()
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
+    // The branch view on a branch that has a pull request: the PR card.
+    registerShotScreen('branch-pr-card', async () => {
+      await landOnProjectDetail('git')
+      for (let i = 0; i < 60 && !document.querySelector('[data-session-branch]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-session-branch="fixture/ready"]')?.click()
+      await new Promise((resolve) => setTimeout(resolve, 2500))
+    })
+    // The project's own checkout with its Switch branch list open.
+    registerShotScreen('project-switch-branch', async () => {
+      await landOnProjectDetail('git')
+      for (let i = 0; i < 60 && !document.querySelector('[data-project-checkout]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-project-checkout]')?.click()
+      for (let i = 0; i < 60 && !document.querySelector('[data-git-switch-branch]'); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      document.querySelector<HTMLElement>('[data-git-switch-branch]')?.click()
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    })
     // The Active board's per-tile actions — the surface that could open a
     // session but never act on one.
     registerShotScreen('project-detail-card-menu', async () => {
@@ -1855,10 +1883,32 @@ function App(): React.JSX.Element {
     }
     registerShotScreen('chief-panel', () => chiefShot('panel'))
     registerShotScreen('chief-max', () => chiefShot('max'))
-    registerShotScreen('review', async () => {
+    registerShotScreen('chief', async () => {
       setPaletteOpen(false)
-      setView('review')
-      await new Promise((r) => setTimeout(r, 2500))
+      await window.api.invoke('settings:set', { chiefProposals: true })
+      await window.api.invoke('dev:proposals-reset')
+      setView('chief')
+      await window.api.invoke('chief:start')
+      // A conversation, a few drafted cards, and a thread with a session that answered.
+      await window.api.invoke(
+        'chief:ask',
+        'Which sessions are blocked on me, and what should I do first?'
+      )
+      const call = (name: string, args: object): Promise<unknown> =>
+        window.api.invoke('dev:chief-mcp', 'tools/call', { name, arguments: args })
+      await call('answer_question', {
+        session: 'Waiting session',
+        answer: 'orders_clean',
+        reason: 'The newer table, per your notes.'
+      })
+      await call('ship', { session: 'Idle session', reason: 'Finished with changes, no PR.' })
+      await call('send_to_session', {
+        session: 'Working session',
+        text: 'Add a test for the retry.'
+      })
+      await window.api.invoke('dev:fake-claude', 'fixture-rec-done', true)
+      await window.api.invoke('delivery:send', 'fixture-rec-done', 'Say hello')
+      await new Promise((r) => setTimeout(r, 4500))
     })
     registerShotScreen('artifacts', async () => {
       localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))
@@ -3723,11 +3773,11 @@ function App(): React.JSX.Element {
     help: () => setKeyboardHelpOpen((v) => !v),
     settings: () => setView('settings'),
     'move-down': () => {
-      if (view === 'review') return
+      if (view === 'chief') return
       if (!stepPeek(1)) moveSessionFocus(1)
     },
     'move-up': () => {
-      if (view === 'review') return
+      if (view === 'chief') return
       if (!stepPeek(-1)) moveSessionFocus(-1)
     }
   })
@@ -3753,7 +3803,6 @@ function App(): React.JSX.Element {
           onSelectView={handleSelectView}
           sessions={sessions}
           inboxUnread={inbox.view.unread}
-          reviewWaiting={reviewQueue.waiting}
           size={shellSize}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSettings={() => setView('settings')}
@@ -3913,8 +3962,8 @@ function App(): React.JSX.Element {
                         }}
                         pushToast={pushToast}
                       />
-                    ) : view === 'review' ? (
-                      <ReviewScreen queue={reviewQueue} onOpenBranch={openBranch} />
+                    ) : view === 'chief' ? (
+                      <ChiefScreen review={reviewQueue} onOpenBranch={openBranch} />
                     ) : view === 'settings' ? (
                       <SettingsScreen theme={theme} onOpenSetup={() => setSetupOpen(true)} />
                     ) : view === 'gallery' ? (
@@ -4298,6 +4347,7 @@ function App(): React.JSX.Element {
           </Modal>
         )}
 
+        {chiefFeed.proposals.cleanupNode}
         <CommandPalette
           open={paletteOpen}
           onClose={() => setPaletteOpen(false)}
@@ -4309,7 +4359,7 @@ function App(): React.JSX.Element {
           onSelectProject={handleSelectProject}
           onOpenInBackground={openInBackground}
           onSeeChanges={(recordId) => {
-            if (!openBranch(recordId)) setView('review')
+            if (!openBranch(recordId)) setView('chief')
           }}
           onCloseTab={closeTab}
           currentThemeId={theme.themeId}

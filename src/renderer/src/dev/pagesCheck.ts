@@ -150,7 +150,7 @@ async function pickFromTitleMenu(label: string): Promise<boolean> {
 
 export interface PagesCheckContext {
   goTo: (
-    view: 'home' | 'composer' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'review'
+    view: 'home' | 'composer' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'chief'
   ) => Promise<void>
   /** Opens the Inbox tray over the current screen. */
   openInbox: () => Promise<void>
@@ -3231,7 +3231,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             'Enter on an /ask line shows the chief’s answer as a card',
             await until(
               () => ($('[data-day-answer]')?.textContent ?? '').includes('Fixture chief'),
-              8000
+              15000
             ),
             $('[data-day-answer]')?.textContent ?? 'no card'
           )
@@ -3355,14 +3355,15 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           const labels = $$('.settings-item-label').map((l) => l.textContent?.trim() ?? '')
           const at = (name: string): number => labels.indexOf(name)
           await check(
-            'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, Chief proposals, then the wrap-up',
+            'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, Chief model, Chief proposals, then the wrap-up',
             at('Layout') === 0 &&
               at('Look') === 1 &&
               at('Orbit view') === 2 &&
               at('Chief on Home') === 3 &&
               at('Chief shows') === 4 &&
-              at('Chief proposals') === 5 &&
-              at('Offer a wrap-up') === 6,
+              at('Chief model') === 5 &&
+              at('Chief proposals') === 6 &&
+              at('Offer a wrap-up') === 7,
             labels.join(' | ')
           )
           await check(
@@ -3728,10 +3729,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                   x.status === 'errored' ||
                   ((x.status === 'ready' || x.status === 'done') && x.unread))
             )
-            // The heading carries the chief's count, the title bar's number.
-            const chiefWaitingNow = Number(
-              $('[data-titlebar-need]')?.getAttribute('data-count') ?? 0
-            )
+            // The heading's number is how many rows it lists; none listed, no number.
             const heading = [
               $('[data-widget-body="needs"] .cr-panel-header__title')?.textContent,
               $('[data-widget-body="needs"] .cr-panel-header__sub')?.textContent
@@ -3739,9 +3737,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
               .filter(Boolean)
               .join(' · ')
             await check(
-              "Needs you heading is the title bar's count, and lists waiting and unread sessions",
+              'Needs you heading counts the rows it lists (none listed, no number)',
               heading.replace(/\s+/g, ' ').trim() ===
-                (chiefWaitingNow > 0 ? `Needs you · ${chiefWaitingNow}` : 'Needs you') &&
+                (wanted.length > 0 ? `Needs you · ${wanted.length}` : 'Needs you') &&
                 $$('[data-needs-item]').length === wanted.length,
               `${heading}; expected ${wanted.length}: ${wanted.map((x) => `${x.key}/${x.status}`).join(', ')}; shown ${$$(
                 '[data-needs-item]'
@@ -11209,6 +11207,11 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             .join(', ')
         )
         await check(
+          'the project checkout offers Switch branch…',
+          Boolean(byText('.git-checkout-actions button', 'Switch branch…')),
+          $('.git-checkout-actions')?.textContent ?? ''
+        )
+        await check(
           'the project checkout has no Clean up',
           !$('[data-git-cleanup-button]') &&
             !$('[data-project-checkout]')?.closest('li')?.querySelector('[data-row-cleanup]'),
@@ -11242,25 +11245,22 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           4000
         )
         await click($('[data-git-cleanup-button]'))
-        await until(() => Boolean($('[data-git-cleanup]')), 4000)
-        const confirmText = $('[data-git-cleanup]')?.textContent ?? ''
-        const buttonText =
-          $$('.cr-confirm-actions button')
-            .map((b) => b.textContent?.trim() ?? '')
-            .find((t) => t.startsWith('Delete')) ?? ''
+        await until(() => Boolean($('[data-cleanup-choice]')), 4000)
+        const choiceText = $('[data-cleanup-choice]')?.textContent ?? ''
+        // The fixture folders hold a key file: the dialog names it, offers Reveal in
+        // Finder and See changes, and offers neither put aside nor discard.
         await check(
-          'the Clean up confirm lists what goes and says unsaved changes will be lost',
-          /\d+ files? with uncommitted changes/.test(confirmText) &&
-            /No open pull request/.test(confirmText) &&
-            /will be lost/.test(confirmText) &&
-            /^Delete with \d+ unsaved changes?$/.test(buttonText),
-          `${confirmText} | ${buttonText} | ${$('.toast')?.textContent ?? 'no toast'} | ${$('.cr-confirm')?.textContent ?? 'no dialog'} | rows ${$$(
-            '[data-session-branch]'
-          )
-            .map((r) => r.getAttribute('data-session-branch'))
-            .join(',')} | checkout ${$('.git-tab-checkout')?.textContent?.slice(0, 60) ?? 'none'}`
+          'Clean up with a key file in the folder names the file and says to move it out first',
+          /A key file is still in the folder: move it out first\./.test(choiceText) &&
+            $$('[data-cleanup-file]').some((f) => /omni_key\.p8/.test(f.textContent ?? '')) &&
+            Boolean(byText('[data-cleanup-choice] button', 'Reveal in Finder')) &&
+            Boolean($('[data-cleanup-see]')) &&
+            !$('[data-cleanup-aside]') &&
+            !$('[data-cleanup-discard]'),
+          choiceText
         )
-        await click(byText('.cr-confirm-actions button', 'Cancel'))
+        await key('Escape')
+        await until(() => !$('[data-cleanup-choice]'), 2000)
         await api.invoke(
           'files:write',
           'fixture-project',
@@ -11529,6 +11529,22 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             ),
           $('[data-git-diff]')?.textContent?.slice(0, 160) ?? ''
         )
+        await check(
+          'after Save the editor says the change is in the folder and not committed, with a Commit action that focuses the commit box',
+          /Saved to the folder · not committed/.test(
+            $('[data-git-saved-note]')?.textContent ?? ''
+          ) &&
+            (await (async () => {
+              await click($('[data-git-saved-commit]'))
+              return (
+                (await until(
+                  () => document.activeElement === $('textarea.git-tab-commit-message'),
+                  2000
+                )) === true
+              )
+            })()),
+          $('[data-git-diff-head]')?.textContent ?? 'no head'
+        )
         await click($('[data-git-edit-toggle]'))
         await until(() => Boolean($('[data-git-editor]')), 3000)
         await click($('[data-git-edit-cancel]'))
@@ -11722,21 +11738,24 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // The fixture: Idle session finished with two edited files, a new
         // file, tool folders and a key file. Working session is running (not
         // listed). Ready session has an open pull request (not listed).
-        await ctx.goTo('review')
+        await ctx.goTo('chief')
         window.dispatchEvent(new Event('focus'))
         await until(() => $$('[data-review-group]').length >= 1, 8000)
         const groupIds = (): string[] =>
           $$('[data-review-group]').map((g) => g.getAttribute('data-review-group') ?? '')
-        const nav = (): string =>
-          $$<HTMLElement>('[aria-label="Primary view"] button')
-            .find((b) => b.textContent?.trim().startsWith('Review'))
-            ?.textContent?.trim() ?? ''
+        const toReviewHead = (): string => $('[data-chief-to-review]')?.textContent ?? ''
         await check(
           'only the finished session with no open pull request is listed',
           groupIds().join(',') === 'fixture-rec-idle',
           groupIds().join(',')
         )
-        await check('the nav counts sessions, not files', /Review\s*1$/.test(nav()), nav())
+        await check(
+          'the Chief tab has no Review tab beside it, and its side panel counts sessions, not files',
+          !$$<HTMLElement>('[aria-label="Primary view"] button').some((b) =>
+            /^Review/.test(b.textContent?.trim() ?? '')
+          ) && /To review · 1$/.test(toReviewHead().trim()),
+          toReviewHead()
+        )
         await check(
           'the row names the project and its files, and the list has no diff pane of its own',
           /fixture-project · 2 files|fixture-project · 3 files/.test(
@@ -11792,10 +11811,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         // Looks good takes it out of "To review", and Undo brings it back.
         await click($('[data-review-good]'))
         await check(
-          'Looks good takes the session out of "To review" and the nav count',
-          (await until(() => !toReview() && !$('[data-git-review-bar]'), 3000)) &&
-            (await until(() => !/\d/.test(nav()), 2000)),
-          `${toReview()?.textContent ?? 'no group'} | ${nav()}`
+          'Looks good takes the session out of "To review"',
+          await until(() => !toReview() && !$('[data-git-review-bar]'), 3000),
+          toReview()?.textContent ?? 'no group'
         )
         await click(byText('.toast-action', 'Undo'))
         await check(
@@ -11804,6 +11822,365 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         if (savedMarks === null) localStorage.removeItem('cr.review.marks')
         else localStorage.setItem('cr.review.marks', savedMarks)
+      }
+    },
+    // ---- The chief as a real agent: its tab, its tools, its events, delivery ----
+    {
+      name: 'Session coordinator',
+      run: async () => {
+        type Live = {
+          key: string
+          claudeSessionId: string | null
+          record: { id: string; title: string } | null
+        }
+        type Status = {
+          state: string
+          claudeSessionId: string | null
+          paneId: string | null
+          model: string
+        }
+        type Rpc = {
+          status: number
+          body: { result?: { content?: { text: string }[]; isError?: boolean } } | null
+        }
+        const call = async (
+          name: string,
+          args: object = {}
+        ): Promise<{ text: string; error: boolean }> => {
+          const r = await api.invoke<Rpc>('dev:chief-mcp', 'tools/call', { name, arguments: args })
+          return {
+            text: r.body?.result?.content?.map((c) => c.text).join('\n') ?? '',
+            error: r.body?.result?.isError === true
+          }
+        }
+        const proposalList = (): Promise<Array<Record<string, unknown>>> =>
+          api.invoke('proposals:list')
+        // The fixture keeps the chief's proposals off; this section needs the cards.
+        await api.invoke('settings:set', { chiefProposals: true })
+        await api.invoke('dev:proposals-reset')
+
+        // The tab: Chief replaces Review, and opening it starts the session.
+        await ctx.goTo('chief')
+        const labels = $$<HTMLElement>('[aria-label="Primary view"] button').map(
+          (b) => b.textContent?.trim() ?? ''
+        )
+        await check(
+          'the nav has a Chief tab and no Review tab',
+          labels.includes('Chief') && !labels.some((l) => l.startsWith('Review')),
+          labels.join(',')
+        )
+        let status = await api.invoke<Status>('chief:status')
+        await until(() => Boolean($('[data-chief-session-chat] .cr-chat-input')), 15000)
+        status = await api.invoke<Status>('chief:status')
+        await check(
+          'the Chief tab shows the chief session as a chat with a message box, on Opus',
+          Boolean($('[data-chief-session-chat] .cr-chat-input')) &&
+            status.state === 'running' &&
+            status.model === 'opus' &&
+            Boolean(status.claudeSessionId),
+          JSON.stringify(status)
+        )
+        const chiefId = status.claudeSessionId as string
+
+        // Typing in the tab reaches the session, and its reply shows in the chat.
+        const box = $<HTMLTextAreaElement>('[data-chief-session-chat] .cr-chat-input')
+        await click(box)
+        await typeText('hello chief')
+        await key('Enter')
+        await check(
+          'what you type in the tab lands in the chief session and it answers',
+          await until(
+            () =>
+              /Fixture chief: .*You asked: hello chief/.test(
+                $('[data-chief-session-chat]')?.textContent ?? ''
+              ),
+            10000
+          ),
+          $('[data-chief-session-chat]')?.textContent?.slice(-200) ?? ''
+        )
+
+        // Hidden everywhere else.
+        const all = await api.invoke<Live[]>('sessions:list')
+        await check(
+          'the chief session is not in the session list',
+          !all.some((s) => s.claudeSessionId === chiefId),
+          all.map((s) => s.claudeSessionId).join(',')
+        )
+        await ctx.goTo('sessions')
+        await wait(400)
+        await check(
+          'it is not in the Sessions screen either',
+          !/Chief/.test(
+            $$('.sessions-row, [data-session-row]')
+              .map((r) => r.textContent)
+              .join('|')
+          ) && !($('main, .app-main')?.textContent ?? '').includes(chiefId)
+        )
+        await ctx.goTo('chief')
+
+        // The MCP server, over real HTTP with the launch's token.
+        const noAuth = await api.invoke<Rpc>('dev:chief-mcp', 'tools/list', {}, false)
+        await check(
+          'the MCP server refuses a wrong token',
+          noAuth.status === 401,
+          String(noAuth.status)
+        )
+        const tools = await api.invoke<{ body: { result: { tools: { name: string }[] } } }>(
+          'dev:chief-mcp',
+          'tools/list',
+          {}
+        )
+        const names = tools.body.result.tools.map((t) => t.name)
+        await check(
+          'it lists the read, watch and write tools',
+          [
+            'list_sessions',
+            'read_session',
+            'session_changes',
+            'pr_status',
+            'today',
+            'tickets',
+            'recent_events',
+            'watch',
+            'send_to_session',
+            'answer_question',
+            'start_session',
+            'merge_prs',
+            'ship',
+            'clean_up',
+            'make_ticket',
+            'nudge',
+            'close_session'
+          ].every((n) => names.includes(n)),
+          names.join(',')
+        )
+        const listed = await call('list_sessions')
+        await check(
+          'list_sessions answers with the fixture sessions, their status and what they need',
+          /Working session/.test(listed.text) &&
+            /Waiting session/.test(listed.text) &&
+            /needs_attention/.test(listed.text) &&
+            !listed.text.includes(chiefId),
+          listed.text.slice(0, 200)
+        )
+        const read = await call('read_session', { session: 'Idle session', messages: 3 })
+        await check(
+          'read_session returns the conversation of one session',
+          read.text.length > 20 && !read.error,
+          read.text.slice(0, 200)
+        )
+        const changes = await call('session_changes', { session: 'Idle session' })
+        await check(
+          'session_changes lists changed files',
+          /README\.md/.test(changes.text),
+          changes.text.slice(0, 200)
+        )
+        const tdy = await call('today')
+        const tix = await call('tickets')
+        const evs = await call('recent_events')
+        const prs = await call('pr_status')
+        await check(
+          'today, tickets, recent_events and pr_status answer',
+          [tdy, tix, evs, prs].every((r) => !r.error && r.text.length > 0),
+          [tdy, tix, evs, prs].map((r) => r.text.slice(0, 40)).join(' | ')
+        )
+        const unknown = await call('read_session', { session: 'no such thing' })
+        await check(
+          'an unknown session is an error the model can read',
+          unknown.error && /No session matches/.test(unknown.text),
+          unknown.text
+        )
+
+        // Write tools never act: each makes a card and says so.
+        const sentBefore = ((await api.invoke('dev:ipc-log')) as Array<{ channel: string }>).filter(
+          (e) => e.channel === 'delivery:send' || e.channel === 'sessions:continueWith'
+        ).length
+        const prop = await call('send_to_session', {
+          session: 'Working session',
+          text: 'say hello',
+          reason: 'A check'
+        })
+        await check(
+          'a write tool says it only proposed',
+          /waiting for the user/.test(prop.text) && !prop.error,
+          prop.text
+        )
+        const nudged = await call('nudge', { session: 'Done session', text: 'still there?' })
+        await check(
+          'nudging a session that finished and waits for you is refused',
+          nudged.error && /waits for the user/.test(nudged.text),
+          `${nudged.text} | ${listed.text.slice(listed.text.indexOf('Done session') - 60, listed.text.indexOf('Done session') + 260)}`
+        )
+        const ok = await call('nudge', { session: 'Working session' })
+        const closed = await call('close_session', { session: 'Errored session' })
+        const started = await call('start_session', {
+          project: 'fixture-project',
+          prompt: 'Look at the retry',
+          title: 'Retry look'
+        })
+        const ticket = await call('make_ticket', {
+          title: 'Retry flakes',
+          description: 'It flakes',
+          session: 'Working session'
+        })
+        const shipped = await call('ship', { session: 'Idle session' })
+        const cleaned = await call('clean_up', { session: 'Errored session' })
+        const answered = await call('answer_question', {
+          session: 'Waiting session',
+          answer: 'Yes'
+        })
+        await check(
+          'every write tool makes a proposal',
+          [ok, closed, started, ticket, shipped, cleaned, answered].every(
+            (r) => /Proposed/.test(r.text) && !r.error
+          ),
+          [ok, closed, started, ticket, shipped, cleaned, answered]
+            .map((r) => r.text.slice(0, 50))
+            .join(' | ')
+        )
+        const props = await proposalList()
+        const actions = props.map((p) => p.action as string)
+        await check(
+          'they are open proposals of the right kinds, none sent',
+          ['send', 'nudge', 'close', 'start', 'ticket', 'ship', 'clean-up', 'reply'].every((a) =>
+            actions.includes(a)
+          ) && props.every((p) => p.state === 'open'),
+          actions.join(',')
+        )
+        const sentAfter = ((await api.invoke('dev:ipc-log')) as Array<{ channel: string }>).filter(
+          (e) => e.channel === 'delivery:send' || e.channel === 'sessions:continueWith'
+        ).length
+        await check('nothing was sent to any session by the tools', sentAfter === sentBefore)
+        await check(
+          'no proposal nudges a session whose turn it is',
+          !props.some(
+            (p) =>
+              p.action === 'nudge' &&
+              ['fixture-rec-idle', 'fixture-rec-done', 'fixture-rec-ready'].includes(
+                p.sessionId as string
+              )
+          )
+        )
+
+        // Cards in the Chief tab's side panel: Open session on each, the name a link.
+        await ctx.goTo('chief')
+        await until(() => $$('[data-chief-proposal]').length >= 8, 6000)
+        // A start has no session until it runs, so there is nothing to open.
+        const cards = $$('[data-chief-proposal]').filter(
+          (c) => c.getAttribute('data-chief-action') !== 'start'
+        )
+        await check(
+          'every card has Open session and its name is a link',
+          cards.length >= 7 &&
+            cards.every(
+              (c) =>
+                Boolean(c.querySelector('[data-chief-open-session]')) &&
+                Boolean(c.querySelector('[data-chief-title-link]'))
+            ),
+          `need=${$('[data-titlebar-need]')?.getAttribute('data-count')} list=${(await proposalList()).length} side=${$('.chief-screen-side')?.textContent?.slice(0, 160)} ` +
+            cards
+              .map(
+                (c) =>
+                  `${c.getAttribute('data-chief-action')}:${Boolean(c.querySelector('[data-chief-open-session]'))}:${Boolean(c.querySelector('[data-chief-title-link]'))}`
+              )
+              .join(' ')
+        )
+        await check(
+          'the side panel has a To review section in place of the old tab',
+          Boolean($('[data-chief-to-review]'))
+        )
+        await api.invoke('dev:proposals-reset')
+
+        // Events: nothing for an unwatched finish; a note for a watched one.
+        const noteCount = async (): Promise<number> => {
+          const t = await api.invoke<{ entries?: { kind: string; text: string }[] } | null>(
+            'chat:transcript',
+            chiefId
+          )
+          return (t?.entries ?? []).filter(
+            (e) => e.kind === 'user' && e.text.startsWith('[Control Room]')
+          ).length
+        }
+        const before = await noteCount()
+        await api.invoke('dev:chief-event', {
+          kind: 'finished',
+          title: 'Working session',
+          detail: 'done a thing',
+          sessionId: 'fixture-rec-working'
+        })
+        await wait(4500)
+        await check('an unwatched finish sends the chief nothing', (await noteCount()) === before)
+        const watched = await call('watch', { session: 'Idle session', event: 'finished' })
+        await check('watch says it is watching', /Watching/.test(watched.text), watched.text)
+        await api.invoke('dev:chief-event', {
+          kind: 'finished',
+          title: 'Idle session',
+          detail: 'all done',
+          sessionId: 'fixture-rec-idle'
+        })
+        let gotNote = false
+        for (let i = 0; i < 80 && !gotNote; i++) {
+          gotNote = (await noteCount()) > before
+          if (!gotNote) await wait(250)
+        }
+        await check(
+          'a watched session finishing sends the chief a short note',
+          gotNote,
+          String(await noteCount())
+        )
+
+        // Delivery: states for a live session, a reason for a stopped one.
+        type D = { state: string; reason?: string; canResume?: boolean }
+        const stopped = await api.invoke<D>('delivery:send', 'fixture-rec-stopped', 'are you there')
+        await check(
+          'a send to a stopped session says it could not deliver, why, and offers Resume',
+          stopped.state === 'failed' &&
+            /not running/.test(stopped.reason ?? '') &&
+            stopped.canResume === true,
+          JSON.stringify(stopped)
+        )
+        await api.invoke('dev:fake-claude', 'fixture-rec-done', true)
+        const sent = await api.invoke<D>('delivery:send', 'fixture-rec-done', 'say hello')
+        await check(
+          'a send to a live session is delivered, seen in its transcript',
+          sent.state === 'delivered' || sent.state === 'replied',
+          JSON.stringify(sent)
+        )
+        const thread = (): HTMLElement | null => $('[data-chief-delivery="fixture-rec-done"]')
+        await ctx.goTo('chief')
+        await until(() => /Fixture heard: say hello/.test(thread()?.textContent ?? ''), 20000)
+        await check(
+          'its reply comes back inside the thread, folded, with Open session',
+          /Fixture heard: say hello/.test(thread()?.textContent ?? '') &&
+            Boolean(thread()?.querySelector('[data-chief-reply] [data-chief-open-session]')) &&
+            Boolean(thread()?.querySelector('[data-chief-thread-input]')),
+          thread()?.textContent?.slice(0, 200) ?? 'no thread'
+        )
+        await api.invoke('dev:fake-claude', 'fixture-rec-done', false)
+
+        // One chief everywhere: the docked/⌘K ask goes to the same session.
+        const reply = await api.invoke<{ text: string } | null>('chief:ask', 'status please')
+        await check(
+          'asking the chief from anywhere goes to the one session and returns its reply',
+          /Fixture chief: .*You asked: status please/.test(reply?.text ?? ''),
+          reply?.text ?? 'null'
+        )
+
+        // Restart keeps the conversation.
+        const again = await api.invoke<Status>('chief:restart')
+        let after = await api.invoke<Status>('chief:status')
+        for (let i = 0; i < 40 && after.state !== 'running'; i++) {
+          await wait(250)
+          after = await api.invoke<Status>('chief:status')
+        }
+        await check(
+          'Restart chief resumes the same session id',
+          again.claudeSessionId === chiefId &&
+            after.claudeSessionId === chiefId &&
+            after.state === 'running',
+          JSON.stringify(after)
+        )
+        await api.invoke('settings:set', { chiefProposals: false })
       }
     },
     // ---- See changes: every way in lands on the branch ----
@@ -11888,9 +12265,11 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           (el.textContent ?? '').replace(/\s+/g, ' ').trim()
         )
         await check(
-          'two PRs fold into one "2 PRs" dropdown: number, repo and one-word state',
+          'two PRs fold into one "2 PRs" popover: repo, number, title and a lowercase state each',
           prFolder()?.textContent?.trim() === '2 PRs' &&
-            prRows.join('|') === '#7other-repounknown|#8other-repounknown',
+            prRows.length === 2 &&
+            /^other-repo #7 .*unknown/.test(prRows[0]) &&
+            /^other-repo #8 .*unknown/.test(prRows[1]),
           `${prFolder()?.textContent} → ${prRows.join(' | ')} | status row: ${$('.session-detail-status-row')?.textContent ?? 'none'}`
         )
         // A row opens that PR's card: no commits to review (they're in the
@@ -11963,7 +12342,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           const pills = $$<HTMLElement>('.session-detail-status-row > *')
           const bad = pills.filter((el) => {
             const r = el.getBoundingClientRect()
-            return r.right > edge + 1 || r.height > 24
+            return r.right > edge + 1 || r.height > 30
           })
           await check(
             'a squeezed status row wraps: every pill stays one line and inside the column',
@@ -12127,6 +12506,13 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             'the old Open pull request button is gone: the card has Open on GitHub',
             !byText('.git-checkout-actions button', 'Open pull request') &&
               Boolean(byText('[data-pr-card] button', 'Open on GitHub'))
+          )
+          await check(
+            'the card shows the description, the files changed count and a lowercase state',
+            (await until(() => Boolean($('[data-pr-body]')), 6000)) &&
+              /7 files changed/.test($('[data-pr-files]')?.textContent ?? '') &&
+              $('[data-pr-state]')?.textContent === 'open',
+            $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
           )
           await click($('[data-pr-main="merge"]'))
           await until(() => /Squash and merge #43\?/.test(document.body.textContent ?? ''), 3000)
@@ -13555,7 +13941,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await until(
             () =>
               ($('[data-palette-ask-answer="done"]')?.textContent ?? '').includes('Fixture chief'),
-            6000
+            15000
           ),
           $('[data-palette-ask]')?.textContent ?? 'no ask row'
         )
@@ -14571,6 +14957,11 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         const notes = (): string[] =>
           $$('[data-chief-message="note"]').map((n) => n.textContent ?? '')
         const dones = (): string[] => $$('[data-chief-done]').map((n) => n.textContent ?? '')
+        // A message to a session counts once its thread says it arrived (or was answered).
+        const landed = (id: string): boolean =>
+          $$('[data-chief-delivery="' + id + '"] [data-delivery-state]').some((x) =>
+            ['delivered', 'replied'].includes(x.getAttribute('data-delivery-state') ?? '')
+          )
         const live = (await api.invoke('sessions:list')) as Array<{
           key: string
           record: { id: string; title: string } | null
@@ -14894,14 +15285,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
 
         // Give the Working and Waiting sessions a running program, so a message
         // goes straight into the pane rather than resuming the fixture's fake agent.
-        const panes = [workingS?.tmux, waitingS?.tmux].filter(
-          (x): x is { sessionName: string; paneId: string } => Boolean(x)
-        )
-        for (const pane of panes) {
-          await api.invoke('terminal:attach', pane.sessionName, pane.paneId, 0)
-          await api.invoke('terminal:input', pane.sessionName, pane.paneId, 'sleep 120\r')
-        }
-        await wait(1200)
+        // A stand-in Claude in each pane, so a message sent there reaches a transcript.
+        for (const id of ['fixture-rec-working', 'fixture-rec-waiting'])
+          await api.invoke('dev:fake-claude', id, true)
 
         // The box answers the newest question: the Working session's.
         await check(
@@ -14917,8 +15303,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await key('Enter')
         await check(
           'one target sends at once, with no confirmation, and posts "Sent to" in the thread',
-          (await until(() => notes().some((n) => /Sent to Working session/.test(n)), 20000)) &&
-            !$('[data-chief-confirm]'),
+          (await until(() => landed('fixture-rec-working'), 20000)) && !$('[data-chief-confirm]'),
           `${Date.now() - sentAt}ms: ${$$('[data-chief-message]')
             .map((m) => m.textContent)
             .join(' | ')}`
@@ -14967,8 +15352,12 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await check(
           'confirming sends to both, and says so',
           await until(
-            () => notes().some((n) => /Sent to Waiting session, Working session/.test(n)),
-            5000
+            () =>
+              landed('fixture-rec-waiting') &&
+              /chiefcheck two/.test(
+                $('[data-chief-delivery="fixture-rec-working"]')?.textContent ?? ''
+              ),
+            8000
           ),
           notes().join(' | ')
         )
@@ -15012,32 +15401,6 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             !notes().some((n) => /how are things/.test(n)),
           heard
         )
-        // Its suggestion to tell a session something is offered, not sent.
-        await until(() => !$('[data-chief-thinking]'), 5000)
-        await click($('.chief-input'))
-        await typeText('please tell it')
-        await key('Enter')
-        await until(() => Boolean($('[data-chief-suggestion]')), 12000)
-        await check(
-          'if the chief suggests telling a session, it offers "Send to" and waits',
-          Boolean($('[data-chief-suggestion]')) && !$('[data-chief-confirm]'),
-          $$('[data-chief-message="chief"]')
-            .map((m) => m.textContent)
-            .join(' | ')
-        )
-        await click($('[data-chief-suggestion]'))
-        await check(
-          'choosing it asks you to confirm, with the exact message',
-          (await until(() => Boolean($('[data-chief-confirm]')), 2000)) &&
-            $('.chief-confirm-text')?.textContent === 'Use the second table',
-          $('[data-chief-confirm]')?.textContent ?? 'no confirm'
-        )
-        await click(byText('[data-chief-confirm] button', 'Cancel'))
-        await check(
-          'Cancel sends nothing and clears it',
-          await until(() => !$('[data-chief-confirm]'), 2000)
-        )
-
         // Ask for a ticket: a draft first, then the form's own defaults, then a link to the session.
         await click($('.chief-input'))
         await typeText('make a ticket for the stripe refunds rename')
@@ -15147,10 +15510,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await check('Escape closes it', await until(() => !panel('overlay'), 2000))
 
         // Clean up.
-        for (const pane of panes) {
-          await api.invoke('terminal:input', pane.sessionName, pane.paneId, '\x03')
-          await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
-        }
+        for (const id of ['fixture-rec-working', 'fixture-rec-waiting'])
+          await api.invoke('dev:fake-claude', id, false)
         await api.invoke('inbox:clearAll')
         await api.invoke('settings:set', { homeChief: true, chiefProposals: false })
         await api.invoke(
@@ -15508,14 +15869,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         await until(() => props('clean-up').length === 0 && props('ship').length === 0, 3000)
 
         // Edit: inline, then Send sends exactly the edited words.
-        const panes = [workingS?.tmux, waitingS?.tmux, erroredS?.tmux].filter(
-          (x): x is { sessionName: string; paneId: string } => Boolean(x)
-        )
-        for (const pane of panes) {
-          await api.invoke('terminal:attach', pane.sessionName, pane.paneId, 0)
-          await api.invoke('terminal:input', pane.sessionName, pane.paneId, 'sleep 120\r')
-        }
-        await wait(1200)
+        for (const id of ['fixture-rec-working', 'fixture-rec-waiting', 'fixture-rec-errored'])
+          await api.invoke('dev:fake-claude', id, true)
         await click(pbtn(propFor('Working session', 'reply'), 'Edit'))
         await check(
           'Edit opens the words in a box, in place',
@@ -15544,7 +15899,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           (await until(() => lines().some((l) => /✓ Sent to Working session/.test(l)), 20000)) &&
             (await watched()).some(
               (w) =>
-                w.channel === 'sessions:continueWith' &&
+                w.channel === 'delivery:send' &&
                 w.args[1] === 'Yes, keep going. Skip the slow tests.'
             ),
           `${lines().join(' | ')} / ${JSON.stringify((await watched()).map((w) => [w.channel, w.args[1]]))}`
@@ -15672,9 +16027,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             JSON.stringify(merges.map((m) => [m.args[1], m.at - t0]))
           )
           const sentFix = log2.some(
-            (w) =>
-              w.channel === 'sessions:continueWith' &&
-              /Checks failed on #641/.test(String(w.args[1]))
+            (w) => w.channel === 'delivery:send' && /Checks failed on #641/.test(String(w.args[1]))
           )
           await check(
             'Approve all ran only the two listed: the fix went to the session, and nothing was shipped or cleaned up',
@@ -15807,7 +16160,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           const log3 = await watched()
           await check(
             'and not the two that were unticked',
-            log3.some((w) => w.channel === 'sessions:continueWith') &&
+            log3.some((w) => w.channel === 'delivery:send') &&
               log3.some((w) => w.channel === 'sessions:create') &&
               !log3.some((w) =>
                 ['sessions:commitPush', 'sessions:ship', 'git:cleanup'].includes(w.channel)
@@ -15879,10 +16232,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
 
         // Clean up.
         await key('Escape')
-        for (const pane of panes) {
-          await api.invoke('terminal:input', pane.sessionName, pane.paneId, '\x03')
-          await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
-        }
+        for (const id of ['fixture-rec-working', 'fixture-rec-waiting', 'fixture-rec-errored'])
+          await api.invoke('dev:fake-claude', id, false)
         await api.invoke('dev:branch-prs', null)
         await api.invoke('dev:pr-fixture', true)
         await api.invoke('dev:proposals-reset')

@@ -23,6 +23,7 @@ import {
   setLiveSessions,
   type NormalizedEvent
 } from './hooks-server'
+import { isChiefSession } from './chiefAgent'
 import { isUnread, lastActivityAt, migrateSeen } from './seen'
 import { getTranscriptTitle } from '../exec/transcripts'
 import { preStartPaneFor, preStartStatus } from './pre-start'
@@ -517,6 +518,8 @@ export async function discoverLiveSessions(): Promise<LiveSession[]> {
 
   for (const session of orderedSessionFiles) {
     if (!session.alive) continue // dead pids are dropped entirely, not shown as stale
+    // The chief's own Claude: not a session of yours, so never listed or counted.
+    if (isChiefSession(session.sessionId ?? null, session.cwd ?? null)) continue
 
     const agent = session.sessionId ? agentsBySessionId.get(session.sessionId) : undefined
     if (session.sessionId) seenSessionIds.add(session.sessionId)

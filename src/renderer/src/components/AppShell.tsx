@@ -7,7 +7,7 @@ import { isLiveStatus } from '../lib/gridLayout'
 const comboOf = (id: KeyboardActionId): string | undefined =>
   KEYBOARD_MAP.find((e) => e.id === id)?.combo
 
-export type MainView = 'home' | 'projects' | 'sessions' | 'backlog' | 'artifacts' | 'review'
+export type MainView = 'home' | 'projects' | 'sessions' | 'backlog' | 'artifacts' | 'chief'
 // 'gallery' is a dev-only route (the primitives gallery, plan 3 milestone
 // V1) reached only via the shot harness — never a MainView, so it never
 // appears in normal navigation.
@@ -22,7 +22,6 @@ interface Props {
   /** Inbox rows not yet read: the count beside the Inbox button. */
   inboxUnread: number
   /** Finished sessions not yet marked "Looks good": the count beside Review. */
-  reviewWaiting: number
   /** The Inbox tray is open. */
   inboxOpen: boolean
   onToggleInbox: () => void
@@ -56,7 +55,6 @@ export default function AppShell({
   onSelectView,
   sessions,
   inboxUnread,
-  reviewWaiting,
   inboxOpen,
   onToggleInbox,
   chiefWaiting,
@@ -137,11 +135,7 @@ export default function AppShell({
               },
               { value: 'backlog' as MainView, label: 'Tickets' },
               { value: 'artifacts' as MainView, label: 'Artifacts' },
-              {
-                value: 'review' as MainView,
-                label: 'Review',
-                count: reviewWaiting > 0 ? reviewWaiting : undefined
-              }
+              { value: 'chief' as MainView, label: 'Chief' }
             ]}
             // Home is where the app starts, and until now nothing could get
             // back to it — the switcher offered only the other two, so the
@@ -155,7 +149,7 @@ export default function AppShell({
               view === 'sessions' ||
               view === 'backlog' ||
               view === 'artifacts' ||
-              view === 'review'
+              view === 'chief'
                 ? view
                 : ('' as MainView)
             }

@@ -442,6 +442,21 @@ export default function SettingsScreen({
                 </span>
               </Item>
               <Item
+                label="Chief model"
+                note="The chief is one long-running Claude session that can see all the others. A change applies the next time it starts (Chief tab, More, Restart chief)."
+              >
+                <SegmentedControl
+                  value={settings.chiefModel ?? 'opus'}
+                  onChange={(v) => void patchSettings({ chiefModel: v })}
+                  aria-label="Chief model"
+                  options={[
+                    { value: 'opus' as const, label: 'Opus' },
+                    { value: 'sonnet' as const, label: 'Sonnet' },
+                    { value: 'haiku' as const, label: 'Haiku' }
+                  ]}
+                />
+              </Item>
+              <Item
                 as="label"
                 label="Chief proposals"
                 note="The chief drafts replies, fixes, merges and more. Nothing is sent, merged or started until you approve it."
@@ -455,7 +470,7 @@ export default function SettingsScreen({
               {settings.chiefProposals !== false && (
                 <Item
                   label="Nudge idle sessions"
-                  note="Offer a nudge to a session that has sat finished this long with no reply."
+                  note="Offer a nudge to a session that is still working but has gone quiet this long. A session that finished and waits for you is never nudged."
                 >
                   <SegmentedControl
                     value={String(settings.chiefNudgeHours ?? 3)}

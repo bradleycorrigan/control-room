@@ -156,6 +156,11 @@ export default function ProjectDetail({
     {
       pushToast,
       onSessionsChanged,
+      onSeeChanges: (id) => {
+        setPaneState('branch')
+        setStoredPane('branch')
+        setStoredPick(id)
+      },
       // A branch you just cleaned up is no longer a page to show.
       onCleaned: (id) => {
         if (pick.kind === 'session' && pick.id === id) setPick({ kind: 'project' })
@@ -292,7 +297,16 @@ export default function ProjectDetail({
             />
           </div>
         )}
-        {pane === 'files' && <FilesTab projectId={project.id} />}
+        {pane === 'files' && (
+          <FilesTab
+            projectId={project.id}
+            onCommit={() => {
+              setPaneState('branch')
+              setStoredPane('branch')
+              setStoredPick('project')
+            }}
+          />
+        )}
         {pane === 'skills' && <SkillsTab projectId={project.id} pushToast={pushToast} />}
         {pane === 'rules' && <RulesTab projectId={project.id} pushToast={pushToast} />}
       </div>

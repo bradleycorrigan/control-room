@@ -31,6 +31,8 @@ export function ProposalMessage({ p }: { p: Proposal }): React.JSX.Element {
   const busy = pr.busy.has(p.id)
   const failed = p.state === 'failed'
   const sid = p.sessionId
+  // A merge names its sessions through its pull requests; a start has none until it runs.
+  const openId = sid ?? p.prs?.[0]?.sessionId ?? p.startedSessionId ?? null
   const open = (id: string | null): void => {
     if (id) ui.openSessionKey(`record:${id}`)
   }
@@ -40,6 +42,7 @@ export function ProposalMessage({ p }: { p: Proposal }): React.JSX.Element {
       dot={p.dot as SessionStatus}
       title={p.title}
       what={p.what}
+      onOpenTitle={openId ? () => open(openId) : undefined}
       role="listitem"
       data-chief-proposal={p.id}
       data-chief-action={p.action}
@@ -174,8 +177,13 @@ export function ProposalMessage({ p }: { p: Proposal }): React.JSX.Element {
                 Close session
               </Button>
             )}
-            {(p.action === 'reply' || p.action === 'fix') && sid && (
-              <Button variant="ghost" size="compact" onClick={() => open(sid)}>
+            {openId && (
+              <Button
+                variant="ghost"
+                size="compact"
+                data-chief-open-session
+                onClick={() => open(openId)}
+              >
                 Open session
               </Button>
             )}

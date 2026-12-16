@@ -25,7 +25,8 @@ import {
   showBothPanes,
   selectPaneOnly,
   listWindowPanes,
-  killPane
+  killPane,
+  deliverPrompt
 } from './exec/tmux'
 import { attachControlSession, getControlSession, wireLayoutEvents } from './exec/tmux-control'
 import {
@@ -87,6 +88,7 @@ import {
 } from './exec/git'
 import { cleanupBranchFor } from './exec/gitActions'
 import { sessionBranchSummary, goneBranchSummary, cleanupLosses } from './exec/sessionGit'
+import { isSecretPath } from './exec/reviewFilter'
 import {
   isWithinRoots,
   listFileTree,
@@ -105,7 +107,7 @@ import {
 } from './exec/attachments'
 import { listRules, appendRule, restoreRuleBackup } from './exec/rules'
 import { detectEditors, openInEditor } from './exec/editor'
-import { checkRequiredBinaries } from './exec/run'
+import { checkRequiredBinaries, run as runCommand } from './exec/run'
 import { existingPath, actOnPath } from './exec/pathActions'
 import { discoverLiveSessions, invalidateAgentsCache, SHELL_COMMANDS } from './engine/discovery'
 import { acknowledgeSession } from './engine/status'
@@ -1137,14 +1139,30 @@ export function registerIpcHandlers(): void {
     const t = await cleanupTarget(sessionId)
     if ('error' in t) return { ok: false, error: t.error }
     const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch ?? '', t.project.baseRef)
+    // Which files hold the changes, so the dialog can name them.
+    const paths =
+      t.dir && losses.changed > 0 ? (await gitStatus(t.dir)).files.map((f) => f.path) : []
     return {
       ok: true,
       branch: t.branch,
       detached: t.branch === null,
       folder: t.dir !== null,
       inUse: t.inUse,
+      files: paths.slice(0, 20),
+      keyFiles: paths.filter(isSecretPath),
       ...losses
     }
+  })
+
+  // "Reveal in Finder" for a file that blocks clean-up. The renderer sends the
+  // session id and the path git listed; it only opens if git lists that path.
+  ipcMain.handle('git:cleanupReveal', async (_evt, sessionId: string, relPath: string) => {
+    const t = await cleanupTarget(sessionId)
+    if ('error' in t || !t.dir) return { ok: false }
+    const listed = (await gitStatus(t.dir)).files.some((f) => f.path === relPath)
+    if (!listed) return { ok: false }
+    const r = await runCommand('open', ['-R', join(t.dir, relPath)])
+    return { ok: r.code === 0 }
   })
 
   // Removes the worktree folder (forced only when the person agreed to lose
@@ -1905,7 +1923,12 @@ export function registerIpcHandlers(): void {
         ? (await listPanes()).find((p) => p.paneId === record.tmuxPaneId)
         : undefined
       if (pane && !SHELL_COMMANDS.has(pane.paneCommand)) {
-        if (message) void deliverWhenReady(pane.paneId, message, !!record.devContainer)
+        // Typed now and checked, not handed to a background wait that gives up
+        // quietly: "sent" used to come back before anything was typed.
+        if (message) {
+          const typed = await deliverPrompt(pane.paneId, message)
+          if (!typed.ok) return { ok: false, error: typed.error ?? 'The terminal did not take it.' }
+        }
         return { ok: true, record }
       }
       // Nothing to resume (its agent never got as far as a conversation):

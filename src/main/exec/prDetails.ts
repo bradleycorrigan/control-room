@@ -24,6 +24,12 @@ export interface PrReviewer {
 }
 
 export interface PrDetails {
+  /** The description as written on GitHub (markdown), trimmed; null when empty. */
+  body: string | null
+  /** Files the pull request changes; null when GitHub did not say. */
+  files: number | null
+  /** GitHub's own word on draft, which wins over what a list last said. */
+  isDraft: boolean | null
   checks: PrCheck[]
   reviewers: PrReviewer[]
   chips: PrStatusChips
@@ -91,6 +97,16 @@ export function fixtureStatusJson(pr: number | string): PrStatusJson {
   return fixtureDetails(pr).status
 }
 
+const FIXTURE_BODY = [
+  'Checkout now keeps the saved card when the page reloads.',
+  '',
+  '- Reads the card from the session instead of asking again',
+  '- Adds a retry when the payment call times out',
+  '- Covers both with checkout.spec.ts',
+  '',
+  'Tested by paying twice with the same card.'
+].join('\n')
+
 const FIXTURE_LOG = [
   'e2e (checkout)  Run npx playwright test checkout',
   'e2e (checkout)  Running 14 tests using 2 workers',
@@ -154,7 +170,14 @@ export async function pullRequestDetailsFull(
     const f = fixtureDetails(pr)
     return {
       ok: true,
-      value: { checks: f.checks, reviewers: f.reviewers, chips: prStatusChips(f.status) }
+      value: {
+        body: FIXTURE_BODY,
+        files: 7,
+        isDraft: null,
+        checks: f.checks,
+        reviewers: f.reviewers,
+        chips: prStatusChips(f.status)
+      }
     }
   }
   const res = await run(
@@ -164,7 +187,7 @@ export async function pullRequestDetailsFull(
       'view',
       String(pr),
       '--json',
-      'statusCheckRollup,reviews,reviewRequests,reviewDecision,mergeable,mergeStateStatus'
+      'statusCheckRollup,reviews,reviewRequests,reviewDecision,mergeable,mergeStateStatus,body,changedFiles,isDraft'
     ],
     { cwd, timeoutMs: 20_000 }
   )
@@ -177,6 +200,9 @@ export async function pullRequestDetailsFull(
       reviewDecision?: string
       mergeable?: string
       mergeStateStatus?: string
+      body?: string
+      changedFiles?: number
+      isDraft?: boolean
     }
     const checks = (Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : []).map(checkOf)
     // Each reviewer's latest word counts; a plain comment doesn't undo an approval.
@@ -196,7 +222,14 @@ export async function pullRequestDetailsFull(
     }
     return {
       ok: true,
-      value: { checks, reviewers, chips: prStatusChips(j) }
+      value: {
+        body: (j.body ?? '').trim().slice(0, 4000) || null,
+        files: typeof j.changedFiles === 'number' ? j.changedFiles : null,
+        isDraft: typeof j.isDraft === 'boolean' ? j.isDraft : null,
+        checks,
+        reviewers,
+        chips: prStatusChips(j)
+      }
     }
   } catch {
     return { ok: false, error: 'gh gave an answer that could not be read.' }

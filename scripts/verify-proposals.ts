@@ -197,20 +197,30 @@ const gen = (over: Partial<GenInput>): ProposalCandidate[] =>
     'a merged pull request with its folder makes a clean-up proposal',
     c?.action === 'clean-up' && c.createdAt === NOW - 5 * H
   )
-  const idle = (hours: number, hasChanges = false): GenInput['idle'][number] => ({
+  const idle = (
+    hours: number,
+    hasChanges = false,
+    status = 'working'
+  ): GenInput['idle'][number] => ({
     sessionId: 's4',
     title: 'Metabase usage gap',
-    status: 'idle',
+    status,
     activityAt: NOW - hours * H,
     hasChanges
   })
   check(
-    'a session idle past the setting makes a nudge',
+    'a working session with nothing from it past the setting makes a nudge',
     gen({ idle: [idle(4)] })[0]?.action === 'nudge'
   )
   check('not before the setting', gen({ idle: [idle(2)] }).length === 0)
   check('not when nudges are off', gen({ idle: [idle(9)], nudgeHours: 0 }).length === 0)
-  check('not when it has changes to ship', gen({ idle: [idle(9, true)] }).length === 0)
+  check('a stuck session with changes is still nudged', gen({ idle: [idle(9, true)] }).length === 1)
+  // Claude finished and waits for the person: nudging Claude makes no sense.
+  for (const status of ['ready', 'done', 'idle'])
+    check(
+      `no nudge when it is the person's turn (${status})`,
+      gen({ idle: [idle(48, false, status)] }).length === 0
+    )
 }
 
 // ---- keeping the list ----

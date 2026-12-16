@@ -187,6 +187,23 @@ export interface ChiefMessage {
   link?: { word: string; url: string }
   /** A brief: what happened while you were away, and a plan of proposals to tick. */
   brief?: Brief
+  /** A message sent to a session: where it got to (sending, delivered, replied, or why not). */
+  delivery?: Delivery
+}
+
+/** A message from the chief to a session, and how far it got. */
+export interface Delivery {
+  id: string
+  sessionId: string
+  title: string
+  text: string
+  state: 'sending' | 'delivered' | 'replied' | 'failed'
+  /** Failed: why, in a line. */
+  reason?: string
+  /** Failed: starting the session's Claude again could fix it. */
+  canResume?: boolean
+  /** Replied: what the session said back. */
+  reply?: string
 }
 
 export type Timeline =

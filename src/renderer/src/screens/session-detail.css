@@ -302,18 +302,13 @@
   background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-/* No ticket yet: a quiet offer to make one. */
-.session-detail-header .session-detail-ticket--create {
+/* No ticket yet: the shared small Button, with a plus. The legacy header-button
+   rule (styles.css) pads it 10px a side; the primitive's own padding is restored. */
+.session-detail-header .cr-button.session-detail-ticket--create {
   gap: var(--space-4);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-muted);
-  font-family: var(--font-ui);
-}
-
-.session-detail-header .session-detail-ticket--create:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--accent-soft);
+  padding: 0 var(--control-px);
+  flex: none;
+  white-space: nowrap;
 }
 
 /* The legacy `.session-detail-header button` rule (styles.css) pads every

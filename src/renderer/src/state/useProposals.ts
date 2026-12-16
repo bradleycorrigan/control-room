@@ -2,16 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addChiefMessage,
   archiveSession,
-  cleanupSessionBranch,
-  continueWithSession,
+  linkSessionToTicket,
   createSession,
   getAppSettings,
   getSessionBranches,
   listProjects,
   listWorktreePullRequests,
-  onSettingsChanged,
-  previewCleanup
+  onSettingsChanged
 } from '../api'
+import { cleanUpSession, useCleanupChoice } from './useCleanupChoice'
 import {
   commitAndPushSessionFiles,
   getPullRequestStatus,
@@ -34,13 +33,12 @@ import type { InboxItem } from '../../../main/engine/inboxEvents'
 import type { PendingPrompt } from '../../../main/engine/prompts'
 import type { LiveSession } from '../../../main/store/types'
 import { promptAnswers } from '../screens/chiefPrompts'
+import { createTicketWithDefaults } from './makeTicket'
 import { markPullRequestFinished } from './usePullRequest'
 import type { ReviewQueue } from './useReviewQueue'
 
 /** How often the Git view's merged pull requests are looked at again. gh is slow, so not often. */
 const MERGED_SCAN_MS = 5 * 60_000
-
-const FINISHED = new Set(['ready', 'done', 'idle'])
 
 export interface RunResult {
   ok: boolean
@@ -48,6 +46,8 @@ export interface RunResult {
 }
 
 export interface ProposalsController {
+  /** The clean-up dialog. Render it once, anywhere. */
+  cleanupNode: React.ReactNode
   /** Every proposal, handled ones included (the log reads it). */
   all: Proposal[]
   /** Waiting on you and shown as its own message: open, or approved and failed. */
@@ -80,6 +80,8 @@ interface Inputs {
   sessions: LiveSession[]
   prompts: PendingPrompt[]
   markHandled: (itemIds: string[]) => void
+  /** Opens the branch page, for the clean-up dialog's See changes. */
+  onSeeChanges?: (sessionId: string) => void
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -96,8 +98,14 @@ export function useProposals({
   review,
   sessions,
   prompts,
-  markHandled
+  markHandled,
+  onSeeChanges
 }: Inputs): ProposalsController {
+  const [cleanupNode, askCleanup] = useCleanupChoice()
+  const onSeeChangesRef = useRef(onSeeChanges)
+  useEffect(() => {
+    onSeeChangesRef.current = onSeeChanges
+  })
   const [all, setAll] = useState<Proposal[]>([])
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const [enabled, setEnabled] = useState(true)
@@ -184,14 +192,16 @@ export function useProposals({
 
   const sessionsLoaded = sessions.length > 0
   const candidates = useMemo(() => {
+    // Only sessions still marked working can be stuck. One that finished and waits is the person's turn.
     const idle: GenIdle[] = sessions
       .filter(
-        (s) => s.record && !s.record.archivedAt && !s.record.deletedAt && FINISHED.has(s.status)
+        (s) => s.record && !s.record.archivedAt && !s.record.deletedAt && s.status === 'working'
       )
       .map((s) => ({
         sessionId: s.record!.id,
         title: s.record!.title,
         status: s.status,
+        // For a working session this is when it started working: still going hours later is stuck.
         activityAt: s.activityAt ?? null,
         hasChanges: (review.changedFiles[s.record!.id] ?? 0) > 0
       }))
@@ -300,6 +310,31 @@ export function useProposals({
     [finish, note]
   )
 
+  const runCleanUp = useCallback(
+    async (p: Proposal): Promise<RunResult> => {
+      const sid = p.sessionId
+      const title = p.title
+      const liveSession = sessions.find((s) => s.record?.id === sid)
+      const projectId = p.projectId ?? liveSession?.record?.projectId
+      if (!sid || !projectId) return finish(p, { ok: false, result: 'No session to clean up.' })
+      if (
+        liveSession &&
+        (liveSession.status === 'working' || liveSession.status === 'needs_attention')
+      )
+        return finish(p, { ok: false, result: `Not cleaned up: ${title} is still working.` })
+      const r = await cleanUpSession(sid, projectId, askCleanup, {
+        onSeeChanges: (id) => onSeeChangesRef.current?.(id)
+      })
+      return finish(p, {
+        ok: r.ok,
+        result: r.ok ? `Cleaned up ${title}` : r.result,
+        sentTo: title,
+        sentPayload: p.payload
+      })
+    },
+    [sessions, finish, askCleanup]
+  )
+
   const execute = useCallback(
     async (p: Proposal): Promise<RunResult> => {
       const title = p.title
@@ -308,7 +343,8 @@ export function useProposals({
       switch (p.action) {
         case 'reply':
         case 'fix':
-        case 'nudge': {
+        case 'nudge':
+        case 'send': {
           if (!sid) return finish(p, { ok: false, result: 'No session to send to.' })
           const text = p.payload.trim()
           if (p.action === 'reply') {
@@ -332,14 +368,40 @@ export function useProposals({
               })
             }
           }
-          const r = await continueWithSession(sid, text, [])
+          // Typed into the session and looked for in its own transcript. The card only
+          // says "Sent" once it is there; otherwise it says why not and stays to try again.
+          const d = await window.api.invoke<{
+            state: 'sending' | 'delivered' | 'replied' | 'failed'
+            reason?: string
+          } | null>('delivery:send', sid, text)
+          const ok = Boolean(d) && d!.state !== 'failed'
           return finish(p, {
-            ok: r.ok,
-            result: r.ok
+            ok,
+            result: ok
               ? `Sent to ${title}`
-              : `Could not reach ${title}: ${r.error ?? 'no answer'}`,
+              : `Could not reach ${title}: ${d?.reason ?? 'no answer'}`,
             sentTo: title,
             sentPayload: text
+          })
+        }
+        case 'close': {
+          if (!sid) return finish(p, { ok: false, result: 'No session to close.' })
+          const r = await archiveSession(sid)
+          return finish(p, {
+            ok: r.ok,
+            result: r.ok ? `Closed ${title}` : (r.error ?? 'Could not close it.'),
+            sentTo: title
+          })
+        }
+        case 'ticket': {
+          const made = await createTicketWithDefaults(p.title, p.payload)
+          if (!made.ok) return finish(p, { ok: false, result: made.error })
+          if (sid) await linkSessionToTicket(sid, made.issue.key)
+          return finish(p, {
+            ok: true,
+            result: `Made ${made.issue.key}: ${made.issue.summary}`,
+            sentTo: made.issue.key,
+            sentPayload: p.payload
           })
         }
         case 'ship': {
@@ -400,34 +462,8 @@ export function useProposals({
             sentPayload: p.payload
           })
         }
-        case 'clean-up': {
-          if (!sid) return finish(p, { ok: false, result: 'No session to clean up.' })
-          const preview = await previewCleanup(sid)
-          if (!preview.ok)
-            return finish(p, { ok: false, result: preview.error ?? 'Could not check it.' })
-          const lost = [
-            preview.changed
-              ? `${preview.changed} unsaved change${preview.changed === 1 ? '' : 's'}`
-              : '',
-            preview.unpushed
-              ? `${preview.unpushed} unpushed commit${preview.unpushed === 1 ? '' : 's'}`
-              : ''
-          ].filter(Boolean)
-          if (lost.length > 0)
-            return finish(p, { ok: false, result: `Not cleaned up: it has ${lost.join(' and ')}.` })
-          if (
-            liveSession &&
-            (liveSession.status === 'working' || liveSession.status === 'needs_attention')
-          )
-            return finish(p, { ok: false, result: `Not cleaned up: ${title} is still working.` })
-          const r = await cleanupSessionBranch(sid, { discardChanges: false, closeSession: true })
-          return finish(p, {
-            ok: r.ok,
-            result: r.ok ? `Cleaned up ${title}` : (r.error ?? 'Clean-up failed.'),
-            sentTo: title,
-            sentPayload: p.payload
-          })
-        }
+        case 'clean-up':
+          return runCleanUp(p)
         case 'start': {
           if (!p.projectId) return finish(p, { ok: false, result: 'No project to start in.' })
           const r = await createSession({
@@ -453,7 +489,7 @@ export function useProposals({
         }
       }
     },
-    [sessions, prompts, finish, mergeStopped]
+    [sessions, prompts, finish, mergeStopped, runCleanUp]
   )
 
   const approve = useCallback(
@@ -521,5 +557,18 @@ export function useProposals({
     [inboxItems]
   )
 
-  return { all, live, inBrief, busy, approve, approveMany, skip, reopen, edit, undo, requestMerge }
+  return {
+    cleanupNode,
+    all,
+    live,
+    inBrief,
+    busy,
+    approve,
+    approveMany,
+    skip,
+    reopen,
+    edit,
+    undo,
+    requestMerge
+  }
 }

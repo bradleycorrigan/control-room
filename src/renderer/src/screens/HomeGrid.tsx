@@ -141,11 +141,22 @@ export default function HomeGrid({
     if (!auto) return { out, total: 0 }
     const { row, gap } = metrics
     const order = [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)
-    let total = 0
+    // Each widget's own height first, then widgets starting on the same row take
+    // the tallest of them, so Today lines up with Notes. The chief keeps its own.
+    const own: Record<string, number> = {}
     for (const w of order) {
       const max = w.h * row + (w.h - 1) * gap
       const want = w.kind === 'chief' ? max : sizes[w.id]
-      const height = want === undefined ? max : Math.min(max, want)
+      own[w.id] = want === undefined ? max : Math.min(max, want)
+    }
+    const tallest: Record<number, number> = {}
+    for (const w of order) {
+      if (w.kind === 'chief') continue
+      tallest[w.y] = Math.max(tallest[w.y] ?? 0, own[w.id])
+    }
+    let total = 0
+    for (const w of order) {
+      const height = w.kind === 'chief' ? own[w.id] : (tallest[w.y] ?? own[w.id])
       let top = 0
       for (const o of order) {
         const p = out[o.id]

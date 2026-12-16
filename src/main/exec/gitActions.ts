@@ -311,3 +311,45 @@ export async function cleanupBranchFor(
     return { branch, detached: false, error: `${branch} is the project's main branch` }
   return { branch, detached: false }
 }
+
+export interface SwitchableBranch {
+  name: string
+  /** The branch the folder is on now. */
+  current: boolean
+}
+
+/**
+ * Local branches the project's own folder can switch to: not one another
+ * worktree has checked out (git refuses those), with the current one marked.
+ */
+export async function switchableBranches(root: string): Promise<SwitchableBranch[]> {
+  const res = await run('git', [
+    '-C',
+    root,
+    'for-each-ref',
+    '--format=%(refname:short)%09%(worktreepath)%09%(HEAD)',
+    'refs/heads'
+  ])
+  if (res.code !== 0) return []
+  const out: SwitchableBranch[] = []
+  for (const line of res.stdout.split('\n')) {
+    const [name, wt, head] = line.split('\t')
+    if (!name) continue
+    const current = head === '*'
+    if (wt && !current) continue
+    out.push({ name, current })
+  }
+  return out
+}
+
+/** `git switch <branch>` in the project's own folder. The name must be a local branch. */
+export async function switchBranch(
+  root: string,
+  branch: string
+): Promise<{ ok: boolean; error?: string }> {
+  const known = (await switchableBranches(root)).some((b) => b.name === branch)
+  if (!known) return { ok: false, error: 'That branch is not available to switch to.' }
+  const res = await run('git', ['-C', root, 'switch', branch])
+  if (res.code !== 0) return { ok: false, error: res.stderr.trim() || 'git switch failed' }
+  return { ok: true }
+}

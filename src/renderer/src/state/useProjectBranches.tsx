@@ -8,6 +8,7 @@ import {
   type WorktreePullRequest
 } from '../api'
 import { useConfirm } from '../components/primitives'
+import { cleanUpWithChoice, useCleanupChoice } from './useCleanupChoice'
 import type { PushToast } from './useToasts'
 
 // The last branch list per project, so coming back to the page shows it at
@@ -26,6 +27,8 @@ export function useProjectBranches(
     onSessionsChanged?: () => void
     /** Called after a branch is cleaned up, with its session id. */
     onCleaned?: (sessionId: string) => void
+    /** "See changes" in the clean-up dialog: show that branch. */
+    onSeeChanges?: (sessionId: string) => void
   }
 ): {
   branches: SessionBranch[] | null
@@ -36,12 +39,13 @@ export function useProjectBranches(
   refreshPrs: () => void
   confirmNode: React.ReactNode
 } {
-  const { pushToast, onSessionsChanged, onCleaned } = opts
+  const { pushToast, onSessionsChanged, onCleaned, onSeeChanges } = opts
   const [branches, setBranches] = useState<SessionBranch[] | null>(
     () => branchCache.get(projectId) ?? null
   )
   const [prs, setPrs] = useState<Record<string, WorktreePullRequest>>({})
   const [confirmNode, confirm] = useConfirm()
+  const [choiceNode, askChoice] = useCleanupChoice()
   const [cleaning, setCleaning] = useState(false)
   const [prTick, setPrTick] = useState(0)
 
@@ -89,66 +93,80 @@ export function useProjectBranches(
         changed ? `${changed} unsaved change${changed === 1 ? '' : 's'}` : '',
         unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}` : ''
       ].filter(Boolean)
+      // Unsaved changes: name the files and offer see / put aside / discard.
+      let choice: 'aside' | 'discard' | null = null
+      if (changed > 0 && preview.folder) {
+        const picked = await askChoice(id, preview)
+        if (picked === 'see') onSeeChanges?.(id)
+        if (picked === 'see' || picked === 'cancel') return
+        choice = picked
+      }
       const verb = detached
         ? 'Delete worktree'
         : preview.folder
           ? 'Delete worktree and branch'
           : 'Delete branch'
       const label = lost.length ? `Delete with ${lost.join(' and ')}` : verb
-      const ok = await confirm({
-        title: preview.folder ? 'Clean up this session?' : 'Delete this branch?',
-        danger: true,
-        confirmLabel: preview.inUse ? `Close session and ${label.toLowerCase()}` : label,
-        body: (
-          <div className="git-cleanup" data-git-cleanup>
-            {detached ? (
-              <p>
-                This removes the worktree folder. The folder is not on a branch, so no branch is
-                deleted.
-              </p>
-            ) : (
-              <p>
-                {preview.folder
-                  ? 'This removes the worktree folder and deletes the local branch '
-                  : 'This deletes the local branch '}
-                <span className="git-tab-branch">{preview.branch}</span>.
-              </p>
-            )}
-            <ul className="git-cleanup-list">
-              {preview.folder && (
-                <li>
-                  {changed
-                    ? `${changed} file${changed === 1 ? '' : 's'} with uncommitted changes`
-                    : 'No uncommitted changes'}
-                </li>
-              )}
-              {!detached && (
-                <li>
-                  {unpushed
-                    ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed`
-                    : 'Every commit is pushed'}
-                </li>
-              )}
-              <li>{openPr ? `Pull request #${openPr.number} is open` : 'No open pull request'}</li>
-            </ul>
-            {lost.length > 0 && (
-              <p className="git-cleanup-warn">The {lost.join(' and ')} will be lost.</p>
-            )}
-            {preview.inUse && (
-              <p className="git-cleanup-warn">
-                A session is still open in this folder. Cleaning up closes it first.
-              </p>
-            )}
-          </div>
-        )
-      })
+      const ok = choice
+        ? true
+        : await confirm({
+            title: preview.folder ? 'Clean up this session?' : 'Delete this branch?',
+            danger: true,
+            confirmLabel: preview.inUse ? `Close session and ${label.toLowerCase()}` : label,
+            body: (
+              <div className="git-cleanup" data-git-cleanup>
+                {detached ? (
+                  <p>
+                    This removes the worktree folder. The folder is not on a branch, so no branch is
+                    deleted.
+                  </p>
+                ) : (
+                  <p>
+                    {preview.folder
+                      ? 'This removes the worktree folder and deletes the local branch '
+                      : 'This deletes the local branch '}
+                    <span className="git-tab-branch">{preview.branch}</span>.
+                  </p>
+                )}
+                <ul className="git-cleanup-list">
+                  {preview.folder && (
+                    <li>
+                      {changed
+                        ? `${changed} file${changed === 1 ? '' : 's'} with uncommitted changes`
+                        : 'No uncommitted changes'}
+                    </li>
+                  )}
+                  {!detached && (
+                    <li>
+                      {unpushed
+                        ? `${unpushed} commit${unpushed === 1 ? '' : 's'} not pushed`
+                        : 'Every commit is pushed'}
+                    </li>
+                  )}
+                  <li>
+                    {openPr ? `Pull request #${openPr.number} is open` : 'No open pull request'}
+                  </li>
+                </ul>
+                {lost.length > 0 && (
+                  <p className="git-cleanup-warn">The {lost.join(' and ')} will be lost.</p>
+                )}
+                {preview.inUse && (
+                  <p className="git-cleanup-warn">
+                    A session is still open in this folder. Cleaning up closes it first.
+                  </p>
+                )}
+              </div>
+            )
+          })
       if (!ok) return
       setCleaning(true)
       try {
-        const r = await cleanupSessionBranch(id, {
-          discardChanges: changed > 0,
-          closeSession: Boolean(preview.inUse)
-        })
+        const r = choice
+          ? await cleanUpWithChoice(id, projectId, choice, Boolean(preview.inUse))
+          : await cleanupSessionBranch(id, {
+              discardChanges: changed > 0,
+              closeSession: Boolean(preview.inUse)
+            })
         if (!r.ok) {
           pushToast?.(r.error ?? 'Could not clean up.', { tone: 'error' })
           return
@@ -168,9 +186,32 @@ export function useProjectBranches(
         setCleaning(false)
       }
     },
-    [branches, cleaning, confirm, onCleaned, onSessionsChanged, projectId, prs, pushToast]
+    [
+      askChoice,
+      branches,
+      cleaning,
+      confirm,
+      onCleaned,
+      onSeeChanges,
+      onSessionsChanged,
+      projectId,
+      prs,
+      pushToast
+    ]
   )
 
   const refreshPrs = useCallback(() => setPrTick((n) => n + 1), [])
-  return { branches, prs, cleaning, cleanUp, refreshPrs, confirmNode }
+  return {
+    branches,
+    prs,
+    cleaning,
+    cleanUp,
+    refreshPrs,
+    confirmNode: (
+      <>
+        {confirmNode}
+        {choiceNode}
+      </>
+    )
+  }
 }

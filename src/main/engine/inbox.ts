@@ -97,8 +97,15 @@ function changed(): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('inbox:changed', view)
 }
 
+let newRowsListener: ((items: InboxItem[]) => void) | null = null
+/** Told of every batch of new rows, before they are merged (the chief's events read these). */
+export function setInboxListener(fn: (items: InboxItem[]) => void): void {
+  newRowsListener = fn
+}
+
 export function addInboxItems(items: InboxItem[]): void {
   if (items.length === 0) return
+  newRowsListener?.(items)
   const d = data()
   const merged = mergeRows(d.items, items)
   if (merged.length === d.items.length && merged.every((r, i) => r === d.items[i])) return
