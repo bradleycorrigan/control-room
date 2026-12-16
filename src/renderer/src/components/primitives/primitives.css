@@ -286,17 +286,6 @@
   gap: var(--space-4);
 }
 
-/* ---- Count: faint; accent only when it means "needs you" ------------------- */
-.cr-count-faint {
-  font-size: var(--text-caption-size);
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-.cr-count-faint--needs {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 /* ---- Input (1.6) --------------------------------------------------------- */
 .cr-input {
   box-sizing: border-box;
@@ -1219,7 +1208,6 @@
    can't drift into four meanings. */
 .sessions-row-unread .sessions-row-title,
 .session-card-unread .session-card-title,
-.cr-session-card--unread .cr-session-card-title,
 .cr-grid-tile-unread .cr-grid-tile-title {
   font-weight: var(--text-title-weight);
   color: var(--text);

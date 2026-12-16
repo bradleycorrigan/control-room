@@ -127,6 +127,9 @@ export function useProposals({
     const apply = (s: { chiefProposals?: boolean; chiefNudgeHours?: number }): void => {
       setEnabled(s.chiefProposals !== false)
       setNudgeHours(typeof s.chiefNudgeHours === 'number' ? s.chiefNudgeHours : 3)
+      // Read the clock again with the setting, so a shorter wait takes effect now,
+      // not at the next minute.
+      setClock(Date.now())
     }
     void getAppSettings().then(apply)
     return onSettingsChanged(apply)

@@ -441,10 +441,6 @@
   padding: var(--space-8) var(--space-4) var(--space-4) var(--space-8);
 }
 
-.artifacts-rail-section {
-  margin: 0;
-}
-
 .artifacts-rail-add {
   display: inline-flex;
   align-items: center;

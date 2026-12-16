@@ -123,61 +123,6 @@
   cursor: default;
 }
 
-.diff-view {
-  margin-top: 16px;
-}
-
-.diff-view h3,
-.diff-view h4 {
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.7;
-  margin: 12px 0 6px;
-}
-
-.diff-file-list {
-  margin-bottom: 8px;
-}
-
-.diff-file-list li {
-  padding: 2px 0;
-}
-
-.diff-stat {
-  opacity: 0.6;
-}
-
-.diff-status {
-  display: inline-block;
-  min-width: 60px;
-
-  opacity: 0.8;
-}
-
-.diff-status-added {
-  color: var(--status-done);
-}
-
-.diff-status-deleted {
-  color: var(--status-error);
-}
-
-.diff-status-renamed,
-.diff-status-modified {
-  color: var(--status-attention);
-}
-
-.diff-patch {
-  background: var(--term-bg);
-  border-radius: var(--radius-md);
-  padding: 8px;
-  font-family: var(--font-mono);
-
-  overflow-x: auto;
-  max-height: 400px;
-  overflow-y: auto;
-}
-
 .diff-line {
   white-space: pre;
 }
@@ -239,12 +184,6 @@
   padding: var(--space-6) var(--space-32);
 }
 
-.tab-placeholder {
-  color: var(--text-faint);
-
-  padding: var(--space-8) 0;
-}
-
 /* ============================================================================
    Overview tab (plan 3, section 2.3) — mission box, ACTIVE grid, WORKTREES,
    Recent | CLI history. All spacing/type from the plan-3 token scale.
@@ -257,113 +196,6 @@
   max-width: 1100px;
   margin: 0 auto;
   width: 100%;
-}
-
-.cr-mission-box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-16);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-16);
-}
-
-.cr-mission-box-textarea {
-  resize: vertical;
-  min-height: 96px;
-  background: transparent;
-  border: none;
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  font-weight: var(--text-body-weight);
-}
-
-.cr-mission-box-textarea:focus {
-  outline: none;
-}
-
-.cr-mission-box-textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.cr-mission-box-textarea::placeholder {
-  color: var(--text-faint);
-}
-
-.cr-mission-box-branch {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: var(--space-8);
-}
-
-.cr-mission-box-branch-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-}
-
-.cr-mission-box-branch-hint {
-  font-size: var(--text-caption-size);
-  color: var(--text-faint);
-}
-
-.cr-mission-box-branch-row input {
-  flex: 1;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 5px 8px;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-}
-
-.cr-mission-box-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-16);
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-16);
-}
-
-.cr-mission-box-empty {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 8px 16px;
-  color: var(--text-muted);
-  font-size: var(--text-label-size);
-  font-weight: var(--text-label-weight);
-  cursor: pointer;
-}
-
-.cr-mission-box-empty:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.cr-mission-box-submit {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 8px 20px;
-  font-size: var(--text-label-size);
-  font-weight: var(--text-label-weight);
-  cursor: pointer;
-}
-
-.cr-mission-box-submit:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .overview-section-header {
@@ -531,13 +363,6 @@
   min-width: 0;
   font-family: var(--font-ui);
   font-size: var(--text-meta-size);
-}
-
-.cr-worktree-card-session-title {
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cr-worktree-card-links {
@@ -742,85 +567,6 @@ button.cr-worktree-card-ticket:hover {
   color: var(--text-muted);
 }
 
-.recent-session-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.recent-session-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-16);
-  padding: var(--space-8) 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  font-size: var(--text-body-size);
-}
-
-.recent-session-branch {
-  font-family: var(--font-mono);
-  color: var(--text-faint);
-  font-size: var(--text-caption-size);
-}
-
-.recent-session-row-clickable {
-  cursor: pointer;
-}
-
-.recent-session-row-clickable:hover {
-  background: var(--surface-raised);
-}
-
-.recent-session-title {
-  color: var(--text);
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-session-time {
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.recent-session-archived {
-  color: var(--text-faint);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
-  font-size: var(--text-caption-size);
-  text-transform: uppercase;
-}
-
-.cli-history-count {
-  color: var(--text-faint);
-  font-size: var(--text-caption-size);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.cli-history-actions {
-  display: flex;
-  gap: var(--space-8);
-  flex-shrink: 0;
-}
-
-/* The branch name appears beside the choice, because it only means anything
-   when a worktree is being made. It used to be a details drawer labelled
-   "Name this session's branch", which implied every session got a branch —
-   on this screen they did, on the New session sheet they did not. */
-.cr-mission-box-worktree {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  margin: var(--space-16) 0;
-}
-
-.cr-mission-box-worktree .cr-input {
-  flex: 1;
-  min-width: 0;
-}
-
 /* Tucked up under the HISTORY header row, which sits on its own baseline. */
 .history-panel-caption {
   margin: calc(-1 * var(--space-8)) 0 var(--space-16) 0;
@@ -836,29 +582,10 @@ button.cr-worktree-card-ticket:hover {
   margin: var(--space-8) 0 var(--space-16) 0;
 }
 
-/* The state switcher sits above the list it filters. */
-.history-state-row {
-  display: flex;
-  margin: var(--space-16) 0 0;
-}
-
-/* Reserves the row's action column so titles do not shift between states
-   where an action exists and states where it does not. */
-.recent-session-actions {
-  display: inline-flex;
-  justify-content: flex-end;
-  min-width: 88px;
-}
-
 /* A worktree with uncommitted work, and one whose session has ended. */
 .cr-worktree-card-dirty {
   color: var(--status-attention);
   font-family: var(--font-ui);
-  font-size: var(--text-caption-size);
-}
-
-.cr-worktree-card-note {
-  color: var(--text-muted);
   font-size: var(--text-caption-size);
 }
 
@@ -1056,14 +783,9 @@ button.cr-worktree-card-ticket:hover {
 
 .history-chip {
   flex: none;
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-4);
   padding: 0 var(--space-8);
-  border-radius: var(--radius-sm);
   font-family: var(--font-ui);
-  font-size: var(--text-meta-size);
-  white-space: nowrap;
 }
 
 button.history-chip {

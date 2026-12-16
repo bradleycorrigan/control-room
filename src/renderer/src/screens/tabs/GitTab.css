@@ -33,30 +33,10 @@
   gap: var(--space-8);
 }
 
-.git-tab-branch-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
 .git-tab-branch {
   font-family: var(--font-mono);
   font-size: var(--text-label-size);
   color: var(--text);
-}
-
-.git-tab-ahead-behind {
-  display: flex;
-  gap: var(--space-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-}
-
-.git-tab-file-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
 }
 
 .git-tab-file-group {
@@ -67,90 +47,6 @@
   border-radius: var(--radius-md);
   padding: var(--space-3);
   background: var(--surface);
-}
-
-.git-tab-file-group-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-  margin-bottom: var(--space-2);
-}
-
-.git-tab-file-group-header button {
-  font-size: var(--text-mono-size);
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.git-tab-file-group-header button:hover:not(:disabled) {
-  background: var(--border);
-}
-
-.git-tab-file-group-header button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.git-tab-file-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: var(--text-caption-size);
-}
-
-.git-tab-file-row:first-of-type {
-  border-top: none;
-}
-
-.git-tab-file-status {
-  flex-shrink: 0;
-  width: 72px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  font-size: var(--text-caption-size);
-}
-
-.git-tab-file-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  color: var(--text);
-}
-
-.git-tab-file-renamed-from {
-  color: var(--text-faint);
-}
-
-.git-tab-file-row button {
-  flex-shrink: 0;
-  font-size: var(--text-mono-size);
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.git-tab-file-row button:hover:not(:disabled) {
-  background: var(--border);
-}
-
-.git-tab-file-row button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .git-tab-commit {
@@ -255,15 +151,6 @@
   color: var(--text);
 }
 
-.git-tab-commit-author {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .git-tab-commit-date {
   flex-shrink: 0;
   color: var(--text-faint);
@@ -297,10 +184,6 @@
 }
 
 /* ---- Session branches: list on the left, checkout on the right ---- */
-.git-tab-viewbar {
-  display: flex;
-  justify-content: flex-start;
-}
 
 /* The branch list lives in the project sidebar: no box of its own. */
 .git-branches {
@@ -698,18 +581,6 @@
   flex-direction: column;
   min-height: 0;
   background: transparent;
-}
-
-.git-tab-section-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin-bottom: var(--space-8);
-}
-
-.git-tab-branch-showing {
-  font-size: var(--text-meta-size);
-  color: var(--text-muted);
 }
 
 .git-tab-branch-open {

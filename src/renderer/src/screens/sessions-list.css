@@ -673,19 +673,6 @@
   gap: var(--space-16);
 }
 
-.sessions-row-branch-cell {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-meta-color);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-
 .sessions-row-branch {
   flex: 1;
   min-width: 0;
@@ -801,10 +788,6 @@
   color: var(--text-faint);
 }
 
-.overflow-menu-item-danger {
-  color: var(--status-error);
-}
-
 .sessions-project-rename-form {
   flex: none;
   display: flex;
@@ -916,26 +899,6 @@
   margin: 4px 0 0 var(--space-16);
   font-size: var(--text-mono-size);
   color: var(--status-error);
-}
-
-/* Delete confirmation modal (plan 7 B4) */
-.delete-modal-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-16);
-}
-
-.delete-modal-content p {
-  margin: 0;
-  font-size: var(--text-body-size);
-  line-height: var(--text-body-line);
-  color: var(--text);
-}
-
-.delete-modal-actions {
-  display: flex;
-  gap: var(--space-8);
-  justify-content: flex-end;
 }
 
 .sessions-project-collapse {

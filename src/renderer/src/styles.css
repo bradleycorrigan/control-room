@@ -79,13 +79,6 @@
   min-width: 0;
 }
 
-.app-titlebar-center {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  min-width: 0;
-}
-
 .app-titlebar-right {
   flex: 1;
   display: flex;
@@ -446,31 +439,6 @@
   line-height: var(--text-body-line);
 }
 
-.delete-dialog-field-label {
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-}
-
-.delete-dialog-path {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.delete-dialog-path-value {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: var(--text-mono-size);
-  line-height: var(--text-mono-line);
-  color: var(--text);
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-8) var(--space-12);
-  overflow-wrap: anywhere;
-}
-
 /* Uncommitted-changes warning stays prominent — a tinted panel with an icon,
    not just another paragraph the way the old copy buried it. */
 .delete-dialog-warning {
@@ -539,15 +507,6 @@
   transition: background 120ms ease-out;
 }
 
-.cr-session-card-branch {
-  font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Worktree settings fields, inside the worktree settings section. */
 
 .cr-worktree-settings-field input[type='text'],
@@ -597,18 +556,12 @@
    come from any project, so it reads as a tag rather than more path. */
 .cr-project-pill {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   max-width: 160px;
   padding: 0 var(--space-8);
-  border-radius: var(--radius-sm);
   font-family: var(--font-ui);
-  font-size: var(--text-meta-size);
   line-height: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cr-project-pill::before {

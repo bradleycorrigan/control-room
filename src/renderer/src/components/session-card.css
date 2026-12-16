@@ -94,74 +94,6 @@
   gap: var(--space-8);
 }
 
-/* Visible without hovering, same as the project list's pin mark — a pinned
-   session otherwise looked identical to any other until you opened its menu. */
-.cr-session-card-pinned {
-  display: inline-flex;
-  align-items: center;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.cr-session-card-title {
-  font-size: var(--text-title-size);
-  line-height: var(--text-title-line);
-  /* Medium when read; unread goes bold (primitives.css). */
-  font-weight: var(--text-label-weight);
-  /* Two lines before an ellipsis: a card has the room, and one line cut
-     most real session names off mid-word. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-
-.cr-session-card-branch {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.cr-session-card-branch-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The card is itself a button that opens the session, so the menu cannot live
-   inside it — it sits over the top-right corner instead. */
-.cr-session-card-wrap {
-  position: relative;
-  display: flex;
-}
-
-.cr-session-card-wrap .cr-session-card {
-  flex: 1;
-  min-width: 0;
-}
-
-.cr-session-card-menu {
-  position: absolute;
-  top: var(--space-8);
-  right: var(--space-8);
-  opacity: 0;
-}
-
-.cr-session-card-wrap:hover .cr-session-card-menu,
-.cr-session-card-wrap:focus-within .cr-session-card-menu {
-  opacity: 1;
-}
-
-.cr-session-card-menu-list {
-  min-width: 200px;
-}
-
 /* "Your tickets" on Home: the session card's shape, so tickets and sessions
    read as one grid of things to pick up. The card is one button; "View
    ticket" sits in its top-right corner. */
@@ -288,16 +220,12 @@
    as every status is. */
 
 .cr-ticket-card-pr {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-8);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: var(--text-meta-size);
   line-height: var(--text-meta-line);
   cursor: pointer;
 }

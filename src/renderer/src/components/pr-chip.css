@@ -2,14 +2,9 @@
    session header all render this one. */
 .cr-pr-chip {
   flex: none;
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-4);
   padding: 0 var(--space-8);
-  border-radius: var(--radius-sm);
   font-family: var(--font-ui);
-  font-size: var(--text-meta-size);
-  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -100,13 +95,6 @@
 .cr-pill-folder-main {
   flex: 1;
   min-width: 0;
-}
-
-.cr-pill-folder-meta {
-  margin-left: auto;
-  padding-left: var(--space-8);
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
 }
 
 .cr-pr-chip-dot--open {

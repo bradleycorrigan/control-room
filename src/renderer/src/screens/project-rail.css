@@ -114,12 +114,6 @@
   flex: 1;
 }
 
-.projects-rail-glyph {
-  font-size: var(--text-card-size);
-  flex: 0 0 auto;
-  display: none;
-}
-
 .projects-rail-label {
   overflow: hidden;
   text-overflow: ellipsis;

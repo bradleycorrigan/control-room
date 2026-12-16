@@ -161,10 +161,6 @@
   flex: 1;
 }
 
-.command-palette-heading-count {
-  letter-spacing: 0;
-}
-
 .command-palette-spinner {
   animation: command-palette-spin 900ms linear infinite;
 }
@@ -189,7 +185,6 @@
   min-height: 36px;
   padding-top: 0;
   padding-bottom: 0;
-  color: var(--text);
   font-family: var(--font-ui);
   text-align: left;
   cursor: pointer;

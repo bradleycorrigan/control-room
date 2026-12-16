@@ -131,12 +131,6 @@
   font-size: var(--text-caption-size);
 }
 
-.skills-tab-empty {
-  color: var(--text-faint);
-  font-size: var(--text-caption-size);
-  padding: var(--space-2) 0;
-}
-
 /* Reading a skill: the cards become a single column and the document opens
    beside them, as the Rules tab's file list and pane do (RulesTab.css). */
 .skills-tab--reading {

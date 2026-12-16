@@ -176,38 +176,6 @@
   z-index: var(--layer-modal-backdrop);
 }
 
-/* Centered modal, used for delete confirmations */
-.delete-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--layer-modal-backdrop);
-}
-
-.delete-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.delete-confirm-actions button {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-  font-size: var(--text-label-size);
-  font-family: var(--font-ui);
-}
-
-.delete-confirm-actions button:hover {
-  background: var(--surface);
-}
-
 .empty-state {
   display: flex;
   align-items: center;

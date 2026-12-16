@@ -87,14 +87,6 @@
   gap: var(--space-8);
 }
 
-.chief-day {
-  margin-top: var(--space-4);
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-faint);
-  text-transform: none;
-}
-
 .chief-empty,
 .chief-note {
   margin: 0;
@@ -123,57 +115,6 @@
 
 .chief-item[data-selected] {
   border-color: var(--accent);
-}
-
-.chief-item-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
-.chief-item-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.chief-item[data-handled] .chief-item-title {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.chief-item-kind {
-  flex: 1 1 auto;
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.chief-item-time {
-  flex: none;
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
-  color: var(--text-meta-color);
-  font-variant-numeric: tabular-nums;
-}
-
-.chief-item-detail {
-  margin: 0;
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-  color: var(--text-muted);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
 }
 
 .chief-item-error {
@@ -724,15 +665,6 @@
 .chief-plan-text {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.chief-fyi {
-  margin: var(--space-4) 0 0;
-  padding-top: var(--space-8);
-  border-top: 1px solid var(--border);
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  color: var(--text-muted);
 }
 
 /* ---- what the chief sent for you ---- */

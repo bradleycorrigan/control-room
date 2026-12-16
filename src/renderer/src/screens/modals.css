@@ -2,16 +2,6 @@
    Keyboard help overlay
    ========================================================================= */
 
-.keyboard-help-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--layer-modal-backdrop);
-}
-
 .keyboard-help-filter {
   width: 100%;
   margin-bottom: var(--space-16);
@@ -60,93 +50,7 @@
   color: var(--text-muted);
 }
 
-.keyboard-help-close {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-}
-.new-session-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-
-  opacity: 0.9;
-}
-
-.new-session-form input[type='text'],
-.new-session-form input:not([type]),
-.new-session-form select,
-.new-session-form textarea {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--ev-c-gray-3);
-  background: var(--color-background);
-  color: var(--color-text);
-
-  font-family: inherit;
-}
-
-.new-session-investigate {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
-
-.new-session-investigate-hint {
-  margin: -4px 0 0;
-
-  color: var(--text-faint);
-}
-
-.new-session-basedon {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.new-session-basedon label {
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
-
-.new-session-steps {
-  background: var(--color-background);
-  border-radius: var(--radius-md);
-  padding: 8px 10px;
-}
-
-.new-session-steps li {
-  padding: 2px 0;
-}
-
-.step-ok {
-  color: var(--status-done);
-}
-
-.step-fail {
-  color: var(--status-error);
-}
-
 .session-detail-delete {
   background: var(--status-error);
   color: var(--accent-fg);
-}
-
-.delete-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.delete-confirm-actions button {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--ev-c-gray-3);
-  color: var(--color-text);
-  cursor: pointer;
 }

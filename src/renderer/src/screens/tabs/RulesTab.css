@@ -33,12 +33,6 @@
   font-size: var(--text-caption-size);
 }
 
-.rules-tab-empty {
-  color: var(--text-faint);
-  font-size: var(--text-caption-size);
-  padding: var(--space-2) 0;
-}
-
 /* ---- Suggestions ---- */
 
 .rules-suggest {

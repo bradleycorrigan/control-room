@@ -74,10 +74,6 @@
   background: var(--surface);
 }
 
-.backlog-menu-label {
-  color: var(--text-muted);
-}
-
 .backlog-menu {
   min-width: 220px;
 }
@@ -147,19 +143,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.backlog-refresh--spinning svg {
-  animation: backlog-spin 900ms linear infinite;
-}
-
 @keyframes backlog-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .backlog-refresh--spinning svg {
-    animation: none;
   }
 }
 
@@ -206,10 +192,6 @@
   margin-bottom: var(--space-24);
   border-radius: var(--radius-lg);
   transition: box-shadow var(--motion-fast) var(--motion-easing);
-}
-
-.backlog-group--over .backlog-rows {
-  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .backlog-group-title {
@@ -268,10 +250,6 @@
   padding: var(--space-12) var(--space-16);
   color: var(--text-muted);
   font-size: var(--text-caption-size);
-}
-
-.backlog-group--over .backlog-empty-lane {
-  color: var(--text);
 }
 
 /* ---- A ticket row: one dense line, Linear-style ---- */
@@ -366,11 +344,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-}
-
-.backlog-row-slack {
-  display: inline-flex;
-  color: var(--text-muted);
 }
 
 .backlog-row-updated {
@@ -532,17 +505,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
-}
-
-.backlog-setup-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 .backlog-field {
@@ -1034,15 +996,6 @@
   font-size: var(--text-label-size);
 }
 
-.backlog-session-chip-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.backlog-session-chip-status {
-  color: var(--text-muted);
-}
-
 .backlog-drawer-buttons {
   align-items: center;
 }
@@ -1096,10 +1049,6 @@
 .backlog-wiki-h {
   font-weight: 600;
   margin-top: var(--space-4) !important;
-}
-
-.backlog-wiki-h1 {
-  font-size: var(--text-card-size);
 }
 
 .backlog-wiki code,
@@ -1826,12 +1775,10 @@
   bottom: 6px;
 }
 
-.backlog-group--over .backlog-group-title,
 .backlog-subgroup--over .backlog-subgroup-title {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.backlog-group--over .backlog-rows,
 .backlog-subgroup--over {
   box-shadow: none;
   background: var(--accent-soft);
@@ -2257,14 +2204,6 @@
    project paths from the left). */
 .backlog-rail-label {
   direction: ltr;
-}
-
-.backlog-rail-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 .backlog-sidebar-icon {
@@ -2739,8 +2678,7 @@
   background: var(--surface);
 }
 
-.backlog-work-open,
-.backlog-ticket-pr-open {
+.backlog-work-open {
   display: flex;
   flex: 1 1 220px;
   align-items: center;
@@ -2757,8 +2695,7 @@
   cursor: pointer;
 }
 
-.backlog-work-title,
-.backlog-ticket-pr-name {
+.backlog-work-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -2766,72 +2703,9 @@
   white-space: nowrap;
 }
 
-.backlog-work-state,
-.backlog-ticket-pr-state {
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
-}
-
 .backlog-ticket-pr-number {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.backlog-ticket-pr-actions {
-  display: flex;
-  gap: var(--space-12);
-  padding: 0 0 var(--space-4) calc(var(--space-12) + 14px + var(--space-8));
-  font-size: var(--text-label-size);
-}
-
-.backlog-ticket-pr-actions .backlog-link {
-  white-space: nowrap;
-  text-decoration: none;
-}
-
-.backlog-ticket-prs {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
-.backlog-ticket-prs > .backlog-note {
-  padding: 0 var(--space-12) var(--space-8);
-}
-
-/* The last row closes the box; no rule under it. */
-.backlog-ticket-prs > .backlog-ticket-pr:last-child {
-  border-bottom: none;
-}
-
-.backlog-ticket-pr-state {
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-pill);
-  background: var(--surface-raised);
-  line-height: 20px;
-}
-
-.backlog-ticket-pr-go {
-  flex: none;
-  color: var(--text-muted);
-  opacity: 0;
-}
-
-.backlog-ticket-pr-open:hover .backlog-ticket-pr-go,
-.backlog-ticket-pr-open:focus-visible .backlog-ticket-pr-go {
-  opacity: 1;
-}
-
-.backlog-work-hover {
-  opacity: 0;
-}
-
-.backlog-work-row:hover .backlog-work-hover,
-.backlog-work-hover:focus-visible {
-  opacity: 1;
 }
 
 /* Sub-task, Blocked by, Blocking while they're empty: one row of adds. */
@@ -3167,18 +3041,6 @@
 .backlog-next-status-option:hover {
   background: var(--surface);
   border-color: var(--border-strong);
-}
-
-/* How far a branch got, beside its name. */
-.backlog-branch-progress {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--text-caption-size);
-  white-space: nowrap;
-}
-
-.backlog-branch-progress--waiting {
-  color: var(--status-attention);
 }
 
 /* Long descriptions fold to about eight lines. Only text that's actually
@@ -3794,7 +3656,6 @@
   margin-top: var(--space-4);
 }
 
-.backlog-group--over .backlog-group-title,
 .backlog-subgroup--over .backlog-subgroup-title {
   box-shadow: none;
   background: var(--accent-soft);
