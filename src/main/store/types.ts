@@ -372,6 +372,18 @@ export interface ChiefAgentState {
   claudeSessionId: string
   startedAt: number
   watches: ChiefWatch[]
+  /** The chief's day this session started on (YYYY-MM-DD, day turns at 4am). Unset on older state. */
+  day?: string
+  /** Earlier days' sessions, oldest first: kept so their conversations stay readable. */
+  previous?: ChiefPreviousDay[]
+  /** The handover and notes for a new day's first message, until it has been delivered. */
+  firstPrompt?: string
+}
+
+export interface ChiefPreviousDay {
+  day: string
+  claudeSessionId: string
+  endedAt: number
 }
 
 // Live status is never persisted — it is recomputed each poll into a view model.

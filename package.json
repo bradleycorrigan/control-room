@@ -23,6 +23,7 @@
     "verify:clean-main": "tsx scripts/verify-clean-main.ts",
     "verify:files-write": "tsx scripts/verify-files-write.ts",
     "verify:clean-description": "tsx scripts/verify-clean-description.ts",
+    "verify:chief-day": "tsx scripts/verify-chief-day.ts",
     "verify:status-key-stability": "tsx scripts/verify-status-key-stability.ts",
     "verify:hook-state-cwd": "tsx scripts/verify-hook-state-cwd.ts",
     "verify:local-only-changes": "tsx scripts/verify-local-only-changes.ts",

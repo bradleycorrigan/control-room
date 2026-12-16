@@ -92,6 +92,17 @@ async function callTool(name, args) {
 }
 
 async function answer(text) {
+  // The app asks for a handover at the end of the day: write one through the tool, as the real chief would.
+  if (/^\[Control Room\] A new day starts/.test(text) && mcpFile) {
+    try {
+      await callTool('handover', {
+        text: 'Fixture handover: watching Working session, one thread open.'
+      })
+      return 'Fixture chief wrote its handover.'
+    } catch (e) {
+      return `Fixture chief could not hand over: ${e.message}`
+    }
+  }
   const m = /^call (\w+)\s*(\{.*\})?\s*$/s.exec(text)
   if (m && mcpFile) {
     try {

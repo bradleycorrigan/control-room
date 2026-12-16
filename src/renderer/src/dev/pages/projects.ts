@@ -1292,7 +1292,8 @@ export function reviewQueue(h: Harness): Section {
       await until(() => $$('[data-review-group]').length >= 1, 8000)
       const groupIds = (): string[] =>
         $$('[data-review-group]').map((g) => g.getAttribute('data-review-group') ?? '')
-      const toReviewHead = (): string => $('[data-chief-to-review]')?.textContent ?? ''
+      const toReviewHead = (): string =>
+        `To review · ${$('[data-sidebar-section="chief-review"]')?.getAttribute('data-count') ?? ''}`
       await check(
         'only the finished session with no open pull request is listed',
         groupIds().join(',') === 'fixture-rec-idle',

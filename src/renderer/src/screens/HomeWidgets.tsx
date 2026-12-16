@@ -80,9 +80,7 @@ export function NeedsYouWidget({
       {rows.length === 0 && <Empty>Nothing needs you and nothing unread.</Empty>}
       {waiting.length > 0 && <p className="cr-caption day-w-caption">Waiting on you</p>}
       {waiting.map((s) => row(s, 'waiting'))}
-      {unread.length > 0 && (
-        <p className="cr-caption day-w-caption">Finished, not opened · {unread.length}</p>
-      )}
+      {unread.length > 0 && <p className="cr-caption day-w-caption">Unread · {unread.length}</p>}
       {unread.map((s) => row(s, 'unread'))}
     </section>
   )

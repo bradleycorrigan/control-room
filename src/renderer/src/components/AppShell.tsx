@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
 import { Button, SegmentedControl, IconButton, Icon, Popover, Tooltip } from './primitives'
@@ -12,6 +12,61 @@ export type MainView = 'home' | 'projects' | 'sessions' | 'backlog' | 'artifacts
 // V1) reached only via the shot harness — never a MainView, so it never
 // appears in normal navigation.
 export type AppView = MainView | 'settings' | 'gallery'
+
+/**
+ * How much of the title bar's right side has folded to fit, 0 to 3. Search
+ * becomes an icon first, then "N need you" becomes an icon and a count, then
+ * "New" becomes a plus. The left side (the tabs) never gives way.
+ */
+const MAX_FOLD = 3
+
+/**
+ * Folds the right side, one step at a time, until it fits the room the tabs
+ * leave. Measured, not guessed: the tabs' width changes with the counts on
+ * them, and the right side's with "9 need you" against "All clear". The width
+ * each step takes is remembered, so the bar can open back up the moment there
+ * is room, and one that was never measured is tried once.
+ */
+function useTitlebarFold(
+  barRef: React.RefObject<HTMLDivElement | null>,
+  rightRef: React.RefObject<HTMLDivElement | null>,
+  content: string
+): number {
+  const [fold, setFold] = useState(0)
+  const widths = useRef<Record<number, number>>({})
+  const [tick, setTick] = useState(0)
+  const lastContent = useRef(content)
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    if (!bar) return
+    const ro = new ResizeObserver(() => setTick((n) => n + 1))
+    ro.observe(bar)
+    const left = bar.querySelector('.app-titlebar-left')
+    if (left) ro.observe(left)
+    return () => ro.disconnect()
+  }, [barRef])
+  useLayoutEffect(() => {
+    const right = rightRef.current
+    if (!right) return
+    if (lastContent.current !== content) {
+      // The words changed, so the widths measured for them no longer hold.
+      lastContent.current = content
+      widths.current = {}
+    }
+    const kids = Array.from(right.children) as HTMLElement[]
+    const gap = parseFloat(getComputedStyle(right).columnGap) || 0
+    const used = kids.reduce((n, k) => n + k.offsetWidth, 0) + gap * Math.max(0, kids.length - 1)
+    const room = right.clientWidth
+    widths.current[fold] = used
+    if (used > room + 0.5 && fold < MAX_FOLD) setFold(fold + 1)
+    else if (fold > 0) {
+      const wider = widths.current[fold - 1]
+      if (wider === undefined || wider <= room + 0.5) setFold(fold - 1)
+    }
+    // tick: the bar or the tabs changed size.
+  }, [rightRef, content, fold, tick])
+  return fold
+}
 
 export type ShellSize = 'wide' | 'medium' | 'narrow'
 
@@ -82,6 +137,8 @@ export default function AppShell({
   void onViewSessions
   const [overflowOpen, setOverflowOpen] = useState(false)
   const overflowAnchor = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const rightRef = useRef<HTMLDivElement>(null)
 
   // Count active sessions (working status)
   // Running sessions: everything with a live agent, not only those mid-turn.
@@ -91,9 +148,10 @@ export default function AppShell({
   const activeCount = running.length
   // Only what needs you. Unread Inbox rows (ticket moves and the like) stay in the menu.
   const need = chiefWaiting
+  const fold = useTitlebarFold(barRef, rightRef, `${need}|${inboxUnread}`)
 
   return (
-    <div className="app-titlebar">
+    <div className="app-titlebar" ref={barRef}>
       <div className="app-titlebar-left">
         {/* Only on Sessions, because that is the only view with a rail to
             toggle. A button that visibly does nothing on three of four screens
@@ -160,12 +218,16 @@ export default function AppShell({
         </div>
       </div>
 
-      <div className="app-titlebar-right">
+      <div className="app-titlebar-right" ref={rightRef} data-fold={fold}>
         <button
           type="button"
           className="app-titlebar-search-button app-titlebar-no-drag"
           onClick={onOpenPalette}
-          title="Search sessions, projects, commands…"
+          title={
+            fold >= 1
+              ? 'Search sessions, projects, commands… (⌘K)'
+              : 'Search sessions, projects, commands…'
+          }
           aria-label="Search sessions, projects, commands…"
         >
           <Icon name="Search" size={14} />
@@ -185,10 +247,14 @@ export default function AppShell({
             data-chief-dock-toggle={chiefDockAvailable || undefined}
             aria-pressed={chiefDockAvailable ? !chiefDockHidden : chiefOpen}
             aria-keyshortcuts="Meta+J"
+            aria-label={need > 0 ? `${need} need you` : 'All clear'}
             onClick={chiefDockAvailable ? onToggleChiefDock : onToggleChief}
           >
             <Icon name="Sparkles" size={14} />
-            <span>{need > 0 ? `${need} need you` : 'All clear'}</span>
+            <span className="app-titlebar-need-text">
+              {need > 0 ? `${need} need you` : 'All clear'}
+            </span>
+            {need > 0 && <span className="app-titlebar-need-count">{need}</span>}
           </button>
         </Tooltip>
 
@@ -201,7 +267,7 @@ export default function AppShell({
           onClick={onNewSession}
         >
           <Icon name="Plus" size={14} />
-          New
+          <span className="app-titlebar-new-label">New</span>
         </Button>
 
         <div className="app-titlebar-menu app-titlebar-no-drag" ref={overflowAnchor}>

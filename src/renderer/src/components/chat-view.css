@@ -1303,3 +1303,11 @@
     box-shadow: 0 0 0 6px transparent;
   }
 }
+
+/* Example prompts under an empty chat (the chief's). */
+.cr-chat-examples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
+}

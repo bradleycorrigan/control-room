@@ -25,7 +25,7 @@ import { useEaseShrink } from '../lib/useEaseShrink'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
 import MarkdownText, { CodeBlock } from './MarkdownText'
 import { splitCodeFences } from '../lib/codeFences'
-import { Button, EmptyState, Icon, IconButton, Modal } from './primitives'
+import { Button, EmptyState, Icon, IconButton, Modal, Pill } from './primitives'
 import CopyButton from './CopyButton'
 import SaveStar from './SaveStar'
 import SavedStrip from './SavedStrip'
@@ -53,6 +53,13 @@ interface Props {
    * until the transcript has it, instead of an empty "No messages yet".
    */
   startPrompt?: string | null
+  /**
+   * What the empty chat says, for a session that is not a coding session (the
+   * chief). Each example is a button that sends its words.
+   */
+  empty?: { title: string; body: string; examples: string[] }
+  /** Show the transcript only: no message box, nothing is sent. */
+  readOnly?: boolean
   /** Forks the session from one of Claude's replies (its transcript uuid). Left out where it can't fork. */
   onFork?: (at: string) => void
   /** The session's own background behind the chat; absent uses the theme's. */
@@ -245,11 +252,18 @@ const ToolContext = createContext<{
   relPath: (file: string) => string | null
 } | null>(null)
 
+/** A message just sent from the box or an example chip. */
+function newOutgoing(text: string, paths: string[]): Outgoing {
+  return { id: crypto.randomUUID(), text, paths, sentAt: Date.now(), state: 'sent' }
+}
+
 export default function ChatView({
   claudeSessionId,
   paneId,
   working,
   startPrompt,
+  empty,
+  readOnly = false,
   onFork,
   onShowTerminal,
   files,
@@ -373,6 +387,17 @@ export default function ChatView({
   // Content that gets shorter at the bottom eases away instead of jumping.
   const settleRef = useEaseShrink(scrollRef, follow.atBottom)
   const rows = withDays(items)
+  // While Claude works the message joins the queue; otherwise it goes.
+  const sendOut = (text: string, paths: string[]): void => {
+    if (working) {
+      changeHeld((all) => [...all, { id: crypto.randomUUID(), text, paths }])
+      return
+    }
+    const m = newOutgoing(text, paths)
+    setSent((s) => [...s, m])
+    scrollToEnd()
+    void deliver(m)
+  }
   const deliver = (m: Outgoing): Promise<void> =>
     window.api
       .invoke<{ ok: boolean; error: string | null }>('chat:send', paneId, m.text, m.paths)
@@ -480,8 +505,22 @@ export default function ChatView({
             <EmptyState
               className="cr-chat-empty"
               icon="MessageSquare"
-              title="No messages yet"
-              body="Ask Claude something below. What you send goes to the session's terminal, as if you'd typed it there."
+              title={empty?.title ?? 'No messages yet'}
+              body={
+                empty?.body ??
+                "Ask Claude something below. What you send goes to the session's terminal, as if you'd typed it there."
+              }
+              action={
+                empty && !readOnly ? (
+                  <div className="cr-chat-examples" data-chat-examples>
+                    {empty.examples.map((x) => (
+                      <Pill key={x} size={28} data-chat-example onClick={() => sendOut(x, [])}>
+                        {x}
+                      </Pill>
+                    ))}
+                  </div>
+                ) : undefined
+              }
             />
           ) : (
             rows.map((item) =>
@@ -604,28 +643,9 @@ export default function ChatView({
             }}
           />
         )}
-        <Composer
-          paneId={paneId}
-          working={working}
-          history={yours}
-          onSend={(text, paths) => {
-            // While Claude works the message joins the queue; otherwise it goes.
-            if (working) {
-              changeHeld((all) => [...all, { id: crypto.randomUUID(), text, paths }])
-              return
-            }
-            const m: Outgoing = {
-              id: crypto.randomUUID(),
-              text,
-              paths,
-              sentAt: Date.now(),
-              state: 'sent'
-            }
-            setSent((s) => [...s, m])
-            scrollToEnd()
-            void deliver(m)
-          }}
-        />
+        {!readOnly && (
+          <Composer paneId={paneId} working={working} history={yours} onSend={sendOut} />
+        )}
         {viewing && files && (
           <FileViewer
             focus={viewing}

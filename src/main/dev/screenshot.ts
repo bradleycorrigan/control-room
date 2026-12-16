@@ -148,6 +148,24 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     for (const project of getState().projects) forgetWorktreePrCache(project.id)
     return true
   })
+  // Forgets the chief's session, watches and earlier days, so the next use starts a
+  // brand-new chief on an empty conversation (as on a first launch).
+  ipcMain.handle('dev:chief-reset', async () => {
+    const { mutate } = await import('../store/store')
+    const { closeFixtureChief } = await import('../engine/chiefAgent')
+    mutate((d) => {
+      delete d.chiefAgent
+    })
+    closeFixtureChief()
+    await new Promise((r) => setTimeout(r, 600))
+    return true
+  })
+  // Moves the chief's clock on, so the next use is a new day (hours, default 24).
+  ipcMain.handle('dev:chief-advance-day', async (_evt, hours: unknown) => {
+    const { advanceChiefClock } = await import('../engine/chiefDay')
+    advanceChiefClock(typeof hours === 'number' ? hours : 24)
+    return true
+  })
   // Starts the chief's proposals over: none kept.
   ipcMain.handle('dev:proposals-reset', async () => {
     const { mutate } = await import('../store/store')

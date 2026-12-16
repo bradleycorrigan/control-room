@@ -20,6 +20,7 @@ import { listPrompts } from './prompts'
 import { mergeCandidate, shipTitle, type ProposalCandidate, type ProposalPr } from './proposals'
 import { addManualProposal } from '../ipc-proposals'
 import { nudgeRefused } from './nudgeRule'
+import { appendNote, setHandover } from './chiefNotes'
 import { startMcpServer, type McpServer, type McpTool } from './mcpHttp'
 import type { ChiefWatch, LiveSession, SessionRecord } from '../store/types'
 
@@ -342,6 +343,29 @@ export function chiefTools(): McpTool[] {
           ]
         })
         return `Watching "${k.record.title}" for: ${event}. I will send you a note when it happens.`
+      }
+    },
+    {
+      name: 'remember',
+      description:
+        'Add one line to your standing notes: a preference, a rule or a name the person wants you to keep. Every new day starts by reading them.',
+      inputSchema: obj({ text: { type: 'string' } }, ['text']),
+      run: (a) => {
+        const t = text(a.text, 500).trim()
+        if (!t) throw new Error('Say what to remember.')
+        return `Noted: ${appendNote(t)}`
+      }
+    },
+    {
+      name: 'handover',
+      description:
+        'Only when a [Control Room] note asks for it at the end of the day: your short handover for tomorrow (open threads, what you watch, open proposals, anything you were told to remember).',
+      inputSchema: obj({ text: { type: 'string' } }, ['text']),
+      run: (a) => {
+        const t = text(a.text, 3000).trim()
+        if (!t) throw new Error('Write the handover.')
+        setHandover(t)
+        return 'Handover received. You can stop.'
       }
     },
     {

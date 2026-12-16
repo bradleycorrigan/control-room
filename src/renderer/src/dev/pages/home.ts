@@ -1412,6 +1412,52 @@ export function homeLayouts(h: Harness): Section {
           } else {
             await check('the fixture has an unread session to show', false, 'none found')
           }
+          // A session marked unread by hand shows too, whatever its status
+          // (the sidebar dot reads the same flag).
+          const manual = (
+            (await api.invoke('sessions:list')) as Array<{
+              key: string
+              status: string
+              unread: boolean
+              record: { archivedAt?: number } | null
+            }>
+          ).find(
+            (x) =>
+              !x.record?.archivedAt &&
+              !x.unread &&
+              x.status !== 'ready' &&
+              x.status !== 'done' &&
+              x.status !== 'needs_attention' &&
+              x.status !== 'errored'
+          )
+          if (manual) {
+            await api.invoke('session:markUnread', manual.key)
+            await ctx.refreshSessions()
+            await until(() => Boolean($(`[data-needs-item="${manual.key}"]`)), 3000)
+            const mrow = $(`[data-needs-item="${manual.key}"]`)
+            await check(
+              `a session marked unread by hand (${manual.status}) shows under Needs you with an unread mark`,
+              Boolean(mrow) && mrow?.getAttribute('data-needs-kind') === 'unread',
+              `status ${manual.status}; Needs you shows ${$$('[data-needs-item]')
+                .map((r) => r.getAttribute('data-needs-item'))
+                .join(', ')}`
+            )
+            await click($(`[data-needs-item="${manual.key}"]`))
+            await wait(400)
+            await ctx.goTo('home')
+            await until(() => Boolean($('[data-widget-body="needs"]')), 3000)
+            await wait(300)
+            await check(
+              'opening the hand-marked session takes it out of Needs you',
+              !$(`[data-needs-item="${manual.key}"]`)
+            )
+          } else {
+            await check(
+              'the fixture has a non-finished session to mark unread',
+              false,
+              'none found'
+            )
+          }
         }
       } finally {
         await api.invoke('settings:set', {

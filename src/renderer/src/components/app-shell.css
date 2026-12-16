@@ -132,6 +132,11 @@
   min-width: 0;
 }
 
+/* Nothing on the right squeezes: it folds instead (see the fold rules below). */
+.app-titlebar-right > * {
+  flex: none;
+}
+
 .app-titlebar-search-button {
   display: flex;
   align-items: center;
@@ -176,14 +181,45 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 899px) {
+/* The right side folds to fit (useTitlebarFold in AppShell.tsx): search first. */
+.app-titlebar-right:is([data-fold='1'], [data-fold='2'], [data-fold='3'])
   .app-titlebar-search-button {
-    width: auto;
-  }
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
 
-  .app-titlebar-search-text {
-    display: none;
-  }
+.app-titlebar-right:is([data-fold='1'], [data-fold='2'], [data-fold='3'])
+  :is(.app-titlebar-search-text, .app-titlebar-search-kbd) {
+  display: none;
+}
+
+/* Then "N need you" is the icon and the count. */
+.app-titlebar-need-count {
+  display: none;
+}
+
+.app-titlebar-right:is([data-fold='2'], [data-fold='3']) .app-titlebar-need {
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
+}
+
+.app-titlebar-right:is([data-fold='2'], [data-fold='3']) .app-titlebar-need-text {
+  display: none;
+}
+
+.app-titlebar-right:is([data-fold='2'], [data-fold='3']) .app-titlebar-need-count {
+  display: inline;
+}
+
+/* Last, "New" is a plus. */
+.app-titlebar-right[data-fold='3'] .app-titlebar-new-label {
+  display: none;
+}
+
+.app-titlebar-right[data-fold='3'] .app-titlebar-new {
+  padding-left: var(--space-8);
+  padding-right: var(--space-8);
 }
 
 .app-titlebar-menu {

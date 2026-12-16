@@ -807,7 +807,7 @@
 /* ---- The Chief tab ---- */
 .chief-screen {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -816,7 +816,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--border);
 }
 .chief-screen-chat {
   flex: 1;
@@ -824,13 +823,12 @@
   display: flex;
   flex-direction: column;
 }
-.chief-screen-side {
+.chief-sidebar-body {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-12) var(--space-16);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
+  scrollbar-width: thin;
+  padding: 0 var(--space-12) var(--space-12);
 }
 .chief-screen-cards {
   display: flex;
@@ -842,4 +840,22 @@
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-line);
   color: var(--text-muted);
+}
+
+/* The cards sit in a narrow column: the title on one line, what it is under it. */
+.chief-sidebar .chief-screen-cards > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.chief-sidebar .chief-card-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.chief-sidebar .chief-card-head .chief-message-time {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: calc(8px + var(--space-8));
 }

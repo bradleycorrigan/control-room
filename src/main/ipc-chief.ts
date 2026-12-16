@@ -137,6 +137,12 @@ export function registerChiefIpc(): void {
   ipcMain.handle('chief:status', () => chiefStatus())
   ipcMain.handle('chief:start', () => ensureChief())
   ipcMain.handle('chief:restart', () => restartChief())
+  // Earlier days' chief sessions, newest first, to read back.
+  ipcMain.handle('chief:previousDays', () =>
+    [...(getState().chiefAgent?.previous ?? [])]
+      .reverse()
+      .map((p) => ({ day: p.day, claudeSessionId: p.claudeSessionId }))
+  )
 
   // A message to a session, with delivery states shown in the thread.
   ipcMain.handle('delivery:send', async (_evt, sessionId: unknown, text: unknown) => {

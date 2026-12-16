@@ -131,7 +131,8 @@ function App(): React.JSX.Element {
     [sidebarSlot, claimSidebar]
   )
   const hostedSidebar =
-    (view === 'backlog' || view === 'settings' || view === 'projects') && sidebarClaims > 0
+    (view === 'backlog' || view === 'settings' || view === 'projects' || view === 'chief') &&
+    sidebarClaims > 0
 
   // The ticket column: a ticket opened on Tickets, or peeked at over another
   // screen, docks here and the main panel shrinks to make room.
@@ -1098,7 +1099,8 @@ function App(): React.JSX.Element {
     'toggle-sidebar': () => {
       // No rail on this view, so nothing to toggle — flipping the flag here
       // would just surprise the user the next time they opened Sessions.
-      if (view !== 'sessions' && view !== 'backlog' && view !== 'artifacts') return
+      if (view !== 'sessions' && view !== 'backlog' && view !== 'artifacts' && view !== 'chief')
+        return
       toggleSidebar()
     },
     help: () => setKeyboardHelpOpen((v) => !v),
@@ -1183,7 +1185,10 @@ function App(): React.JSX.Element {
                     data-sidebar
                   >
                     <div className="sidebar-column-inner" style={{ width: `${sidebarWidth}px` }}>
-                      {view === 'backlog' || view === 'settings' || view === 'projects' ? (
+                      {view === 'backlog' ||
+                      view === 'settings' ||
+                      view === 'projects' ||
+                      view === 'chief' ? (
                         <div className="sidebar-slot" ref={setSidebarSlot} />
                       ) : view === 'artifacts' ? (
                         <ArtifactsRail />

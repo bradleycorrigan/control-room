@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { EmptyState, PanelHeader } from '../components/primitives'
+import { Button, EmptyState, PanelHeader } from '../components/primitives'
 import ChatView from '../components/ChatView'
 import { useChiefUi } from '../state/useChief'
 import type { ReviewQueue } from '../state/useReviewQueue'
 import { OverflowMenu } from './SessionsScreen'
-import { ProposalMessage } from './ChiefProposals'
-import { DeliveryThread } from './ChiefThread'
+import ChiefSidebar from './ChiefSidebar'
+import { dayLabel } from '../lib/dayLabel'
 import { startsThread } from './chiefThreads'
-import ReviewList from './ReviewScreen'
 import './chief.css'
 import './review.css'
 
@@ -19,6 +18,12 @@ interface Status {
   model: string
   error: string | null
 }
+
+const CHIEF_EXAMPLES = [
+  'What needs me right now?',
+  'Tell me when my running sessions finish',
+  'Summarise what shipped today'
+]
 
 const MODEL_WORD: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' }
 
@@ -63,6 +68,16 @@ export default function ChiefScreen({
   const ui = useChiefUi()
   const { status, restart } = useChiefAgent()
   const proposals = ui.chief.proposals.live
+  // An earlier day's conversation on show, read only.
+  const [viewing, setViewing] = useState<string | null>(null)
+  const [previous, setPrevious] = useState<{ day: string; claudeSessionId: string }[]>([])
+  const todayId = status?.claudeSessionId ?? null
+  useEffect(() => {
+    void window.api
+      .invoke<{ day: string; claudeSessionId: string }[]>('chief:previousDays')
+      .then(setPrevious)
+  }, [todayId])
+  const shown = previous.find((p) => p.claudeSessionId === viewing) ?? null
   const threads = useMemo(
     () => ui.chief.messages.filter((m) => startsThread(ui.chief.messages, m)).slice(-5),
     [ui.chief.messages]
@@ -81,18 +96,46 @@ export default function ChiefScreen({
       <section className="chief-screen-main" aria-label="Chief">
         <PanelHeader
           title="Chief"
-          sub={sub}
+          sub={shown ? `${dayLabel(shown.day)} · read only` : sub}
           actions={
-            <OverflowMenu label="More" actions={[{ label: 'Restart chief', onClick: restart }]} />
+            shown ? (
+              <Button
+                variant="ghost"
+                size="compact"
+                data-chief-back
+                onClick={() => setViewing(null)}
+              >
+                Back to today
+              </Button>
+            ) : (
+              <OverflowMenu label="More" actions={[{ label: 'Restart chief', onClick: restart }]} />
+            )
           }
         />
-        <div className="chief-screen-chat" data-chief-session-chat>
-          {running ? (
+        <div
+          className="chief-screen-chat"
+          data-chief-session-chat
+          data-chief-previous-day={shown?.day}
+        >
+          {shown ? (
+            <ChatView
+              key={shown.claudeSessionId}
+              claudeSessionId={shown.claudeSessionId}
+              paneId={null}
+              working={false}
+              readOnly
+            />
+          ) : running ? (
             <ChatView
               claudeSessionId={status.claudeSessionId}
               paneId={status.paneId}
               working={status.working}
               startPrompt={null}
+              empty={{
+                title: 'Ask the chief',
+                body: 'Ask about any session, or tell the chief what to watch.',
+                examples: CHIEF_EXAMPLES
+              }}
             />
           ) : (
             <EmptyState
@@ -106,34 +149,15 @@ export default function ChiefScreen({
           )}
         </div>
       </section>
-      <aside className="chief-screen-side" aria-label="Chief side panel">
-        <h3 className="chief-side-head" data-chief-side-proposals>
-          Waiting on you · {proposals.length}
-        </h3>
-        {proposals.length === 0 ? (
-          <p className="chief-side-empty">Nothing drafted. Ask the chief for something.</p>
-        ) : (
-          <div className="chief-screen-cards" role="list">
-            {proposals.map((p) => (
-              <ProposalMessage key={p.id} p={p} />
-            ))}
-          </div>
-        )}
-        {threads.length > 0 && (
-          <>
-            <h3 className="chief-side-head">Threads</h3>
-            <div className="chief-screen-cards">
-              {threads.map((m) => (
-                <DeliveryThread key={m.id} message={m} />
-              ))}
-            </div>
-          </>
-        )}
-        <h3 className="chief-side-head" data-chief-to-review>
-          To review · {review.groups.length}
-        </h3>
-        <ReviewList queue={review} onOpenBranch={onOpenBranch} />
-      </aside>
+      <ChiefSidebar
+        proposals={proposals}
+        threads={threads}
+        review={review}
+        onOpenBranch={onOpenBranch}
+        previous={previous}
+        viewing={viewing}
+        onView={setViewing}
+      />
     </div>
   )
 }

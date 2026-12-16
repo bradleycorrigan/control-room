@@ -324,7 +324,8 @@ const PAGE_SHARDS = [
     'Status dots',
     'dbt lineage',
     'Resume from the New session box',
-    'Session coordinator'
+    'Session coordinator',
+    'Title bar layout'
   ],
   [
     'Session: header',

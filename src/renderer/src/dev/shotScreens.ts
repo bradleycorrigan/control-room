@@ -387,6 +387,38 @@ export function registerShotScreens(deps: ShotDeps): void {
   }
   registerShotScreen('chief-proposals', () => showProposals(false))
   registerShotScreen('chief-brief', () => showProposals(true))
+  // Home's Needs you with a working session marked unread by hand.
+  registerShotScreen('home-needs-unread', async () => {
+    const triage = PRESETS.find((p) => p.id === 'triage') ?? PRESETS[0]
+    await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(triage) })
+    const list = (await window.api.invoke('sessions:list')) as Array<{
+      key: string
+      status: string
+      unread: boolean
+      record: { archivedAt?: number } | null
+    }>
+    const pick = list.find(
+      (x) =>
+        !x.record?.archivedAt &&
+        x.status !== 'errored' &&
+        x.status !== 'needs_attention' &&
+        !x.unread
+    )
+    if (pick) await window.api.invoke('session:markUnread', pick.key)
+    await refreshSessions()
+    await showHome(900)
+    document.querySelector('[data-widget-body="needs"]')?.scrollIntoView({ block: 'center' })
+    await new Promise((r) => setTimeout(r, 300))
+  })
+  // The Chief tab with its sidebar folded away.
+  registerShotScreen('chief-sidebar-collapsed', async () => {
+    setPaletteOpen(false)
+    setView('chief')
+    await window.api.invoke('chief:start')
+    await new Promise((r) => setTimeout(r, 2500))
+    document.querySelector<HTMLElement>('[aria-label="Hide sidebar"]')?.click()
+    await new Promise((r) => setTimeout(r, 700))
+  })
   registerShotScreen('home-terminal', async () => {
     await setAppSettings({ homeLook: 'terminal' })
     await showHome()
@@ -1006,6 +1038,8 @@ export function registerShotScreens(deps: ShotDeps): void {
     await window.api.invoke('settings:set', { chiefProposals: true })
     await window.api.invoke('dev:proposals-reset')
     setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
     await window.api.invoke('chief:start')
     // A conversation, a few drafted cards, and a thread with a session that answered.
     await window.api.invoke(

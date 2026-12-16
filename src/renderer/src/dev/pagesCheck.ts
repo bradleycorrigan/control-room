@@ -21,6 +21,8 @@ import {
 import { artifactPinning, artifacts } from './pages/artifacts'
 import { backlog } from './pages/backlog'
 import { chatView, messageSearch, savedMessages } from './pages/chat'
+import { titleBarLayout } from './pages/titleBarLayout'
+import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
 import { chief, chiefProposals, sessionCoordinator } from './pages/chief'
 import {
   composerTabGroup,
@@ -152,12 +154,15 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     paletteAndTitleBar(h),
     shortcutHints(h),
     titleBarTooltips(h),
+    titleBarLayout(h),
     claudeCodeTheme(h),
     inbox(h),
     currentCycleCompletes(h),
     emptyDuplicateCycle(h),
     chief(h),
     chiefProposals(h),
+    chiefSidebar(h),
+    chiefFreshStart(h),
     completingCycle(h),
     ticketBarFilter(h),
     statusDots(h),

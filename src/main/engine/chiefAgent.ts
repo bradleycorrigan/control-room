@@ -5,9 +5,8 @@
 // (isChiefSession). The app's local MCP server (chiefMcp.ts) gives it tools;
 // this file starts it, resumes it across launches and talks to it.
 
-import { app } from 'electron'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { getState, mutate } from '../store/store'
 import { log } from '../log'
@@ -25,6 +24,9 @@ import { readSessionFiles } from '../exec/claude'
 import { findSessionTranscriptPath } from '../exec/transcripts'
 import { parseActivity } from '../exec/chatTranscript'
 import { chiefMcpPort, chiefMcpToken, startChiefMcp } from './chiefMcp'
+import { chiefDir, readNotes, takeHandover } from './chiefNotes'
+import { chiefDayKey, chiefNow, firstPromptFor, handoverFromState } from './chiefDay'
+import { isLive } from './proposals'
 
 const SHELL_COMMANDS = new Set(['zsh', 'bash', 'fish', 'sh', '-zsh', '-bash', 'login'])
 
@@ -48,18 +50,17 @@ export interface ChiefStatus {
   error: string | null
 }
 
-export function chiefDir(): string {
-  const dir = join(app.getPath('userData'), 'chief')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  return dir
-}
+export { chiefDir }
 
 /** The chief's own Claude session, by its id or the folder it runs in. Discovery leaves it out. */
 export function isChiefSession(claudeSessionId: string | null, cwd: string | null): boolean {
-  const id = getState().chiefAgent?.claudeSessionId
-  if (id && claudeSessionId === id) return true
+  const agent = getState().chiefAgent
+  if (claudeSessionId && agent) {
+    if (claudeSessionId === agent.claudeSessionId) return true
+    if (agent.previous?.some((p) => p.claudeSessionId === claudeSessionId)) return true
+  }
   if (!cwd) return false
-  const dir = join(app.getPath('userData'), 'chief')
+  const dir = chiefDir()
   return cwd === dir || cwd.startsWith(`${dir}/`)
 }
 
@@ -68,6 +69,8 @@ const SYSTEM_PROMPT = `You are the chief: the person's chief of staff for the co
 Your tools (server "control-room"):
 - Read, free to use whenever it helps: list_sessions, read_session, session_changes, pr_status, today, tickets, recent_events. Always look before you answer; never say "I don't know" about a session without reading it first.
 - Write, always a proposal: send_to_session, answer_question, start_session, merge_prs, ship, clean_up, make_ticket, nudge, close_session. Each one only drafts a card the person approves. After calling one, say what you proposed, in a line, and that it waits for them. Never say it is done.
+- remember(text): when the person says "remember ..." (a preference, a rule, a name), call remember. It is added to your standing notes, which every new day's you reads first.
+- handover(text): only when a [Control Room] note asks for it at the end of a day.
 - watch(session, event): when the person says "tell me when X finishes" (or asks, errors, its PR changes), call watch. The app then sends you a short note starting "[Control Room]" when it happens; pass it on plainly.
 
 How to work:
@@ -114,7 +117,12 @@ function writeConfig(): { config: string; prompt: string } {
 function agentState(): { claudeSessionId: string; startedAt: number } {
   const have = getState().chiefAgent
   if (have) return have
-  const fresh = { claudeSessionId: randomUUID(), startedAt: Date.now(), watches: [] }
+  const fresh = {
+    claudeSessionId: randomUUID(),
+    startedAt: Date.now(),
+    watches: [],
+    day: chiefDayKey(chiefNow())
+  }
   mutate((d) => {
     d.chiefAgent = fresh
   })
@@ -177,10 +185,112 @@ async function acceptTrustDialog(paneId: string): Promise<void> {
   }
 }
 
+const HANDOVER_WAIT_MS = Number(process.env.CR_CHIEF_HANDOVER_WAIT_MS ?? 30_000)
+
+/** What the app knows is open, for when the old chief cannot write a handover. */
+function stateHandover(): string {
+  const agent = getState().chiefAgent
+  const messages = Object.values(getState().chief ?? {}).flat()
+  return handoverFromState({
+    threads: messages
+      .filter(
+        (m) => m.delivery && (m.delivery.state === 'delivered' || m.delivery.state === 'sending')
+      )
+      .map((m) => ({
+        title: m.delivery!.title,
+        text: m.delivery!.text,
+        state: m.delivery!.state === 'sending' ? 'sending' : 'waiting for a reply'
+      })),
+    watches: (agent?.watches ?? []).map((w) => ({ title: w.title, event: w.event })),
+    proposals: (getState().proposals ?? [])
+      .filter(isLive)
+      .map((p) => ({ title: p.title, what: p.what }))
+  })
+}
+
+/** Asks the running chief for a handover through its tool; null if it does not answer in time. */
+async function askForHandover(): Promise<string | null> {
+  const st = await chiefStatus()
+  if (st.state !== 'running' || !st.paneId) return null
+  takeHandover()
+  const sent = await deliverPrompt(
+    st.paneId,
+    "[Control Room] A new day starts and you will start fresh. Call the handover tool now with a short handover for tomorrow's you: open threads, what you are watching, open proposals, anything you were told to remember. Plain words, under 150 words."
+  )
+  if (!sent.ok) return null
+  const until = Date.now() + HANDOVER_WAIT_MS
+  while (Date.now() < until) {
+    const h = takeHandover()
+    if (h) return h
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  return null
+}
+
+/**
+ * The first use on a new day (4am local) closes yesterday's chief and
+ * starts a new Claude session. Watches stay. The new one's first message
+ * carries a handover (from the old chief, else built from the app's state)
+ * and the standing notes.
+ */
+async function rolloverIfNewDay(): Promise<void> {
+  const agent = getState().chiefAgent
+  if (!agent) return
+  const today = chiefDayKey(chiefNow())
+  const had = agent.day ?? chiefDayKey(agent.startedAt)
+  if (had === today) {
+    if (!agent.day)
+      mutate((d) => {
+        if (d.chiefAgent) d.chiefAgent.day = today
+      })
+    return
+  }
+  const handover = (await askForHandover()) ?? stateHandover()
+  const current = getState().chiefAgent
+  if (!current) return
+  const prompt = firstPromptFor({
+    day: today,
+    handover,
+    notes: readNotes(),
+    watches: current.watches.map((w) => ({ title: w.title, event: w.event }))
+  })
+  const old = await chiefPane()
+  mutate((d) => {
+    const a = d.chiefAgent
+    if (!a) return
+    a.previous = [
+      ...(a.previous ?? []),
+      { day: had, claudeSessionId: a.claudeSessionId, endedAt: Date.now() }
+    ].slice(-60)
+    a.claudeSessionId = randomUUID()
+    a.startedAt = Date.now()
+    a.day = today
+    a.firstPrompt = prompt
+  })
+  if (old) await killWindow(old.windowId)
+  log.info('chief: new day, fresh session', { day: today })
+}
+
+// Delivers a new day's first message once the new Claude is ready.
+let firstPromptJob: Promise<void> = Promise.resolve()
+function deliverFirstPrompt(paneId: string): void {
+  firstPromptJob = firstPromptJob.then(async () => {
+    const text = getState().chiefAgent?.firstPrompt
+    if (!text) return
+    await waitReady(paneId)
+    const r = await deliverPrompt(paneId, text)
+    if (r.ok)
+      mutate((d) => {
+        if (d.chiefAgent) delete d.chiefAgent.firstPrompt
+      })
+  })
+}
+
 async function start(restart: boolean): Promise<ChiefStatus> {
   try {
     lastError = null
     await startChiefMcp()
+    if (!restart) await rolloverIfNewDay()
     const existing = await chiefPane()
     const current = { port: chiefMcpPort(), token: chiefMcpToken() }
     const sameLaunch =
@@ -192,6 +302,7 @@ async function start(restart: boolean): Promise<ChiefStatus> {
       sameLaunch &&
       (justLaunched || !SHELL_COMMANDS.has(existing.paneCommand))
     ) {
+      if (getState().chiefAgent?.firstPrompt) deliverFirstPrompt(existing.paneId)
       return chiefStatus()
     }
     // A window from an earlier launch holds an old token: close it and resume the same conversation.
@@ -210,6 +321,7 @@ async function start(restart: boolean): Promise<ChiefStatus> {
     launchedWith = current
     launchedAt = Date.now()
     void acceptTrustDialog(pane.paneId)
+    if (getState().chiefAgent?.firstPrompt) deliverFirstPrompt(pane.paneId)
     log.info('chief: started', {
       model: getState().settings.chiefModel ?? 'opus',
       restart,
@@ -274,8 +386,10 @@ export async function sendToChief(text: string): Promise<{ ok: boolean; error: s
   }
   if (st.state !== 'running' || !st.paneId)
     return { ok: false, error: st.error ?? 'The chief is not running.' }
-  // Claude needs a moment after launch before it takes a message.
+  // Claude needs a moment after launch before it takes a message. A new day's
+  // handover goes in first.
   await waitReady(st.paneId)
+  await firstPromptJob
   return deliverPrompt(st.paneId, text)
 }
 

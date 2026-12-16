@@ -258,7 +258,7 @@ export function sessionCoordinator(h: Harness): Section {
               Boolean(c.querySelector('[data-chief-open-session]')) &&
               Boolean(c.querySelector('[data-chief-title-link]'))
           ),
-        `need=${$('[data-titlebar-need]')?.getAttribute('data-count')} list=${(await proposalList()).length} side=${$('.chief-screen-side')?.textContent?.slice(0, 160)} ` +
+        `need=${$('[data-titlebar-need]')?.getAttribute('data-count')} list=${(await proposalList()).length} side=${$('.chief-sidebar')?.textContent?.slice(0, 160)} ` +
           cards
             .map(
               (c) =>
@@ -268,7 +268,7 @@ export function sessionCoordinator(h: Harness): Section {
       )
       await check(
         'the side panel has a To review section in place of the old tab',
-        Boolean($('[data-chief-to-review]'))
+        Boolean($('[data-sidebar-section="chief-review"]'))
       )
       await api.invoke('dev:proposals-reset')
 

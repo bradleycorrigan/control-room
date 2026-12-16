@@ -341,16 +341,23 @@ export function SidebarSection({
   id,
   title,
   first = false,
+  count,
   children
 }: {
   id: string
   title: string
   first?: boolean
+  /** A number after the label, as on the rows. */
+  count?: number
   children: React.ReactNode
 }): React.JSX.Element {
   const [folded, setFolded] = useStoredState<boolean>(`backlog-sidebar-fold-${id}`, false)
   return (
-    <section className="backlog-sidebar-section" data-sidebar-section={id}>
+    <section
+      className="backlog-sidebar-section"
+      data-sidebar-section={id}
+      data-count={count ?? undefined}
+    >
       <h2
         className={`projects-rail-header backlog-rail-section${first ? ' backlog-rail-section--first' : ''}`}
       >
@@ -361,6 +368,7 @@ export function SidebarSection({
           onClick={() => setFolded(!folded)}
         >
           <span className="projects-rail-title">{title}</span>
+          {count !== undefined && <span className="projects-rail-count">{count}</span>}
           <Icon name={folded ? 'ChevronRight' : 'ChevronDown'} size={12} />
         </button>
       </h2>
