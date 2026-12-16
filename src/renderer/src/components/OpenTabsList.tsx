@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { STATUS_WORDS } from './primitives/Badge'
 import { Count, Icon, StatusDot } from './primitives'
@@ -18,6 +19,8 @@ export interface OpenTabsProps {
   onHome: () => void
   onSelect: (key: string) => void
   onClose: (key: string) => void
+  /** Move the tab at index `from` to where the tab at index `to` is, as in the strip. */
+  onReorder: (from: number, to: number) => void
   tabLayout: TabLayoutActions
 }
 
@@ -34,6 +37,7 @@ export default function OpenTabsList({
   onHome,
   onSelect,
   onClose,
+  onReorder,
   tabLayout
 }: OpenTabsProps): React.JSX.Element {
   const { layout } = tabLayout
@@ -43,6 +47,29 @@ export default function OpenTabsList({
   )
   const visibleKeys = tabs.map((s) => s.key).filter((k) => !hidden.has(k) || k === activeKey)
   const cmdHeld = useCmdHeld()
+
+  // Dragging a row: what it is over decides the highlight. A group box lights
+  // up in its colour, a row shows a line where the drop would land, and the
+  // loose strip means "leave the group".
+  const [dragKey, setDragKey] = useState<string | null>(null)
+  type Over = { row: string } | { group: string } | { loose: true } | null
+  const [over, setOver] = useState<Over>(null)
+  const overRow = over && 'row' in over ? over.row : null
+  const overGroup = over && 'group' in over ? over.group : null
+  const endDrag = (): void => {
+    setDragKey(null)
+    setOver(null)
+  }
+  const dragIndex = dragKey ? tabs.findIndex((s) => s.key === dragKey) : -1
+  const dragGroup = dragKey ? layout.groupOf[dragKey] : undefined
+  const groupOfRow = (key: string): string | undefined => layout.groupOf[key]
+  const accept = (e: React.DragEvent, next: Over): void => {
+    if (dragKey === null) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'move'
+    setOver(next)
+  }
 
   const row = (session: LiveSession, grouped: boolean): React.JSX.Element => {
     const active = session.key === activeKey
@@ -58,12 +85,34 @@ export default function OpenTabsList({
             'open-tab',
             grouped && 'open-tab--grouped',
             active && 'open-tab--active',
+            dragKey === session.key && 'open-tab--dragging',
+            overRow === session.key &&
+              dragKey !== session.key &&
+              (dragIndex < tabs.indexOf(session)
+                ? 'open-tab--drop-after'
+                : 'open-tab--drop-before'),
             session.unread && !active && 'open-tab--unread'
           ]
             .filter(Boolean)
             .join(' ')}
           title={title}
           data-open-tab={session.key}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', session.key)
+            setDragKey(session.key)
+          }}
+          onDragOver={(e) => accept(e, { row: session.key })}
+          onDrop={(e) => {
+            if (dragKey === null) return
+            e.preventDefault()
+            e.stopPropagation()
+            const to = tabs.indexOf(session)
+            if (dragIndex >= 0 && dragIndex !== to) onReorder(dragIndex, to)
+            endDrag()
+          }}
+          onDragEnd={endDrag}
           onClick={() => onSelect(session.key)}
           onAuxClick={(e) => {
             if (e.button === 1) onClose(session.key)
@@ -111,6 +160,13 @@ export default function OpenTabsList({
       role="tablist"
       aria-orientation="vertical"
       aria-label="Open sessions"
+      onDragOver={(e) => accept(e, { loose: true })}
+      onDrop={(e) => {
+        if (dragKey === null) return
+        e.preventDefault()
+        if (dragGroup) tabLayout.moveToGroup([dragKey], null)
+        endDrag()
+      }}
     >
       {/* The full Sessions list, where tabs come from: the strip's house. */}
       <button
@@ -138,7 +194,19 @@ export default function OpenTabsList({
             key={group.id}
             role="group"
             aria-label={label}
-            className="open-tabs-group"
+            className={
+              overGroup === group.id || (overRow && groupOfRow(overRow) === group.id)
+                ? 'open-tabs-group open-tabs-group--drop'
+                : 'open-tabs-group'
+            }
+            onDragOver={(e) => accept(e, { group: group.id })}
+            onDrop={(e) => {
+              if (dragKey === null) return
+              e.preventDefault()
+              e.stopPropagation()
+              if (dragGroup !== group.id) tabLayout.moveToGroup([dragKey], group.id)
+              endDrag()
+            }}
             style={{ '--tab-colour': `var(--label-${group.colour})` } as React.CSSProperties}
           >
             <button
@@ -161,6 +229,17 @@ export default function OpenTabsList({
           </div>
         )
       })}
+      {/* Only while a grouped tab is in the air: the place to drop it to leave its group. */}
+      {dragGroup && (
+        <div
+          className={
+            over && 'loose' in over ? 'open-tabs-leave open-tabs-leave--over' : 'open-tabs-leave'
+          }
+          data-open-leave
+        >
+          Drop here to leave the group
+        </div>
+      )}
     </div>
   )
 }

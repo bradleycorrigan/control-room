@@ -3119,6 +3119,7 @@ function App(): React.JSX.Element {
                             onHome: goToSessionsList,
                             onSelect: openSessionByKey,
                             onClose: closeTab,
+                            onReorder: reorderTabs,
                             tabLayout
                           }}
                           tabsPlace={tabsPlace}

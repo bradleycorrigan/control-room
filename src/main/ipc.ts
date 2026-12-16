@@ -62,6 +62,7 @@ import {
   untrackedFiles,
   gitStatus,
   gitStage,
+  gitFileDiff,
   gitCommit,
   gitLog,
   gitPullFastForward,
@@ -1004,6 +1005,16 @@ export function registerIpcHandlers(): void {
       const root = project && resolveFilesRoot(project, sessionId)
       if (!root) return false
       return gitStage(root, paths, stage)
+    }
+  )
+
+  ipcMain.handle(
+    'git:fileDiff',
+    async (_evt, projectId: string, sessionId: string | undefined, path: string) => {
+      const project = getState().projects.find((p) => p.id === projectId)
+      const root = project && resolveFilesRoot(project, sessionId)
+      if (!root) return { patch: '', truncated: false }
+      return gitFileDiff(root, path)
     }
   )
 

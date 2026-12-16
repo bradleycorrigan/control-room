@@ -232,6 +232,15 @@ export interface SessionDiff {
   truncated: boolean
 }
 
+/** One file's uncommitted changes in a checkout: the project's own, or a session's. */
+export function getGitFileDiff(
+  projectId: string,
+  path: string,
+  sessionId?: string
+): Promise<{ patch: string; truncated: boolean }> {
+  return window.api.invoke('git:fileDiff', projectId, sessionId, path)
+}
+
 export function getSessionDiff(id: string): Promise<SessionDiff> {
   return window.api.invoke<SessionDiff>('session:diff', id)
 }

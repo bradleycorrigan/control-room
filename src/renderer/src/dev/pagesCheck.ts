@@ -8914,14 +8914,48 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await until(() => Boolean($('.git-tab')), 3000)
         // The project's own checkout has changes: both lists and the commit box.
-        await until(() => !$('.git-tab-status')?.textContent?.includes('Loading'), 5000)
+        await until(() => $$('[data-git-file]').length > 0, 6000)
         await check(
-          'a checkout with changes shows its staged list and the commit box',
-          /Staged \(\d+\)/.test($('.git-tab-status')?.textContent ?? '') &&
+          'a checkout with changes opens on Changes: ticked files, the commit box and a diff',
+          $('[data-git-tab="changes"]')?.getAttribute('aria-selected') === 'true' &&
+            $$('[data-git-file]').length > 0 &&
+            $$('[data-git-file] input[type="checkbox"]').some(
+              (c) => (c as HTMLInputElement).checked
+            ) &&
             Boolean($('.git-tab-commit-message')) &&
             !$('.git-tab-clean'),
           $('.git-tab-status')?.textContent?.slice(0, 120) ?? 'no status'
         )
+        await check(
+          'the first changed file shows its diff beside the list, with line numbers',
+          await until(() => $$('[data-git-diff] .diff-line').length > 0, 4000),
+          $('[data-git-diff]')?.textContent?.slice(0, 120) ?? 'no diff pane'
+        )
+        // Ticking a file stages it, unticking unstages it: the commit button's count follows.
+        const unticked = $$<HTMLInputElement>('[data-git-file] input[type="checkbox"]').find(
+          (c) => !c.checked
+        )
+        if (unticked) {
+          const path = unticked.closest('[data-git-file]')?.getAttribute('data-git-file') ?? ''
+          unticked.click()
+          await check(
+            'ticking a file stages it',
+            await until(
+              () =>
+                $<HTMLInputElement>(`[data-git-file="${path}"] input[type="checkbox"]`)?.checked ===
+                true,
+              4000
+            ),
+            path
+          )
+          $<HTMLInputElement>(`[data-git-file="${path}"] input[type="checkbox"]`)?.click()
+          await until(
+            () =>
+              $<HTMLInputElement>(`[data-git-file="${path}"] input[type="checkbox"]`)?.checked ===
+              false,
+            4000
+          )
+        }
         // The list sits beside the checkout: the project's own first, then the
         // session branches in groups by what they need, quiet ones folded.
         await until(
@@ -8945,7 +8979,20 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           $('[data-branch-group="quiet"] .git-branches-fold')
         if (quietFold()?.getAttribute('aria-expanded') === 'false') await click(quietFold())
         // A session worktree with nothing changed collapses to one line.
+        $('[data-session-branch="fixture/waiting"]')?.scrollIntoView({ block: 'center' })
         await click($('[data-session-branch="fixture/waiting"]'))
+        await until(
+          () =>
+            ($('.git-tab-checkout')?.textContent ?? '').includes('fixture/waiting') &&
+            !($('.git-tab-checkout')?.textContent ?? '').includes('Loading status'),
+          5000
+        )
+        await check(
+          'a clean checkout opens on its commits',
+          $('[data-git-tab="commits"]')?.getAttribute('aria-selected') === 'true'
+        )
+        $('[data-git-tab="changes"]')?.scrollIntoView({ block: 'center' })
+        await click($('[data-git-tab="changes"]'))
         await until(() => Boolean($('.git-tab-clean')), 5000)
         const statusText = $('.git-tab-status')?.textContent ?? ''
         await check(
@@ -8956,6 +9003,9 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             !$('.git-tab-commit-message'),
           statusText.slice(0, 160)
         )
+        $('[data-git-tab="commits"]')?.scrollIntoView({ block: 'center' })
+        await click($('[data-git-tab="commits"]'))
+        await until(() => $$('.git-tab-day-heading').length > 0, 4000)
         const headings = $$('.git-tab-day-heading').map((h) => h.textContent?.trim() ?? '')
         const tags = $$('.git-tab-tag').map((t) => t.textContent?.trim() ?? '')
         await check(
@@ -8995,6 +9045,8 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           ),
           $('.git-tab-checkout')?.textContent?.slice(0, 160) ?? 'no checkout box'
         )
+        $('[data-git-tab="commits"]')?.scrollIntoView({ block: 'center' })
+        await click($('[data-git-tab="commits"]'))
         await check(
           'the commit log names the checkout it belongs to',
           /Commits on/.test($('.git-tab-checkout .git-tab-log-heading')?.textContent ?? '')
@@ -9864,6 +9916,75 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
                 getComputedStyle(box!).backgroundColor &&
               /^\d+$/.test(box!.querySelector('.open-tabs-group-count')?.textContent ?? ''),
             activeInGroup ? getComputedStyle(activeInGroup).backgroundColor : 'no active row'
+          )
+
+          // Drag a loose session into the group, then out again, with real
+          // drag events on the Open page rows.
+          const openRow = (title: string): HTMLElement | undefined =>
+            $$<HTMLElement>('[data-rail-page="open"] .open-tab').find((t) =>
+              new RegExp(title).test(t.textContent ?? '')
+            )
+          const groupCount = (): number =>
+            Number(container()?.querySelector('.open-tabs-group-count')?.textContent ?? -1)
+          const layoutGroupOf = (): Record<string, string> =>
+            (
+              JSON.parse(localStorage.getItem('session-tab-layout') ?? '{}') as {
+                groupOf?: Record<string, string>
+              }
+            ).groupOf ?? {}
+          const dragRow = async (
+            from: HTMLElement | undefined,
+            onto: () => Element | null | undefined
+          ): Promise<void> => {
+            const data = new DataTransfer()
+            from?.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }))
+            await wait(200)
+            const target = onto()
+            target?.dispatchEvent(
+              new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })
+            )
+            await wait(100)
+            target?.dispatchEvent(
+              new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })
+            )
+            from?.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }))
+            await wait(400)
+          }
+          const dragged = openRow('Working session')
+          const dragKey = dragged?.getAttribute('data-open-tab') ?? ''
+          const countBefore = groupCount()
+          await check(
+            'a loose session starts outside the group',
+            Boolean(dragged) && !container()?.contains(dragged!) && !(dragKey in layoutGroupOf()),
+            `row=${Boolean(dragged)} key=${dragKey}`
+          )
+          await dragRow(dragged, () => container()?.querySelector('.open-tabs-group-head'))
+          await check(
+            'dragging a session onto a group head adds it: count up, row inside the box',
+            groupCount() === countBefore + 1 &&
+              Boolean(
+                openRow('Working session') && container()?.contains(openRow('Working session')!)
+              ),
+            `count ${countBefore} -> ${groupCount()}`
+          )
+          await check(
+            'and the tab strip’s layout joined it to the same group',
+            layoutGroupOf()[dragKey] !== undefined &&
+              layoutGroupOf()[dragKey] ===
+                container()?.querySelector('[data-open-group]')?.getAttribute('data-open-group'),
+            JSON.stringify(layoutGroupOf())
+          )
+          await dragRow(openRow('Working session'), () => $('[data-open-leave]'))
+          await check(
+            'dragging it to the loose area takes it out of the group',
+            groupCount() === countBefore &&
+              !container()?.contains(openRow('Working session') ?? null) &&
+              !(dragKey in layoutGroupOf()),
+            `count ${groupCount()}; ${JSON.stringify(layoutGroupOf())}`
+          )
+          await check(
+            'no drag highlight is left behind',
+            !$('.open-tabs-group--drop') && !$('.open-tab--dragging') && !$('[data-open-leave]')
           )
           await menuAction('Remove from group')
           await wait(300)

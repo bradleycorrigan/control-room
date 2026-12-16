@@ -185,6 +185,7 @@ export default function ProjectDetail({
         {activeTab === 'git' && (
           <GitTab
             projectId={project.id}
+            projectPath={project.repoPath}
             pushToast={pushToast}
             onOpenSession={(id) => onOpenSession(`record:${id}`)}
             // Every session of this project that has a branch of its own —

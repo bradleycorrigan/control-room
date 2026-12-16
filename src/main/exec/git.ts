@@ -791,6 +791,31 @@ export async function gitStage(
   return res.code === 0
 }
 
+/** The most of one file's diff the Git tab will show; past this it says so. */
+const FILE_DIFF_MAX = 200_000
+
+/**
+ * One file's uncommitted changes, staged and not, against the last commit.
+ * A file git doesn't track yet comes back as all added lines. The path is
+ * one `git status` gave for this checkout, never absolute and never `..`.
+ */
+export async function gitFileDiff(
+  worktreePath: string,
+  path: string
+): Promise<{ patch: string; truncated: boolean }> {
+  if (!path || path.startsWith('/') || path.split('/').includes('..'))
+    return { patch: '', truncated: false }
+  let res = await run('git', ['-C', worktreePath, 'diff', 'HEAD', '--', path])
+  let patch = res.code === 0 ? res.stdout : ''
+  if (!patch) {
+    // Untracked: --no-index exits 1 when the files differ, which they always do here.
+    res = await run('git', ['-C', worktreePath, 'diff', '--no-index', '--', '/dev/null', path])
+    patch = res.code === 0 || res.code === 1 ? res.stdout : ''
+  }
+  const truncated = patch.length > FILE_DIFF_MAX
+  return { patch: truncated ? patch.slice(0, FILE_DIFF_MAX) : patch, truncated }
+}
+
 export interface GitCommitResult {
   ok: boolean
   sha?: string

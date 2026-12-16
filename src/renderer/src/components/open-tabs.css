@@ -156,3 +156,62 @@
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-line);
 }
+
+/* Dragging a tab (OpenTabsList.tsx). The tab you hold dims; the group under
+   it lights up in its own colour; a thin line shows where a reorder lands. */
+.open-tab--dragging {
+  opacity: 0.4;
+}
+
+.open-tab {
+  position: relative;
+}
+
+.open-tab--drop-before::before,
+.open-tab--drop-after::after {
+  content: '';
+  position: absolute;
+  left: var(--space-8);
+  right: var(--space-8);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.open-tab--drop-before::before {
+  top: -2px;
+}
+
+.open-tab--drop-after::after {
+  bottom: -2px;
+}
+
+.open-tabs-group {
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    background var(--motion-fast) var(--motion-easing),
+    box-shadow var(--motion-fast) var(--motion-easing);
+}
+
+.open-tabs-group--drop {
+  background: color-mix(in srgb, var(--tab-colour) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--tab-colour);
+}
+
+.open-tabs-leave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  margin-top: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-row);
+  color: var(--text-faint);
+  font-size: var(--text-caption-size);
+}
+
+.open-tabs-leave--over {
+  border-color: var(--accent);
+  color: var(--text);
+}

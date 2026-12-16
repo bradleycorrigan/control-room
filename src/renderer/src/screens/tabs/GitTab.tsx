@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   commitFiles,
+  getGitFileDiff,
   getGitLog,
+  openExternal,
+  openSessionInIde,
   getGitStatus,
   getSessionBranches,
   listWorktreePullRequests,
@@ -14,6 +17,8 @@ import {
   type WorktreePullRequest
 } from '../../api'
 import { pushSessionBranch } from '../../api-sessions'
+import { openWorktreeInIde } from '../../api-projects'
+import { lineClass, splitPatchByFile } from '../../lib/patch'
 import { Button, Icon, SegmentedControl } from '../../components/primitives'
 import { BranchGraph, BranchList } from './GitBranches'
 import CopyButton from '../../components/CopyButton'
@@ -40,6 +45,8 @@ interface Props {
   pushToast?: PushToast
   /** Opens a session by its record id. */
   onOpenSession?: (sessionId: string) => void
+  /** The project's own checkout, for Open in editor. */
+  projectPath?: string
 }
 
 const LOG_PAGE_SIZE = 30
@@ -73,7 +80,8 @@ export default function GitTab({
   sessionId: fixedSessionId,
   worktrees = [],
   pushToast,
-  onOpenSession
+  onOpenSession,
+  projectPath
 }: Props): React.JSX.Element {
   // Which checkout this tab is looking at. The IPC layer has taken an optional
   // sessionId since it was written, and ProjectDetail simply never passed one —
@@ -86,6 +94,14 @@ export default function GitTab({
   // The list beside the checkout, or every branch on one timeline.
   const [view, setView] = useState<'list' | 'graph'>('list')
   const [now] = useState(() => Date.now())
+  // Changes or Commits, and which changed file's diff shows, per checkout:
+  // picking another branch starts it on its own defaults.
+  const checkoutKey = sessionId ?? 'project'
+  const [tabChoice, setTabChoice] = useState<{ key: string; tab: 'changes' | 'commits' } | null>(
+    null
+  )
+  const [pickedPath, setPickedPath] = useState<{ key: string; path: string } | null>(null)
+  const [diff, setDiff] = useState<{ key: string; patch: string; truncated: boolean } | null>(null)
 
   const [status, setStatus] = useState<GitStatusResult | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -310,7 +326,63 @@ export default function GitTab({
   }
 
   const clean = status !== null && files.length === 0
-  const commitDisabled = committing || stagedFiles.length === 0 || message.trim().length === 0
+  // One row per path: a file can be partly staged, so it shows up in both lists.
+  const changed = [...new Map(files.map((f) => [f.path, f])).values()]
+  const stagedPaths = new Set(stagedFiles.map((f) => f.path))
+  const unstagedPaths = new Set(unstagedFiles.map((f) => f.path))
+  const fullyStaged = (path: string): boolean => stagedPaths.has(path) && !unstagedPaths.has(path)
+  const commitDisabled = committing || stagedPaths.size === 0 || message.trim().length === 0
+  const tab =
+    tabChoice?.key === checkoutKey ? tabChoice.tab : changed.length ? 'changes' : 'commits'
+  const selectedPath =
+    (pickedPath?.key === checkoutKey && changed.some((f) => f.path === pickedPath.path)
+      ? pickedPath.path
+      : changed[0]?.path) ?? null
+  const diffKey = `${checkoutKey}|${selectedPath ?? ''}|${files.length}|${stagedPaths.size}`
+  const diffLines =
+    diff?.key === diffKey ? ([...splitPatchByFile(diff.patch).values()][0] ?? []) : null
+  const pr = status?.branch ? prs[status.branch] : undefined
+  const syncWords = !status
+    ? ''
+    : !status.upstream
+      ? 'not on GitHub yet'
+      : status.ahead === 0 && status.behind === 0
+        ? 'up to date with GitHub'
+        : [
+            status.ahead ? `${status.ahead} to push` : '',
+            status.behind ? `${status.behind} to pull` : ''
+          ]
+            .filter(Boolean)
+            .join(', ')
+
+  const toggleStaged = (path: string): void => {
+    void toggleFile(path, !fullyStaged(path))
+  }
+  const openInEditor = async (): Promise<void> => {
+    const r = sessionId
+      ? await openSessionInIde(sessionId)
+      : projectPath
+        ? await openWorktreeInIde(projectId, projectPath)
+        : { ok: false, error: 'No checkout to open.' }
+    if (!r.ok) pushToast?.(r.error ?? 'Could not open the editor.', { tone: 'error' })
+  }
+
+  // The selected file's diff. Read again when the file list or what's staged
+  // changes, since either can change what the diff holds.
+  useEffect(() => {
+    if (!selectedPath) return
+    let cancelled = false
+    getGitFileDiff(projectId, selectedPath, sessionId)
+      .then((r) => {
+        if (!cancelled) setDiff({ key: diffKey, ...r })
+      })
+      .catch(() => {
+        if (!cancelled) setDiff({ key: diffKey, patch: '', truncated: false })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, sessionId, selectedPath, diffKey])
 
   return (
     <div className="git-tab">
@@ -351,25 +423,60 @@ export default function GitTab({
               onOpenSession={onOpenSession}
             />
           )}
-          {/* The checkout picked above or in the menu: its state, changes and
-          commits, together in one box so nothing outside it reads as part of it. */}
+          {/* The checkout picked in the list: where it stands, then its
+          changes (files, commit box, the picked file's diff) or its commits. */}
           <div className="git-tab-checkout">
-            <section className="git-tab-status">
-              <div className="git-tab-branch-row">
-                {!fixedSessionId && (
-                  <span className="git-tab-checkout-title">
-                    {picked ? picked.title : 'Project checkout'}
-                  </span>
-                )}
+            <header className="git-checkout-head">
+              <div className="git-checkout-name">
+                <span className="git-tab-checkout-title">
+                  {picked ? picked.title : 'Project checkout'}
+                </span>
                 {statusLoading && <span className="git-tab-muted">Loading status…</span>}
-                {!statusLoading && status && !clean && (
-                  <>
+                {!statusLoading && status && (
+                  <span className="git-checkout-sub">
                     <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
-                    {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
-                  </>
+                    {' · '}
+                    {syncWords}
+                  </span>
                 )}
                 {!statusLoading && !status && (
                   <span className="git-tab-error">{statusError ?? 'Status unavailable.'}</span>
+                )}
+              </div>
+              <div className="git-checkout-actions">
+                {status?.upstream && status.behind > 0 && (
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    disabled={syncing !== null}
+                    onClick={() => void sync('pull')}
+                  >
+                    {syncing === 'pull' ? 'Pulling…' : 'Pull'}
+                  </Button>
+                )}
+                {sessionId && status?.upstream && status.ahead > 0 && (
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    disabled={syncing !== null}
+                    onClick={() => void sync('push')}
+                  >
+                    {syncing === 'push' ? 'Pushing…' : 'Push'}
+                  </Button>
+                )}
+                {(sessionId || projectPath) && (
+                  <Button variant="outlined" size="compact" onClick={() => void openInEditor()}>
+                    Open in editor
+                  </Button>
+                )}
+                {pr && (
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    onClick={() => void openExternal(pr.url)}
+                  >
+                    Open pull request
+                  </Button>
                 )}
                 {!fixedSessionId && sessionId && onOpenSession && (
                   <Button
@@ -382,175 +489,192 @@ export default function GitTab({
                   </Button>
                 )}
               </div>
+            </header>
 
-              {stageError && <div className="git-tab-error">{stageError}</div>}
+            <div className="git-checkout-tabs" role="tablist" aria-label="Changes or commits">
+              {(
+                [
+                  ['changes', 'Changes', changed.length],
+                  ['commits', 'Commits', null]
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  className="git-checkout-tab"
+                  data-git-tab={id}
+                  onClick={() => setTabChoice({ key: checkoutKey, tab: id })}
+                >
+                  {label}
+                  {count ? <span className="git-checkout-tab-count">{count}</span> : null}
+                </button>
+              ))}
+            </div>
 
-              {clean && status && (
-                <div className="git-tab-clean">
-                  <Icon name="Check" size={16} className="git-tab-clean-check" />
-                  <span className="git-tab-clean-word">Working tree clean</span>
-                  <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
-                  {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
-                  {status.upstream && status.behind > 0 && (
-                    <Button
-                      variant="outlined"
-                      size="compact"
-                      disabled={syncing !== null}
-                      onClick={() => void sync('pull')}
-                    >
-                      {syncing === 'pull' ? 'Pulling…' : 'Pull'}
-                    </Button>
-                  )}
-                  {sessionId && status.upstream && status.ahead > 0 && (
-                    <Button
-                      variant="outlined"
-                      size="compact"
-                      disabled={syncing !== null}
-                      onClick={() => void sync('push')}
-                    >
-                      {syncing === 'push' ? 'Pushing…' : 'Push'}
-                    </Button>
-                  )}
-                </div>
-              )}
+            {stageError && <div className="git-tab-error git-checkout-pad">{stageError}</div>}
 
-              {status && !clean && (
-                <>
-                  <div className="git-tab-file-list">
-                    <FileGroup
-                      title="Staged"
-                      empty="No staged changes."
-                      files={stagedFiles}
-                      busyPaths={busyPaths}
-                      bulkBusy={bulkBusy}
-                      bulkLabel="Unstage all"
-                      actionLabel="Unstage"
-                      onBulk={() => bulkStage(false)}
-                      onToggle={(path) => toggleFile(path, false)}
-                    />
-                    <FileGroup
-                      title="Unstaged"
-                      empty="No unstaged changes."
-                      files={unstagedFiles}
-                      busyPaths={busyPaths}
-                      bulkBusy={bulkBusy}
-                      bulkLabel="Stage all"
-                      actionLabel="Stage"
-                      onBulk={() => bulkStage(true)}
-                      onToggle={(path) => toggleFile(path, true)}
-                    />
+            {tab === 'changes' && (
+              <section className="git-tab-status">
+                {clean && status && (
+                  <div className="git-tab-clean git-checkout-pad">
+                    <Icon name="Check" size={16} className="git-tab-clean-check" />
+                    <span className="git-tab-clean-word">Working tree clean</span>
+                    <span className="git-tab-muted">Nothing to commit on this checkout.</span>
                   </div>
-
-                  <div className="git-tab-commit">
-                    <textarea
-                      className="git-tab-commit-message"
-                      placeholder="Commit message"
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      rows={3}
-                    />
-                    <div className="git-tab-commit-row">
-                      <button type="button" disabled={commitDisabled} onClick={handleCommit}>
-                        {committing
-                          ? 'Committing…'
-                          : `Commit${stagedFiles.length > 0 ? ` (${stagedFiles.length})` : ''}`}
-                      </button>
-                      {commitError && <span className="git-tab-error">{commitError}</span>}
+                )}
+                {status && !clean && (
+                  <div className="git-changes">
+                    <div className="git-changes-side">
+                      <label className="git-changes-all">
+                        <input
+                          type="checkbox"
+                          checked={changed.every((f) => fullyStaged(f.path))}
+                          ref={(el) => {
+                            if (el)
+                              el.indeterminate =
+                                stagedPaths.size > 0 && !changed.every((f) => fullyStaged(f.path))
+                          }}
+                          disabled={bulkBusy}
+                          onChange={() =>
+                            void bulkStage(!changed.every((f) => fullyStaged(f.path)))
+                          }
+                        />
+                        <span>
+                          {stagedPaths.size} of {changed.length} ticked to commit
+                        </span>
+                      </label>
+                      <ul className="git-changes-files">
+                        {changed.map((f) => (
+                          <li
+                            key={f.path}
+                            className="git-changes-file"
+                            data-selected={f.path === selectedPath || undefined}
+                            data-git-file={f.path}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Commit ${f.path}`}
+                              checked={fullyStaged(f.path)}
+                              ref={(el) => {
+                                if (el)
+                                  el.indeterminate =
+                                    stagedPaths.has(f.path) && unstagedPaths.has(f.path)
+                              }}
+                              disabled={busyPaths.has(f.path)}
+                              onChange={() => toggleStaged(f.path)}
+                            />
+                            <button
+                              type="button"
+                              className="git-changes-file-name"
+                              title={f.renamedFrom ? `${f.renamedFrom} → ${f.path}` : f.path}
+                              onClick={() => setPickedPath({ key: checkoutKey, path: f.path })}
+                            >
+                              <span
+                                className="git-changes-code"
+                                data-status={describeStatus(f)}
+                                title={describeStatus(f)}
+                              >
+                                {statusLetter(f)}
+                              </span>
+                              <span className="git-changes-path">
+                                <span className="git-changes-base">{baseName(f.path)}</span>
+                                <span className="git-changes-dir">{dirName(f.path)}</span>
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="git-tab-commit">
+                        <textarea
+                          className="git-tab-commit-message"
+                          placeholder="Commit message"
+                          aria-label="Commit message"
+                          value={message}
+                          onChange={(e) => setMessage(e.target.value)}
+                          rows={3}
+                        />
+                        <Button
+                          variant="filled"
+                          className="git-tab-commit-button"
+                          disabled={commitDisabled}
+                          onClick={() => void handleCommit()}
+                        >
+                          {committing
+                            ? 'Committing…'
+                            : stagedPaths.size === 0
+                              ? 'Tick files to commit'
+                              : `Commit ${stagedPaths.size} file${stagedPaths.size === 1 ? '' : 's'}`}
+                        </Button>
+                        {commitError && <span className="git-tab-error">{commitError}</span>}
+                      </div>
+                    </div>
+                    <div className="git-changes-diff" data-git-diff>
+                      {!selectedPath ? null : diffLines === null ? (
+                        <div className="git-tab-muted git-checkout-pad">Loading the diff…</div>
+                      ) : diffLines.length === 0 ? (
+                        <div className="git-tab-muted git-checkout-pad">
+                          No line changes to show (a binary file, or only its mode changed).
+                        </div>
+                      ) : (
+                        <pre className="git-diff">
+                          {diffLines.map((line, i) => (
+                            <div key={i} className={lineClass(line.text)}>
+                              <span className="git-diff-num" aria-hidden="true">
+                                {line.after ?? line.before ?? ''}
+                              </span>
+                              <span className="git-diff-text">{line.text || ' '}</span>
+                            </div>
+                          ))}
+                          {diff?.truncated && (
+                            <div className="git-tab-muted">
+                              The diff is too long to show in full. Open it in your editor.
+                            </div>
+                          )}
+                        </pre>
+                      )}
                     </div>
                   </div>
-                </>
-              )}
-            </section>
+                )}
+              </section>
+            )}
 
-            <section className="git-tab-log">
-              <h3 className="git-tab-log-heading">
-                Commits on{' '}
-                <span className="git-tab-branch">{status?.branch ?? 'this checkout'}</span>
-              </h3>
-              {logError && <div className="git-tab-error">{logError}</div>}
-              {commits.length === 0 && !logLoading && !logError && (
-                <div className="git-tab-empty">No commits yet.</div>
-              )}
-              {groupByDay(commits).map((group) => (
-                <div key={group.heading} className="git-tab-day">
-                  <h4 className="git-tab-day-heading">{group.heading}</h4>
-                  <ul className="git-tab-commit-list">
-                    {group.items.map((commit) => (
-                      <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              {logHasMore && (
-                <button
-                  type="button"
-                  className="git-tab-load-more"
-                  disabled={logLoading}
-                  onClick={handleLoadMore}
-                >
-                  {logLoading ? 'Loading…' : 'Load more'}
-                </button>
-              )}
-            </section>
+            {tab === 'commits' && (
+              <section className="git-tab-log git-checkout-pad">
+                <h3 className="git-tab-log-heading">
+                  Commits on{' '}
+                  <span className="git-tab-branch">{status?.branch ?? 'this checkout'}</span>
+                </h3>
+                {logError && <div className="git-tab-error">{logError}</div>}
+                {commits.length === 0 && !logLoading && !logError && (
+                  <div className="git-tab-empty">No commits yet.</div>
+                )}
+                {groupByDay(commits).map((group) => (
+                  <div key={group.heading} className="git-tab-day">
+                    <h4 className="git-tab-day-heading">{group.heading}</h4>
+                    <ul className="git-tab-commit-list">
+                      {group.items.map((commit) => (
+                        <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} />
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+                {logHasMore && (
+                  <button
+                    type="button"
+                    className="git-tab-load-more"
+                    disabled={logLoading}
+                    onClick={handleLoadMore}
+                  >
+                    {logLoading ? 'Loading…' : 'Load more'}
+                  </button>
+                )}
+              </section>
+            )}
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-function SyncPills({ ahead, behind }: { ahead: number; behind: number }): React.JSX.Element {
-  if (ahead === 0 && behind === 0) return <span className="git-tab-pill">up to date</span>
-  return (
-    <>
-      {behind > 0 && <span className="git-tab-pill">{behind} behind</span>}
-      {ahead > 0 && <span className="git-tab-pill">{ahead} ahead</span>}
-    </>
-  )
-}
-
-function FileGroup({
-  title,
-  empty,
-  files,
-  busyPaths,
-  bulkBusy,
-  bulkLabel,
-  actionLabel,
-  onBulk,
-  onToggle
-}: {
-  title: string
-  empty: string
-  files: GitStatusFile[]
-  busyPaths: Set<string>
-  bulkBusy: boolean
-  bulkLabel: string
-  actionLabel: string
-  onBulk: () => void
-  onToggle: (path: string) => void
-}): React.JSX.Element {
-  // An empty list is one muted line, not a box with nothing in it.
-  if (files.length === 0) return <div className="git-tab-empty">{empty}</div>
-  return (
-    <div className="git-tab-file-group">
-      <div className="git-tab-file-group-header">
-        <span>
-          {title} ({files.length})
-        </span>
-        <button type="button" disabled={bulkBusy} onClick={onBulk}>
-          {bulkLabel}
-        </button>
-      </div>
-      {files.map((file) => (
-        <FileRow
-          key={file.path}
-          file={file}
-          busy={busyPaths.has(file.path)}
-          onToggle={() => onToggle(file.path)}
-          actionLabel={actionLabel}
-        />
-      ))}
     </div>
   )
 }
@@ -601,29 +725,17 @@ function CommitRow({
   )
 }
 
-function FileRow({
-  file,
-  busy,
-  onToggle,
-  actionLabel
-}: {
-  file: GitStatusFile
-  busy: boolean
-  onToggle: () => void
-  actionLabel: string
-}): React.JSX.Element {
-  return (
-    <div className="git-tab-file-row">
-      <span className="git-tab-file-status">{describeStatus(file)}</span>
-      <span className="git-tab-file-path">
-        {file.renamedFrom && (
-          <span className="git-tab-file-renamed-from">{file.renamedFrom} → </span>
-        )}
-        {file.path}
-      </span>
-      <button type="button" disabled={busy} onClick={onToggle}>
-        {actionLabel}
-      </button>
-    </div>
-  )
+/** git's one-letter code for a changed file: M, A, D, R, U, or ? for untracked. */
+function statusLetter(file: GitStatusFile): string {
+  const code = (file.staged ? file.index : file.worktree) || 'M'
+  return code === '?' ? 'U' : code
+}
+
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+function dirName(path: string): string {
+  const i = path.lastIndexOf('/')
+  return i > 0 ? path.slice(0, i) : ''
 }
