@@ -57,7 +57,9 @@ export default function Icon({
       strokeWidth={strokeWidth}
       color={color}
       className={className}
-      fill={filled ? 'currentColor' : undefined}
+      // Only when filled: passing fill={undefined} overrides the icon set's
+      // own fill="none" and paints every closed shape solid black.
+      {...(filled ? { fill: 'currentColor' } : {})}
       {...rest}
     />
   )

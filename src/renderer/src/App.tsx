@@ -41,6 +41,8 @@ import SessionTabs from './components/SessionTabs'
 import ScreenBoundary from './components/ScreenBoundary'
 import BacklogScreen, { type ComposerSeed } from './screens/BacklogScreen'
 import ArtifactsScreen from './screens/ArtifactsScreen'
+import ReviewScreen from './screens/ReviewScreen'
+import { useReviewQueue } from './state/useReviewQueue'
 import ArtifactsRail from './screens/ArtifactsRail'
 import { SidebarSlotContext } from './components/sidebarSlotContext'
 import { TicketDockContext } from './components/ticketDockContext'
@@ -324,6 +326,7 @@ function App(): React.JSX.Element {
   const { projects, refresh: refreshProjects } = useProjects()
   const { sessions, refresh: refreshSessions } = useSessions()
   const inbox = useInbox()
+  const reviewQueue = useReviewQueue(projects)
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
@@ -863,7 +866,7 @@ function App(): React.JSX.Element {
     registerShotScreen('project-detail-git-graph', async () => {
       await landOnProjectDetail('git')
       await new Promise((resolve) => setTimeout(resolve, 600))
-      ;[...document.querySelectorAll<HTMLButtonElement>('.git-tab-viewbar .cr-segmented__option')]
+      ;[...document.querySelectorAll<HTMLButtonElement>('[aria-label="How to show branches"] .cr-segmented__option')]
         .find((b) => b.textContent === 'Graph')
         ?.click()
       await new Promise((resolve) => setTimeout(resolve, 400))
@@ -1244,6 +1247,11 @@ function App(): React.JSX.Element {
       setPaletteOpen(false)
       setInboxOpen(true)
       await new Promise((r) => setTimeout(r, 600))
+    })
+    registerShotScreen('review', async () => {
+      setPaletteOpen(false)
+      setView('review')
+      await new Promise((r) => setTimeout(r, 2500))
     })
     registerShotScreen('artifacts', async () => {
       localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))
@@ -2915,6 +2923,23 @@ function App(): React.JSX.Element {
       setOpenSessionKey(null)
       setPaletteOpen(true)
     })
+    // The palette with a word typed that two messages of the Waiting session hold.
+    registerShotScreen('message-search', async () => {
+      setView('sessions')
+      setOpenSessionKey(null)
+      setPaletteOpen(true)
+      await new Promise((r) => setTimeout(r, 400))
+      const input = document.querySelector<HTMLInputElement>('.command-palette-input')
+      if (input) {
+        // React tracks the value itself, so set it the way the browser does.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          input,
+          'worktrees'
+        )
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await new Promise((r) => setTimeout(r, 1200))
+    })
     // Route through the theme controller (not a raw DOM attribute write) so
     // it doesn't race with ThemeProvider's own settings-driven effect.
     initShotListener((themeId) => theme.setTheme(themeId))
@@ -3080,9 +3105,11 @@ function App(): React.JSX.Element {
     help: () => setKeyboardHelpOpen((v) => !v),
     settings: () => setView('settings'),
     'move-down': () => {
+      if (view === 'review') return
       if (!stepPeek(1)) moveSessionFocus(1)
     },
     'move-up': () => {
+      if (view === 'review') return
       if (!stepPeek(-1)) moveSessionFocus(-1)
     }
   })
@@ -3104,6 +3131,7 @@ function App(): React.JSX.Element {
           onSelectView={handleSelectView}
           sessions={sessions}
           inboxUnread={inbox.view.unread}
+          reviewWaiting={reviewQueue.waiting}
           size={shellSize}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSettings={() => setView('settings')}
@@ -3255,6 +3283,8 @@ function App(): React.JSX.Element {
                         }}
                         pushToast={pushToast}
                       />
+                    ) : view === 'review' ? (
+                      <ReviewScreen queue={reviewQueue} pushToast={pushToast} />
                     ) : view === 'settings' ? (
                       <SettingsScreen theme={theme} onOpenSetup={() => setSetupOpen(true)} />
                     ) : view === 'gallery' ? (

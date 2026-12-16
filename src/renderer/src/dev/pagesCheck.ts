@@ -141,7 +141,9 @@ async function pickFromTitleMenu(label: string): Promise<boolean> {
 }
 
 export interface PagesCheckContext {
-  goTo: (view: 'home' | 'sessions' | 'backlog' | 'settings' | 'artifacts') => Promise<void>
+  goTo: (
+    view: 'home' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'review'
+  ) => Promise<void>
   /** Opens the Inbox tray over the current screen. */
   openInbox: () => Promise<void>
   openFirstSession: () => Promise<void>
@@ -2598,17 +2600,26 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           const questionHasDismiss = Boolean(
             rowOf('Waiting session')?.querySelector('button[aria-label="Dismiss"]')
           )
-          await click(
-            rowOf('Ready session')?.querySelector<HTMLElement>('button[aria-label="Dismiss"]') ??
+          // The refresh above can redraw the box just after it first shows, so the
+          // row is looked up fresh for the click, and once more if the first click
+          // landed on a row that was being replaced.
+          let foundDismiss = false
+          let dismissed = false
+          for (let attempt = 0; attempt < 2 && !dismissed; attempt++) {
+            await settle()
+            const button =
+              rowOf('Ready session')?.querySelector<HTMLElement>('button[aria-label="Dismiss"]') ??
               null
-          )
-          const dismissed = await until(() => !rowOf('Ready session'), 5000)
+            foundDismiss = foundDismiss || Boolean(button)
+            await click(button)
+            dismissed = await until(() => !rowOf('Ready session'), 3000)
+          }
           await check(
             'Dismiss takes a finished turn out of the box; a question has no Dismiss',
             dismissed && !questionHasDismiss,
-            $$('.projects-rail-needs-you-name')
+            `${$$('.projects-rail-needs-you-name')
               .map((n) => n.textContent ?? '')
-              .join(' | ')
+              .join(' | ')}; Dismiss button found: ${foundDismiss}`
           )
           const readyKey = (
             await api.invoke<{ key: string; record: { id: string } | null }[]>('sessions:list')
@@ -5478,6 +5489,142 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           `${(await saved()).length} saved`
         )
         // Sessions open in the terminal again for the sections after this one.
+        sessionStorage.setItem('cr-session-view', 'terminal')
+        await ctx.goTo('home')
+      }
+    },
+    // ---- Message search ----
+    // ⌘K finds what was said in any session, and opens the chat at that
+    // message. Tool output is never searched.
+    {
+      name: 'Message search',
+      run: async () => {
+        // The Waiting session has your "Clean up the worktrees whose branches
+        // have merged." The word "quokka" is only in a tool's output.
+        type Found = { total: number; hits: { sessionTitle: string; role: string }[] }
+        const search = (q: string): Promise<Found> => api.invoke<Found>('search:messages', q, 8)
+        const openPalette = async (): Promise<void> => {
+          await key('k', ['meta'])
+          await until(() => Boolean($('.command-palette-input')))
+        }
+        const closePalette = async (): Promise<void> => {
+          for (let i = 0; i < 3 && $('.command-palette-input'); i++) await key('Escape')
+        }
+        const section = (): HTMLElement | null => $('[data-palette-section="messages"]')
+        sessionStorage.setItem('cr-session-view', 'terminal')
+        await ctx.goTo('home')
+        await wait(400)
+
+        // Reading it straight from main first, so a miss below is told apart.
+        const found = await search('whose branches')
+        await check(
+          'main finds the message and names its session',
+          found.total >= 1 && found.hits.some((h) => h.sessionTitle === 'Waiting session'),
+          JSON.stringify(found)
+        )
+
+        await openPalette()
+        await typeText('whose branches')
+        await check(
+          'typing words from a message shows a Messages result with the session title',
+          await until(
+            () =>
+              ($('.command-palette-message-title')?.textContent ?? '') === 'Waiting session' &&
+              section()?.querySelector('.command-palette-heading')?.textContent?.trim() ===
+                'Messages',
+            3000
+          ),
+          $$('.command-palette-heading')
+            .map((h) => h.textContent?.trim())
+            .join(', ')
+        )
+        const row = (): HTMLElement | null => $('.command-palette-message')
+        await check(
+          'it says who said it and shows the snippet',
+          (row()?.querySelector('.command-palette-message-meta')?.textContent ?? '').startsWith(
+            'You'
+          ) &&
+            (row()?.querySelector('.command-palette-snippet')?.textContent ?? '').includes(
+              'Clean up'
+            ),
+          row()?.textContent ?? 'no row'
+        )
+        await check(
+          'the matched words are highlighted in the snippet',
+          [...(row()?.querySelectorAll('.command-palette-snippet-match') ?? [])]
+            .map((m) => m.textContent?.toLowerCase())
+            .join() === 'whose,branches',
+          row()?.innerHTML ?? ''
+        )
+
+        // Enter opens the session in Chat at that message.
+        for (
+          let i = 0;
+          i < 12 && !$('.command-palette-item-highlighted.command-palette-message');
+          i++
+        )
+          await key('ArrowDown')
+        await check(
+          'arrow keys reach the message',
+          Boolean($('.command-palette-item-highlighted.command-palette-message'))
+        )
+        await key('Enter')
+        const target = (): HTMLElement | null =>
+          $$<HTMLElement>('[data-chat-view] [data-chat-you][data-entry-id]').find((e) =>
+            (e.textContent ?? '').includes('whose branches')
+          ) ?? null
+        const inView = (el: HTMLElement | null): boolean => {
+          const sc = $<HTMLElement>('.cr-chat-scroll')
+          if (!el || !sc) return false
+          const r = el.getBoundingClientRect()
+          const s = sc.getBoundingClientRect()
+          return r.top >= s.top - 2 && r.bottom <= s.bottom + 2
+        }
+        await check(
+          'Enter opens that session in Chat with the message in view and lit',
+          await until(
+            () => inView(target()) && target()?.hasAttribute('data-flash') === true,
+            4000
+          ),
+          $('[data-chat-view]') ? 'chat open, message not lit' : 'chat did not open'
+        )
+        await check('the palette closed', !$('.command-palette-input'))
+
+        // A click does the same.
+        sessionStorage.setItem('cr-session-view', 'terminal')
+        await ctx.goTo('home')
+        await wait(400)
+        await openPalette()
+        await typeText('whose branches')
+        await until(() => Boolean(row()), 3000)
+        await click(row())
+        await check(
+          'clicking a message opens the chat at it',
+          await until(() => inView(target()), 4000),
+          $('[data-chat-view]') ? 'chat open, message not in view' : 'chat did not open'
+        )
+
+        // Words only in tool output find nothing; under 3 characters is not searched.
+        sessionStorage.setItem('cr-session-view', 'terminal')
+        await ctx.goTo('home')
+        await wait(400)
+        const tool = await search('quokka')
+        await check('main does not search tool output', tool.total === 0, JSON.stringify(tool))
+        await openPalette()
+        await typeText('quokka')
+        await wait(900)
+        await check('typing a word only in tool output shows no Messages section', !section())
+        await closePalette()
+        await openPalette()
+        const short = await search('wh')
+        await typeText('wh')
+        await wait(900)
+        await check(
+          'under 3 characters shows no Messages section',
+          !section() && short.total === 0 && short.hits.length === 0,
+          JSON.stringify(short)
+        )
+        await closePalette()
         sessionStorage.setItem('cr-session-view', 'terminal')
         await ctx.goTo('home')
       }
@@ -9267,7 +9414,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           filterBox.dispatchEvent(new Event('input', { bubbles: true }))
         }
         // Graph: every branch on one timeline; picking a row goes back to the list on it.
-        await click(byText('.git-tab-viewbar .cr-segmented__option', 'Graph'))
+        await click(byText('[aria-label="How to show branches"] .cr-segmented__option', 'Graph'))
         await until(() => Boolean($('.git-graph')), 3000)
         const graphRows = $$<HTMLElement>('[data-graph-branch]')
         if (graphRows.length === 0)
@@ -9315,6 +9462,186 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await until(() => Boolean($('.session-detail-header')), 6000),
           'no session header'
         )
+      }
+    },
+    // ---- Review queue: every session's changed files, one diff at a time ----
+    {
+      name: 'Review queue',
+      run: async () => {
+        const savedMarks = localStorage.getItem('cr.review.marks')
+        // The fixture has one changed file. Give the Ready session two more
+        // (tracked files, so they can be put back exactly), so the queue has
+        // two sessions and a session with more than one file.
+        const edited = ['README.md', 'docs-a.md']
+        const originals = new Map<string, string>()
+        for (const f of edited) {
+          const r = await api.invoke<{ ok: boolean; content?: string }>(
+            'files:read',
+            'fixture-project',
+            'fixture-rec-ready',
+            f
+          )
+          originals.set(f, r.content ?? '')
+          await api.invoke(
+            'files:write',
+            'fixture-project',
+            'fixture-rec-ready',
+            f,
+            `${r.content ?? ''}review check\n`
+          )
+        }
+        await ctx.goTo('review')
+        window.dispatchEvent(new Event('focus'))
+        await until(() => $$('[data-review-file]').length >= 2, 8000)
+        const nav = $$<HTMLElement>('[aria-label="Primary view"] button').find((b) =>
+          b.textContent?.trim().startsWith('Review')
+        )
+        await check(
+          'the top nav has Review with a count of files waiting',
+          /Review\s*\d+/.test(nav?.textContent ?? ''),
+          nav?.textContent ?? 'no Review button'
+        )
+        const groupIds = (): string[] =>
+          $$('[data-review-group]').map((g) => g.getAttribute('data-review-group') ?? '')
+        const files = (): HTMLElement[] => $$<HTMLElement>('[data-review-file]')
+        await check(
+          'the queue lists the sessions with changes and their files, with "looked at" counts',
+          groupIds().length >= 2 &&
+            files().length >= groupIds().length &&
+            $$('.review-group-sub').every((g) => /\d+ of \d+ looked at/.test(g.textContent ?? '')),
+          `${groupIds().length} groups, ${files().length} files`
+        )
+        const selectedIndex = (): number =>
+          files().findIndex((f) => f.hasAttribute('data-selected'))
+        await check(
+          'the first file is picked and its diff shows',
+          selectedIndex() === 0 &&
+            (await until(() => $$('.review-diff .diff-line').length > 0, 4000)),
+          `selected ${selectedIndex()}`
+        )
+        await click(files()[1].querySelector('button'))
+        await check(
+          'clicking a file shows its diff',
+          selectedIndex() === 1 && $$('.review-diff .diff-line').length > 0,
+          `selected ${selectedIndex()}, ${$$('.review-diff .diff-line').length} lines: ${$('.review-diff')?.textContent?.slice(0, 100) ?? ''}`
+        )
+        await key('k')
+        await check('K moves to the previous file', selectedIndex() === 0, `${selectedIndex()}`)
+        await key('j')
+        await check(
+          'J moves to the next file, across sessions',
+          selectedIndex() === 1,
+          `${selectedIndex()}`
+        )
+        await key('k')
+
+        // A comment is queued, sent as one message, and the queue empties.
+        // The text has a J in it: typing it must not move the file.
+        await click($('[data-review-comment]'))
+        await until(() => Boolean($('.review-compose-text')), 2000)
+        await check(
+          'Comment to Claude opens a text box',
+          document.activeElement === $('.review-compose-text'),
+          document.activeElement?.tagName ?? ''
+        )
+        await typeText('just rename it')
+        await check(
+          'J typed into the comment box does not move the file',
+          selectedIndex() === 0 &&
+            ($('.review-compose-text') as HTMLTextAreaElement).value === 'just rename it',
+          `${selectedIndex()}`
+        )
+        await click($('[data-review-queue-comment]'))
+        await until(() => Boolean($('[data-review-send]')), 2000)
+        await check(
+          'an added comment waits on its session: "Send 1 comment"',
+          $('[data-review-send]')?.textContent?.trim() === 'Send 1 comment',
+          $('[data-review-send]')?.textContent ?? 'no send button'
+        )
+        // Sending to a stopped session resumes it first, which the fixture's
+        // fake agent never finishes. Give the Working session a running
+        // program in its pane (a sleep), so the message is typed straight in.
+        const live = (await api.invoke('sessions:list')) as Array<{
+          record: { title: string } | null
+          tmux: { sessionName: string; paneId: string } | null
+        }>
+        const pane = live.find((x) => x.record?.title === 'Working session')?.tmux
+        if (pane) {
+          await api.invoke('terminal:attach', pane.sessionName, pane.paneId, 0)
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, 'sleep 120\r')
+          await wait(1200)
+        }
+        await click($('[data-review-send]'))
+        await check(
+          'Send delivers the comments and the queue drops to 0',
+          await until(() => !$('[data-review-send]'), 15000),
+          `send button: ${$<HTMLButtonElement>('[data-review-send]')?.disabled ?? 'gone'}; toasts: ` +
+            $$('.toast')
+              .map((t) => t.textContent)
+              .join(' | ')
+        )
+
+        // Looks good marks the file and moves on. A session with every file
+        // marked offers Commit and push and Open pull request, and no other does.
+        const ship = (id: string, kind: string): boolean =>
+          Boolean($(`[data-review-group="${id}"] [data-review-${kind}]`))
+        const allMarked = (id: string): boolean =>
+          $$(`[data-review-group="${id}"] [data-review-file]`).every((f) =>
+            f.hasAttribute('data-marked')
+          )
+        await check(
+          'no session offers Commit and push before its files are marked',
+          groupIds().every((id) => !ship(id, 'commit') && !ship(id, 'pr'))
+        )
+        await click($('[data-review-good]'))
+        await check(
+          'Looks good marks the file and moves on to the next',
+          files()[0].hasAttribute('data-marked') && selectedIndex() === 1,
+          `selected ${selectedIndex()}`
+        )
+        let guard = files().length + 2
+        while (guard-- > 0 && files().some((f) => !f.hasAttribute('data-marked'))) {
+          await click(
+            files()
+              .find((f) => !f.hasAttribute('data-marked'))
+              ?.querySelector('button')
+          )
+          await click($('[data-review-good]'))
+        }
+        await check(
+          'a session with every file marked offers Commit and push and Open pull request',
+          groupIds().every((id) => allMarked(id) && ship(id, 'commit') && ship(id, 'pr')),
+          groupIds()
+            .map((id) => `${allMarked(id)}/${ship(id, 'commit')}/${ship(id, 'pr')}`)
+            .join(' ')
+        )
+        const navWords = (): string =>
+          $$<HTMLElement>('[aria-label="Primary view"] button')
+            .find((b) => b.textContent?.trim().startsWith('Review'))
+            ?.textContent?.trim() ?? ''
+        await check(
+          'the nav count is gone once every file is marked',
+          await until(() => !/\d/.test(navWords()), 2000),
+          navWords()
+        )
+        // Put the marks back as they were.
+        guard = files().length + 2
+        while (guard-- > 0 && files().some((f) => f.hasAttribute('data-marked'))) {
+          await click(
+            files()
+              .find((f) => f.hasAttribute('data-marked'))
+              ?.querySelector('button')
+          )
+          await click($('[data-review-good]'))
+        }
+        if (pane) {
+          await api.invoke('terminal:input', pane.sessionName, pane.paneId, '\x03')
+          await api.invoke('terminal:detach', pane.sessionName, pane.paneId)
+        }
+        for (const [f, content] of originals)
+          await api.invoke('files:write', 'fixture-project', 'fixture-rec-ready', f, content)
+        if (savedMarks === null) localStorage.removeItem('cr.review.marks')
+        else localStorage.setItem('cr.review.marks', savedMarks)
       }
     },
     // ---- Ship ticks ----
@@ -9875,32 +10202,73 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           String(document.activeElement?.className)
         )
 
-        // Activity: one lane per running session, with a time axis.
+        // Activity: lanes with stretches and marks on a time axis, quiet sessions folded.
         const count = tiles().length
         await click(byText('.cr-grid-topbar [role="tab"]', 'Activity'))
         await until(() => Boolean($('.cr-lane')), 3000)
         await wait(800)
+        const quietButton = (): HTMLElement | null => $('.cr-lanes-quiet')
+        const quietCount = (): number => parseInt(quietButton()?.textContent ?? '0', 10) || 0
         const lanes = $$('.cr-lane')
-        const axis = $$('.cr-lanes-tick').map((t) => t.textContent?.trim())
+        const axis = $$('.cr-lanes-tick').map((t) => t.textContent?.trim() ?? '')
         await check(
-          'Activity shows one lane per running session',
-          lanes.length === count && !$('.cr-grid-tile'),
-          `${lanes.length} lanes, ${count} tiles`
+          'Activity shows a lane for each session with something in the window, and folds the rest',
+          lanes.length + quietCount() === count && lanes.length >= 3 && !$('.cr-grid-tile'),
+          `${lanes.length} lanes, ${quietCount()} quiet, ${count} tiles`
         )
         await check(
-          'Activity has a time axis from -60m to now, every 15 minutes',
-          axis.join(' ') === '-60m -45m -30m -15m now',
+          'Activity has a time axis of clock labels ending at "now"',
+          axis.length >= 4 &&
+            axis[axis.length - 1] === 'now' &&
+            axis.slice(0, -1).every((t) => /^\d\d:\d\d/.test(t)),
           axis.join(' ')
+        )
+        const windowTabs = $$('[aria-label="Time window"] [role="tab"]').map((t) =>
+          t.textContent?.trim()
+        )
+        await check(
+          'a window switch offers 15 min, 1 hour, 4 hours and Today, on 1 hour at first',
+          windowTabs.join('|') === '15 min|1 hour|4 hours|Today' &&
+            $('[aria-label="Time window"] [aria-selected="true"]')?.textContent === '1 hour',
+          windowTabs.join('|')
+        )
+        const barKinds = [...new Set($$('.cr-lane .cr-lane-bar').map((m) => m.dataset.kind))]
+        await check(
+          'a session with tool calls draws stretches: reading, editing and running',
+          barKinds.length === 3,
+          barKinds.join(',')
         )
         const markKinds = [...new Set($$('.cr-lane .cr-lane-mark').map((m) => m.dataset.kind))]
         await check(
-          'lanes carry marks of more than one kind',
-          markKinds.length >= 2,
+          'marks show a failed command, a passed check and a commit',
+          ['failed', 'passed', 'commit'].every((k) => markKinds.includes(k)),
           markKinds.join(',')
         )
-        const mark = $$('.cr-lane .cr-lane-mark')[0]
-        if (mark) {
-          const r = mark.getBoundingClientRect()
+        const laneFor = (title: string): HTMLElement | undefined =>
+          $$('.cr-lane').find((l) => l.querySelector('.cr-lane-title')?.textContent === title)
+        const nowText = (title: string): string =>
+          laneFor(title)?.querySelector('.cr-lane-now')?.textContent?.trim() ?? 'no lane'
+        await check(
+          '"Right now" says in words what each session is doing',
+          /^(Running|Editing|Reading) /.test(nowText('Working session')) &&
+            /^Stopped at \d\d:\d\d.* after 2 failed runs$/.test(nowText('Errored session')) &&
+            /^Waiting \d+ min: ./.test(nowText('Waiting session')),
+          `${nowText('Working session')} | ${nowText('Errored session')} | ${nowText('Waiting session')}`
+        )
+        const laneTitles = $$('.cr-lane .cr-lane-title').map((t) => t.textContent)
+        await check(
+          'sessions that need you come before working ones, and done ones come last',
+          laneTitles.indexOf('Waiting session') < laneTitles.indexOf('Working session') &&
+            laneTitles.indexOf('Working session') < laneTitles.indexOf('Done session'),
+          laneTitles.join(',')
+        )
+        // A bar whose middle is not covered by a mark.
+        const bar = $$('.cr-lane .cr-lane-bar').find((b) => {
+          const r = b.getBoundingClientRect()
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b
+        })
+        if (bar) {
+          const r = bar.getBoundingClientRect()
           await input({
             type: 'mouseMove',
             x: Math.round(r.left + r.width / 2),
@@ -9909,12 +10277,50 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           await until(() => Boolean($('.cr-lane-tip')), 1500)
         }
         await check(
-          'hovering a mark shows its kind and time',
-          /(Tool call|Edit|Reply|Your prompt|Question)\s*\d/.test(
-            $('.cr-lane-tip')?.textContent ?? ''
-          ),
+          'hovering a stretch shows its kind, its time range and at most four files',
+          /^(Reading|Editing|Running commands)/.test($('.cr-lane-tip')?.textContent ?? '') &&
+            /\d\d:\d\d/.test($('.cr-lane-tip')?.textContent ?? '') &&
+            $$('.cr-lane-tip-line').length <= 5,
           $('.cr-lane-tip')?.textContent ?? 'no tooltip'
         )
+        // The quiet fold opens and closes.
+        const before = $$('.cr-lane').length
+        await click(quietButton())
+        await check(
+          'the quiet-sessions row expands to show those sessions',
+          await until(() => $$('.cr-lane').length === before + quietCount(), 1500),
+          `${before} then ${$$('.cr-lane').length}`
+        )
+        await click(quietButton())
+        await check(
+          'clicking it again folds them away',
+          await until(() => $$('.cr-lane').length === before, 1500)
+        )
+        // The window switch changes the axis and is remembered.
+        const axisBefore = $$('.cr-lanes-tick')
+          .map((t) => t.textContent)
+          .join(' ')
+        await click(byText('[aria-label="Time window"] [role="tab"]', '15 min'))
+        await until(
+          () =>
+            $$('.cr-lanes-tick')
+              .map((t) => t.textContent)
+              .join(' ') !== axisBefore,
+          3000
+        )
+        await wait(300)
+        await check(
+          'choosing 15 min redraws the axis and the choice is remembered',
+          localStorage.getItem('lanes-window') === '"15m"' &&
+            $$('.cr-lanes-tick')
+              .map((t) => t.textContent)
+              .join(' ') !== axisBefore,
+          $$('.cr-lanes-tick')
+            .map((t) => t.textContent)
+            .join(' ')
+        )
+        await click(byText('[aria-label="Time window"] [role="tab"]', '1 hour'))
+        await wait(500)
         await check(
           'the layout choice is remembered',
           localStorage.getItem('grid-layout') === '"activity"'
@@ -10573,6 +10979,22 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
       run: async () => {
         await ctx.goTo('home')
         await wait(400)
+        {
+          // Outline icons stay outlines. An icon prop once passed fill={undefined},
+          // which overrode the icon set's fill="none" and filled the inbox tray black.
+          const solid = $$('svg.lucide').filter((svg) => {
+            const fill = svg.getAttribute('fill')
+            return fill !== 'none' && fill !== 'currentColor'
+          })
+          await check(
+            'every icon on screen is an outline unless it is meant to be filled',
+            solid.length === 0,
+            solid
+              .map((svg) => svg.getAttribute('class') ?? 'svg')
+              .slice(0, 4)
+              .join(', ')
+          )
+        }
         {
           // The running count is every live agent, not only those mid-turn: it
           // once read "No active sessions" while several waited on you.

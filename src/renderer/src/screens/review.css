@@ -1,0 +1,150 @@
+/* The Review screen: one queue across every session. The panel, file rows
+   and diff are the Git tab's own (GitTab.css); only what differs lives here. */
+
+.review-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-8) var(--space-16) 0;
+}
+
+.review-screen > .cr-empty-state {
+  margin: auto;
+}
+
+.review-panel {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  /* Flush with the page, like the Git tab: no card around the whole screen. */
+  background: transparent;
+  border-radius: 0;
+}
+
+.review-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.review-head .git-checkout-name {
+  flex: 1 1 200px;
+}
+
+.review-keys {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.review-key {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  text-align: center;
+  margin-left: var(--space-4);
+}
+
+.review-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.review-side {
+  flex: 0 0 320px;
+  max-width: none;
+  gap: var(--space-16);
+  overflow-y: auto;
+}
+
+.review-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.review-group-head {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-8);
+}
+
+.review-group-title {
+  font-size: var(--text-label-size);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-group-sub {
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+}
+
+.review-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+}
+
+.review-file-mark {
+  flex: none;
+  color: var(--status-done);
+}
+
+.review-file-comments {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+}
+
+.git-changes-file[data-marked] .git-changes-base {
+  color: var(--text-muted);
+}
+
+.review-diff {
+  flex: 1 1 auto;
+}
+
+.review-compose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.review-compose-text {
+  min-height: 72px;
+  padding: var(--space-8) var(--space-12);
+}
+
+.review-compose-actions {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.review-comment {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}

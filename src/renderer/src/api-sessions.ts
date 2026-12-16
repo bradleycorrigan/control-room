@@ -89,6 +89,16 @@ export function commitAndPushSessionFiles(
   return window.api.invoke<ShipResult>('sessions:commitPush', id, paths, message)
 }
 
+/** Pushes the session's branch and opens a pull request for it. */
+export function openSessionPullRequest(
+  id: string,
+  title: string,
+  body: string,
+  draft: boolean
+): Promise<ShipResult> {
+  return window.api.invoke<ShipResult>('sessions:ship', id, title, body, draft)
+}
+
 /** Takes a draft pull request out of draft: the branch's own by number, any other by URL. */
 export function markPullRequestReady(id: string, pr: number | string): Promise<ShipResult> {
   return window.api.invoke<ShipResult>('sessions:prReady', id, pr)

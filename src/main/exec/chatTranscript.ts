@@ -308,7 +308,7 @@ export class ChatParser {
   }
 
   /** Everything so far, including a last line with no newline after it yet. */
-  entries(): ChatEntry[] {
+  entries(whole = false): ChatEntry[] {
     if (this.partial.trim()) {
       const before = this.out.length
       const saved = this.partial
@@ -316,6 +316,8 @@ export class ChatParser {
       // A complete line just lacking its newline: keep it, and don't parse it twice.
       if (this.out.length !== before) this.partial = ''
     }
+    // `whole` is for message search, which wants every message, not the chat's window.
+    if (whole) return this.out.slice()
     if (this.out.length - this.start > MAX_ENTRIES + TRIM_STEP)
       this.start = this.out.length - MAX_ENTRIES
     return this.out.slice(this.start)

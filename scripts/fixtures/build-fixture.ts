@@ -1083,7 +1083,7 @@ claudeSaidMore('fixture-errored', [
       message: {
         role: 'user',
         content: [
-          { type: 'tool_result', tool_use_id: 'toolu_chat_1', content: 'ok' },
+          { type: 'tool_result', tool_use_id: 'toolu_chat_1', content: 'quokka-listing-output' },
           { type: 'tool_result', tool_use_id: 'toolu_chat_2', content: 'ok', is_error: true },
           { type: 'tool_result', tool_use_id: 'toolu_chat_3', content: 'ok' },
           { type: 'tool_result', tool_use_id: 'toolu_chat_4', content: 'ok' }
@@ -1172,7 +1172,14 @@ for (const [sid, toolMinutes, editMinutes] of [
       timestamp: new Date(now - min * 60_000).toISOString(),
       message: {
         role: 'assistant',
-        content: [{ type: 'tool_use', id: `toolu_lane_${min}`, name, input: {} }]
+        content: [
+          {
+            type: 'tool_use',
+            id: `toolu_lane_${min}`,
+            name,
+            input: name === 'Edit' ? { file_path: '/fixture/src/app.ts' } : { command: 'ls src' }
+          }
+        ]
       }
     })
   const lines = [
@@ -1180,6 +1187,51 @@ for (const [sid, toolMinutes, editMinutes] of [
     ...editMinutes.map((m) => line(m, 'Edit'))
   ]
   appendFileSync(join(cliProjectDir, `${sid}.jsonl`), lines.join('\n') + '\n')
+}
+
+// Richer activity for two lanes: a run of Reads 20 seconds apart (one stretch),
+// a failed and then a passing check, and a commit, each with the result the
+// transcript carries back; and two failed runs on the errored session. Tool
+// calls and results only, so no words land in the chat view.
+{
+  const stamp = (min: number): string => new Date(now - min * 60_000).toISOString()
+  const call = (min: number, id: string, name: string, input: Record<string, unknown>): string =>
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: stamp(min),
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] }
+    })
+  const result = (min: number, id: string, text: string, isError: boolean): string =>
+    JSON.stringify({
+      type: 'user',
+      timestamp: stamp(min),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: isError }]
+      }
+    })
+  const working = [
+    call(40, 'toolu_lane_r1', 'Read', { file_path: '/fixture/src/app.ts' }),
+    result(39.9, 'toolu_lane_r1', 'ok', false),
+    call(39.67, 'toolu_lane_r2', 'Grep', { pattern: 'startSession' }),
+    result(39.6, 'toolu_lane_r2', 'ok', false),
+    call(39.33, 'toolu_lane_r3', 'Read', { file_path: '/fixture/src/lib/util.ts' }),
+    result(39.3, 'toolu_lane_r3', 'ok', false),
+    call(20.5, 'toolu_lane_g1', 'Bash', { command: 'npm run gate' }),
+    result(20, 'toolu_lane_g1', 'Exit code 1\nFAIL one check', true),
+    call(16.5, 'toolu_lane_g2', 'Bash', { command: 'npm run gate' }),
+    result(16.2, 'toolu_lane_g2', 'PASS', false),
+    call(15.5, 'toolu_lane_c1', 'Bash', { command: 'git commit -m "Fix the check"' }),
+    result(15.4, 'toolu_lane_c1', '[branch abc1234] Fix the check', false)
+  ]
+  appendFileSync(join(cliProjectDir, 'fixture-working.jsonl'), working.join('\n') + '\n')
+  const errored = [
+    call(12, 'toolu_lane_e1', 'Bash', { command: 'npm test' }),
+    result(11.8, 'toolu_lane_e1', 'Exit code 1\nFAIL', true),
+    call(10, 'toolu_lane_e2', 'Bash', { command: 'npm test' }),
+    result(9.8, 'toolu_lane_e2', 'Exit code 1\nFAIL', true)
+  ]
+  appendFileSync(join(cliProjectDir, 'fixture-errored.jsonl'), errored.join('\n') + '\n')
 }
 
 // Claude's prompt history, for the Projects heat map: prompts typed in the

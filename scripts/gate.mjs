@@ -325,6 +325,7 @@ const PAGE_SHARDS = [
     'Scrolling a full-screen agent',
     'Chat view',
     'Saved messages',
+    'Message search',
     'Command palette and title bar',
     'Ticket panel fields',
     'Ticket sidebar'
@@ -338,6 +339,7 @@ const PAGE_SHARDS = [
     'Projects tidy',
     'Rules tab',
     'Git tab',
+    'Review queue',
     'Skills: sections',
     'Files: find',
     'Pull requests opened in another repo',

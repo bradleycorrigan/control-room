@@ -1369,11 +1369,12 @@ export function getFileAtBase(
   return window.api.invoke<string | null>('session:fileAtBase', sessionId, base, path)
 }
 
-/** Marks from the last hour for each Claude session id, for the grid's Activity lanes. */
+/** Events inside the last `windowMs` for each Claude session id, for the grid's Activity lanes. */
 export function getSessionActivity(
-  claudeSessionIds: string[]
+  claudeSessionIds: string[],
+  windowMs: number
 ): Promise<Record<string, import('../../main/exec/activityEvents').ActivityEvent[]>> {
-  return window.api.invoke('sessions:activity', claudeSessionIds)
+  return window.api.invoke('sessions:activity', claudeSessionIds, windowMs)
 }
 
 // ---------------------------------------------------------------------------

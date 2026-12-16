@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession, Project } from '../../../main/store/types'
 import { allThemes } from '../theme/themes'
-import { findTicket, listCheckoutBranches, type CheckoutBranch } from '../api-palette'
+import {
+  findTicket,
+  listCheckoutBranches,
+  searchMessages,
+  type CheckoutBranch,
+  type MessageHit,
+  type MessageSearchResult
+} from '../api-palette'
+import { jumpWhenOpened } from '../state/savedMessages'
 import { getJiraStatus, listWorktreePullRequests } from '../api'
 import { getAllSessionPrNumbers } from '../api-sessions'
 import { useEditorName } from '../state/useEditorName'
@@ -41,7 +49,8 @@ interface Props {
   onSelectBranch: (projectId: string, branch: string) => void
 }
 
-type SectionId = 'tickets' | 'tabs' | 'sessions' | 'projects' | 'commands' | 'branches' | 'themes'
+type SectionId =
+  'tickets' | 'tabs' | 'sessions' | 'projects' | 'commands' | 'branches' | 'messages' | 'themes'
 
 // The order the groups appear in. A resolved ticket is the most deliberate
 // match there is, so it leads; branches need 3+ characters, so they trail.
@@ -52,6 +61,7 @@ const SECTIONS: Array<{ id: SectionId; title: string }> = [
   { id: 'projects', title: 'Projects' },
   { id: 'commands', title: 'Commands' },
   { id: 'branches', title: 'Branches' },
+  { id: 'messages', title: 'Messages' },
   { id: 'themes', title: 'Themes' }
 ]
 
@@ -69,6 +79,8 @@ interface PaletteItem {
   shortcut?: string
   /** Choosing it opens something inside the palette, so the palette stays open. */
   stay?: boolean
+  /** A message that matched: drawn as a title line over a snippet. */
+  message?: MessageHit
   run: () => void
 }
 
@@ -92,6 +104,34 @@ function ticketKeyIn(text: string, knownProjects: Set<string>): string | null {
 }
 
 const MIN_BRANCH_QUERY = 3
+const MIN_MESSAGE_QUERY = 3
+/** Messages shown under the heading; the rest are behind "Show all". */
+const MESSAGES_SHOWN = 8
+/** The most messages asked for, which "Show all" lists. */
+const MESSAGES_ASKED = 100
+/** Searches repeated while transcripts are still being read. */
+const MESSAGE_RETRIES = 20
+
+/** The day a message was said, the way a person says it: Today, Tuesday, 12 Dec. */
+function messageDay(at: string | null, now: number = Date.now()): string {
+  const ts = at ? Date.parse(at) : NaN
+  if (Number.isNaN(ts)) return ''
+  const d = new Date(ts)
+  const n = new Date(now)
+  const days = Math.round(
+    (Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) -
+      Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) /
+      86_400_000
+  )
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days <= 6) return d.toLocaleDateString('en-GB', { weekday: 'long' })
+  return d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' })
+  })
+}
 
 export default function CommandPalette({
   open,
@@ -122,6 +162,8 @@ export default function CommandPalette({
   const [highlighted, setHighlighted] = useState(0)
   // "Change theme…" swaps the list for the themes, inside the palette.
   const [themeMode, setThemeMode] = useState(false)
+  // "Show all" under Messages swaps the list for every message that matched.
+  const [messagesMode, setMessagesMode] = useState(false)
   // Branch listings still on their way, one per project.
   const [branchesPending, setBranchesPending] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -150,6 +192,12 @@ export default function CommandPalette({
     result: Awaited<ReturnType<typeof findTicket>> | null
   } | null>(null)
 
+  // What was said, found for the query it was searched with.
+  const [messageSearch, setMessageSearch] = useState<{
+    query: string
+    result: MessageSearchResult
+  } | null>(null)
+
   // Reset to a clean slate every time the dialog transitions from closed to
   // open — adjusting state during render (React's own pattern for "reset
   // state when a prop changes") rather than in an effect, so it can't
@@ -162,6 +210,8 @@ export default function CommandPalette({
       setQuery('')
       setHighlighted(0)
       setThemeMode(false)
+      setMessagesMode(false)
+      setMessageSearch(null)
       setBranchesPending(0)
       setFocusAsk((n) => n + 1)
       setBranchCache([])
@@ -221,8 +271,9 @@ export default function CommandPalette({
     if (focusAsk) branchFetchStarted.current = false
   }, [focusAsk])
 
-  const commandsOnly = !themeMode && query.startsWith('>')
+  const commandsOnly = !themeMode && !messagesMode && query.startsWith('>')
   const searchTerm = commandsOnly ? query.slice(1).trim() : query.trim()
+  const wantMessages = !commandsOnly && !themeMode && searchTerm.length >= MIN_MESSAGE_QUERY
   const ticketKey = !commandsOnly ? ticketKeyIn(searchTerm, knownProjects) : null
 
   // Fetched once when the dialog opens — the project keys Jira is configured
@@ -263,6 +314,38 @@ export default function CommandPalette({
       clearTimeout(timer)
     }
   }, [ticketKey])
+
+  // Messages: asked for once typing settles (debounced like the ticket lookup).
+  // Main reads transcripts it hasn't seen in the background; while some are
+  // unread the answer says so, and this asks again until they are.
+  const [messageTries, setMessageTries] = useState(0)
+  const [prevMessageQuery, setPrevMessageQuery] = useState(searchTerm)
+  if (searchTerm !== prevMessageQuery) {
+    setPrevMessageQuery(searchTerm)
+    setMessageTries(0)
+  }
+  useEffect(() => {
+    if (!open || !wantMessages) return
+    let live = true
+    const timer = setTimeout(
+      () => {
+        void searchMessages(searchTerm, MESSAGES_ASKED)
+          .then((result) => {
+            if (!live) return
+            setMessageSearch({ query: searchTerm, result })
+            if (!result.complete && messageTries < MESSAGE_RETRIES) setMessageTries((n) => n + 1)
+          })
+          .catch(() => {
+            if (live) setMessageSearch(null)
+          })
+      },
+      messageTries === 0 ? 150 : 400
+    )
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [open, wantMessages, searchTerm, messageTries])
 
   const editor = useEditorName()
 
@@ -333,6 +416,47 @@ export default function CommandPalette({
         run: () => onSelectBranch(entry.projectId, entry.branch.name)
       }))
   }, [commandsOnly, searchTerm, branchCache, onSelectBranch])
+
+  // Messages that matched this exact query. Choosing one opens its session in
+  // Chat at that message, as Open in session does on the Saved messages page.
+  const messageHits = useMemo<MessageHit[]>(
+    () => (wantMessages && messageSearch?.query === searchTerm ? messageSearch.result.hits : []),
+    [wantMessages, messageSearch, searchTerm]
+  )
+  const messageTotal =
+    wantMessages && messageSearch?.query === searchTerm ? messageSearch.result.total : 0
+  const messageItems = useMemo<PaletteItem[]>(() => {
+    const rows: PaletteItem[] = (
+      messagesMode ? messageHits : messageHits.slice(0, MESSAGES_SHOWN)
+    ).map((hit) => ({
+      id: `message:${hit.sessionId}:${hit.entryId}`,
+      section: 'messages' as const,
+      label: hit.sessionTitle,
+      searchText: hit.snippet.text,
+      message: hit,
+      run: () => {
+        jumpWhenOpened(hit.claudeSessionId, hit.entryId)
+        onSelectSession(`record:${hit.sessionId}`)
+      }
+    }))
+    if (!messagesMode && messageTotal > MESSAGES_SHOWN)
+      rows.push({
+        id: 'messages:all',
+        section: 'messages',
+        label:
+          messageTotal <= MESSAGES_ASKED
+            ? `Show all ${messageTotal}`
+            : `Show ${MESSAGES_ASKED} of ${messageTotal}`,
+        searchText: '',
+        stay: true,
+        run: () => {
+          setMessagesMode(true)
+          setHighlighted(0)
+          setFocusAsk((n) => n + 1)
+        }
+      })
+    return rows
+  }, [messagesMode, messageHits, messageTotal, onSelectSession])
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = []
@@ -523,11 +647,12 @@ export default function CommandPalette({
 
   // Grouped under headings in a fixed order; best match first inside each.
   const results = useMemo(() => {
+    if (messagesMode) return messageItems
     const all = themeMode
       ? filtered
-      : [...(ticketItem ? [ticketItem] : []), ...filtered, ...branchItems]
+      : [...(ticketItem ? [ticketItem] : []), ...filtered, ...branchItems, ...messageItems]
     return SECTIONS.flatMap((sec) => all.filter((item) => item.section === sec.id))
-  }, [themeMode, ticketItem, filtered, branchItems])
+  }, [messagesMode, messageItems, themeMode, ticketItem, filtered, branchItems])
 
   // A lookup still running shows its heading with a spinner, so a pause reads
   // as "looking" rather than "nothing there".
@@ -535,7 +660,9 @@ export default function CommandPalette({
     ? {}
     : {
         tickets: Boolean(ticketKey) && ticketLookup?.key !== ticketKey,
-        branches: startBranchFetch && branchesPending > 0
+        branches: startBranchFetch && branchesPending > 0,
+        messages:
+          wantMessages && (messageSearch?.query !== searchTerm || !messageSearch.result.complete)
       }
 
   const [prevQuery, setPrevQuery] = useState(query)
@@ -593,6 +720,11 @@ export default function CommandPalette({
         setQuery('')
         return
       }
+      // And out of the full message list, back to the search it came from.
+      if (messagesMode) {
+        setMessagesMode(false)
+        return
+      }
       onClose()
       return
     }
@@ -631,9 +763,11 @@ export default function CommandPalette({
           placeholder={
             themeMode
               ? 'Change theme…'
-              : commandsOnly
-                ? 'Commands…'
-                : 'Search sessions and projects, or type > for commands'
+              : messagesMode
+                ? 'Search messages…'
+                : commandsOnly
+                  ? 'Commands…'
+                  : 'Search sessions and projects, or type > for commands'
           }
         />
         <div className="command-palette-list" role="listbox">
@@ -664,7 +798,8 @@ export default function CommandPalette({
                     type="button"
                     role="option"
                     aria-selected={index === highlighted}
-                    className={`command-palette-item${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
+                    data-palette-message={item.message ? item.message.entryId : undefined}
+                    className={`command-palette-item${item.message ? ' command-palette-message' : ''}${index === highlighted ? ' command-palette-item-highlighted' : ''}`}
                     // Only a pointer that really moved takes the highlight.
                     // Enter fires when the list scrolls under a resting
                     // pointer, and the browser sends a move without any
@@ -679,9 +814,13 @@ export default function CommandPalette({
                     }}
                     onClick={() => runItem(item)}
                   >
-                    <span className="command-palette-item-label">
-                      <Emphasised label={item.label} query={searchTerm} />
-                    </span>
+                    {item.message ? (
+                      <MessageRow hit={item.message} />
+                    ) : (
+                      <span className="command-palette-item-label">
+                        <Emphasised label={item.label} query={searchTerm} />
+                      </span>
+                    )}
                     {item.sublabel && (
                       <span className="command-palette-item-sublabel">{item.sublabel}</span>
                     )}
@@ -721,5 +860,33 @@ function Emphasised({ label, query }: { label: string; query: string }): React.J
         )
       )}
     </>
+  )
+}
+
+/** A message that matched: its session, who said it and when, over a snippet with the words marked. */
+function MessageRow({ hit }: { hit: MessageHit }): React.JSX.Element {
+  const { text, ranges } = hit.snippet
+  const day = messageDay(hit.at)
+  return (
+    <span className="command-palette-message-body">
+      <span className="command-palette-message-head">
+        <span className="command-palette-message-title">{hit.sessionTitle}</span>
+        <span className="command-palette-message-meta">
+          {hit.role === 'user' ? 'You' : 'Claude'}
+          {day ? ` · ${day}` : ''}
+        </span>
+      </span>
+      <span className="command-palette-snippet">
+        {splitByRanges(text, ranges).map((part, i) =>
+          part.match ? (
+            <mark key={i} className="command-palette-snippet-match">
+              {part.text}
+            </mark>
+          ) : (
+            <span key={i}>{part.text}</span>
+          )
+        )}
+      </span>
+    </span>
   )
 }

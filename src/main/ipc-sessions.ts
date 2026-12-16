@@ -361,10 +361,13 @@ export function registerSessionsIpc(): void {
     return record ? lastAssistantMessage(record.claudeSessionId) : null
   })
 
-  // The grid's Activity lanes: marks from the last hour for each session,
-  // read from the tail of its transcript. One call for every visible session.
-  ipcMain.handle('sessions:activity', (_evt, claudeSessionIds: string[]) =>
-    readSessionActivity(Array.isArray(claudeSessionIds) ? claudeSessionIds : [])
+  // The grid's Activity lanes: events inside the chosen window for each
+  // session, read from the tail of its transcript. One call for every visible session.
+  ipcMain.handle('sessions:activity', (_evt, claudeSessionIds: string[], windowMs?: number) =>
+    readSessionActivity(
+      Array.isArray(claudeSessionIds) ? claudeSessionIds : [],
+      typeof windowMs === 'number' ? windowMs : undefined
+    )
   )
 
   // Suggest a title: what the session asked and its latest reply, no git or

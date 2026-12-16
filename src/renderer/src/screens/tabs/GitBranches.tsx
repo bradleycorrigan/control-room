@@ -29,6 +29,8 @@ interface ListProps {
   canShow: (sessionId: string) => boolean
   onPick: (pick: CheckoutPick) => void
   onOpenSession?: (sessionId: string) => void
+  /** Drawn beside the filter: the List/Graph switch. */
+  beside?: React.ReactNode
 }
 
 /** The left-hand list: the project checkout, then branches grouped by what they need. */
@@ -39,7 +41,8 @@ export function BranchList({
   projectChanged,
   canShow,
   onPick,
-  onOpenSession
+  onOpenSession,
+  beside
 }: ListProps): React.JSX.Element {
   const [filter, setFilter] = useState('')
   const [showQuiet, setShowQuiet] = useState(false)
@@ -50,13 +53,17 @@ export function BranchList({
 
   return (
     <aside className="git-branches" aria-label="Session branches">
-      <Input
-        className="git-branches-filter"
-        placeholder={`Filter ${branches?.length ?? ''} branches`.replace('  ', ' ')}
-        aria-label="Filter branches"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-      />
+      <div className="git-branches-top">
+        <Input
+          className="git-branches-filter"
+          placeholder="Filter"
+          title={`Filter ${branches?.length ?? 0} branches by session or branch name`}
+          aria-label="Filter branches"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        {beside}
+      </div>
       <ul className="git-branches-list">
         <li>
           <button

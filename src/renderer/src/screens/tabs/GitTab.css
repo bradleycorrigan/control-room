@@ -7,8 +7,8 @@
 .git-tab {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-16) var(--space-6);
+  gap: var(--space-8);
+  padding: var(--space-8) 0 0;
   overflow-y: auto;
   min-height: 0;
 }
@@ -349,15 +349,13 @@
   flex-wrap: wrap;
   align-items: stretch;
   min-height: 560px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  overflow: hidden;
+  border-top: 1px solid var(--border);
 }
 
 .git-tab-split > .git-tab-checkout {
   flex: 999 1 520px;
   min-width: 0;
+  background: transparent;
   padding: 0;
   border-radius: 0;
   gap: 0;
@@ -368,10 +366,9 @@
   max-width: 340px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
-  padding: var(--space-12);
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-8) var(--space-8) 0;
   border-right: 1px solid var(--border);
-  background: var(--bg);
 }
 
 .git-branches-list {
@@ -831,7 +828,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-16);
+  padding: var(--space-8) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
@@ -881,7 +878,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  padding: var(--space-12) 0;
+  padding: var(--space-8) 0;
   border: 0;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
@@ -921,7 +918,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  padding: var(--space-12);
+  padding: var(--space-8) var(--space-8) var(--space-8) 0;
   border-right: 1px solid var(--border);
 }
 
@@ -1073,4 +1070,16 @@
 
 .git-changes-side .git-tab-commit-message {
   background: var(--bg);
+}
+
+/* The List/Graph switch shares the filter's row. */
+.git-branches-top {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.git-branches-top .git-branches-filter {
+  flex: 1;
+  min-width: 0;
 }

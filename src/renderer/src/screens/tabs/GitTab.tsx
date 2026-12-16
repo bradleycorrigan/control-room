@@ -384,21 +384,22 @@ export default function GitTab({
     }
   }, [projectId, sessionId, selectedPath, diffKey])
 
+  const viewSwitch = (
+    <SegmentedControl
+      aria-label="How to show branches"
+      options={[
+        { value: 'list', label: 'List' },
+        { value: 'graph', label: 'Graph' }
+      ]}
+      value={view}
+      onChange={setView}
+    />
+  )
+
   return (
     <div className="git-tab">
-      {!fixedSessionId && (
-        <div className="git-tab-viewbar">
-          <SegmentedControl
-            aria-label="How to show branches"
-            options={[
-              { value: 'list', label: 'List' },
-              { value: 'graph', label: 'Graph' }
-            ]}
-            value={view}
-            onChange={setView}
-          />
-        </div>
-      )}
+      {/* List or Graph: beside the filter in list view, above the graph in graph view. */}
+      {!fixedSessionId && view === 'graph' && <div className="git-tab-viewbar">{viewSwitch}</div>}
       {!fixedSessionId && view === 'graph' ? (
         <BranchGraph
           branches={branches}
@@ -421,6 +422,7 @@ export default function GitTab({
               canShow={(id) => worktrees.some((w) => w.id === id)}
               onPick={(pick) => setPickedSessionId(pick.kind === 'project' ? null : pick.id)}
               onOpenSession={onOpenSession}
+              beside={viewSwitch}
             />
           )}
           {/* The checkout picked in the list: where it stands, then its

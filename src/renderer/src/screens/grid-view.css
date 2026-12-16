@@ -254,28 +254,48 @@
   color: var(--status-error);
 }
 
-/* ---- Activity: one lane per running session ---- */
+/* ---- Activity: one lane per session, stretches and marks on a time axis ---- */
 
 .cr-lanes {
   --lane-who: 232px;
+  --lane-now: 260px;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-16);
+}
+
+/* Narrower than this the panel scrolls sideways instead of squeezing titles. */
+.cr-lanes-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-16);
-  overflow-y: auto;
-  min-height: 0;
+  min-width: 920px;
+}
+
+.cr-lanes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-16);
+  margin-bottom: var(--space-12);
 }
 
 .cr-lanes-axis,
 .cr-lane {
   display: grid;
-  grid-template-columns: var(--lane-who) 1fr;
+  grid-template-columns: var(--lane-who) minmax(0, 1fr) var(--lane-now);
   column-gap: var(--space-16);
 }
 
 .cr-lanes-axis-strip {
   position: relative;
   height: var(--text-meta-line);
+}
+
+.cr-lanes-axis-head {
+  font-size: var(--text-meta-size);
+  line-height: var(--text-meta-line);
+  color: var(--text-faint);
 }
 
 .cr-lanes-tick {
@@ -289,17 +309,15 @@
   white-space: nowrap;
 }
 
-.cr-lanes-tick--first {
-  transform: none;
-}
-
-.cr-lanes-tick--last {
+/* The "now" edge: the last label sits against the right end of the strip. */
+.cr-lanes-tick--now {
   transform: translateX(-100%);
+  color: var(--text-muted);
 }
 
 .cr-lane {
   align-items: center;
-  min-height: 56px;
+  min-height: 62px;
   padding: var(--space-4) 0;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -325,33 +343,56 @@
 .cr-lane-title {
   font-size: var(--text-label-size);
   line-height: var(--text-label-line);
-  font-weight: var(--text-label-weight);
+  font-weight: 600;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cr-lane-project {
+.cr-lane-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line);
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cr-lane-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cr-lane-now {
+  min-width: 0;
+  padding-right: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .cr-lane-strip {
   position: relative;
-  height: 36px;
-  margin-right: var(--space-8);
+  height: 46px;
 }
 
-/* A faint line every minute, a firmer one every 15. */
+/* Faint verticals at quarter points, and a baseline. */
 .cr-lane-grid {
   position: absolute;
   inset: 0;
-  background-image:
-    repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 25%),
-    repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(100% / 60));
-  opacity: 0.45;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--border-strong) 0 1px,
+    transparent 1px 25%
+  );
+  opacity: 0.4;
   border-bottom: 1px solid var(--border);
 }
 
@@ -365,12 +406,41 @@
   color: var(--text-faint);
 }
 
+/* A stretch of tool calls of one kind. Never thinner than a dot. */
+.cr-lane-bar {
+  position: absolute;
+  top: 18px;
+  height: 16px;
+  min-width: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--text-muted);
+}
+
+.cr-lane-bar[data-kind='read'] {
+  background: var(--text-faint);
+}
+
+.cr-lane-bar[data-kind='edit'] {
+  background: var(--accent);
+}
+
+.cr-lane-bar[data-kind='run'] {
+  /* Striped, so it reads apart from editing by pattern and lightness, not
+     hue alone: the accent and a cyan were near twins in several themes. */
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--text-muted) 0 3px,
+    var(--text-faint) 3px 6px
+  );
+}
+
+/* Marks sit over the bars: your messages above them, the rest on them. */
 .cr-lane-mark {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 11px;
-  margin-left: -5px;
+  top: 18px;
+  width: 14px;
+  height: 16px;
+  margin-left: -7px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -378,39 +448,41 @@
 
 .cr-lane-mark i {
   display: block;
-  background: var(--text-muted);
-}
-
-/* Each kind has its own shape and height as well as its own colour. */
-.cr-lane-mark[data-kind='tool'] i {
-  width: 2px;
+  width: 10px;
   height: 10px;
-  background: var(--text-faint);
+  border: 1.5px solid var(--bg);
+  box-sizing: content-box;
 }
 
-.cr-lane-mark[data-kind='edit'] i {
-  width: 3px;
-  height: 18px;
-  background: var(--term-ansi-5);
-}
-
-.cr-lane-mark[data-kind='reply'] i {
-  width: 5px;
-  height: 28px;
-  border-radius: 1px;
-  background: var(--accent);
+.cr-lane-mark[data-kind='prompt'] {
+  top: 2px;
 }
 
 .cr-lane-mark[data-kind='prompt'] i {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-pill);
+  background: var(--text);
+}
+
+.cr-lane-mark[data-kind='failed'] i {
+  border-radius: 2px;
+  background: var(--status-error);
+}
+
+.cr-lane-mark[data-kind='passed'] i {
+  border-radius: 2px;
   background: var(--status-done);
 }
 
-.cr-lane-mark[data-kind='question'] i {
-  width: 8px;
-  height: 8px;
+.cr-lane-mark[data-kind='commit'] i {
+  border-radius: 2px;
+  background: var(--term-ansi-5);
+}
+
+.cr-lane-mark[data-kind='ask'] i {
+  width: 9px;
+  height: 9px;
   transform: rotate(45deg);
   background: var(--status-attention);
 }
@@ -419,8 +491,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-16);
-  margin-top: var(--space-12);
-  padding-left: calc(var(--lane-who) + var(--space-16));
   font-size: var(--text-meta-size);
   line-height: var(--text-meta-line);
   color: var(--text-muted);
@@ -432,10 +502,47 @@
   gap: var(--space-4);
 }
 
+.cr-lane-bar--key {
+  position: static;
+  width: 18px;
+  height: 8px;
+  min-width: 0;
+}
+
 .cr-lane-mark--key {
   position: static;
-  height: 18px;
   margin: 0;
+  height: 14px;
+}
+
+.cr-lane-mark--key[data-kind='prompt'] {
+  top: auto;
+}
+
+.cr-lanes-quiet {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-4);
+  margin-top: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.cr-lanes-quiet:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.cr-lanes-quiet:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .cr-lane-tip {
@@ -443,7 +550,9 @@
   z-index: var(--layer-tooltip);
   transform: translate(-50%, calc(-100% - 6px));
   display: flex;
-  gap: var(--space-8);
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 360px;
   padding: var(--space-4) var(--space-8);
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
@@ -453,7 +562,19 @@
   line-height: var(--text-caption-line);
   color: var(--text);
   pointer-events: none;
+}
+
+.cr-lane-tip-head {
+  display: flex;
+  gap: var(--space-8);
   white-space: nowrap;
+}
+
+.cr-lane-tip-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
 }
 
 .cr-lane-tip-time {
