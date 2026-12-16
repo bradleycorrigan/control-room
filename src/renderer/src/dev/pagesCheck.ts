@@ -8922,14 +8922,30 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
             !$('.git-tab-clean'),
           $('.git-tab-status')?.textContent?.slice(0, 120) ?? 'no status'
         )
-        // A session worktree with nothing changed collapses to one line.
-        await click($('.git-tab-checkout-picker'))
-        await until(() => $$('.cr-popover-item').length > 1, 3000)
-        await click(
-          $$<HTMLElement>('.cr-popover-item').find((b) =>
-            b.textContent?.includes('fixture/waiting')
-          )
+        // The list sits beside the checkout: the project's own first, then the
+        // session branches in groups by what they need, quiet ones folded.
+        await until(
+          () => $$('[data-session-branch]').length > 0 || $$('[data-branch-group]').length > 0,
+          6000
         )
+        const groupIds = (): string[] =>
+          $$('[data-branch-group]').map((g) => g.getAttribute('data-branch-group') ?? '')
+        const order = ['changed', 'push', 'review', 'quiet']
+        await check(
+          'the branch list sits beside the checkout, in groups by what each branch needs',
+          Boolean($('.git-tab-split .git-branches')) &&
+            Boolean($('.git-tab-split .git-tab-checkout')) &&
+            groupIds().length > 0 &&
+            groupIds().every(
+              (g, i, all) => i === 0 || order.indexOf(all[i - 1]) < order.indexOf(g)
+            ),
+          groupIds().join(', ') || 'no groups'
+        )
+        const quietFold = (): HTMLElement | null =>
+          $('[data-branch-group="quiet"] .git-branches-fold')
+        if (quietFold()?.getAttribute('aria-expanded') === 'false') await click(quietFold())
+        // A session worktree with nothing changed collapses to one line.
+        await click($('[data-session-branch="fixture/waiting"]'))
         await until(() => Boolean($('.git-tab-clean')), 5000)
         const statusText = $('.git-tab-status')?.textContent ?? ''
         await check(
@@ -8970,7 +8986,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
         )
         await click(row ?? null)
         await check(
-          'picking a session branch shows its checkout in the box below, marked as showing',
+          'picking a session branch shows its checkout beside the list, marked as showing',
           await until(
             () =>
               Boolean(row?.classList.contains('git-tab-branch-item--current')) &&
@@ -8983,7 +8999,78 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
           'the commit log names the checkout it belongs to',
           /Commits on/.test($('.git-tab-checkout .git-tab-log-heading')?.textContent ?? '')
         )
-        await click(row?.querySelector('.git-tab-branch-open') ?? null)
+        // The filter finds a branch by its name or its session's title.
+        const filterBox = $<HTMLInputElement>('.git-branches-filter')
+        if (filterBox) {
+          const proto = HTMLInputElement.prototype
+          Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(filterBox, 'fixture/working')
+          filterBox.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        await check(
+          'the filter narrows the list to matching branches',
+          await until(
+            () =>
+              $$('[data-session-branch]').length >= 1 &&
+              $$('[data-session-branch]').every((r) =>
+                (r.getAttribute('data-session-branch') ?? '').includes('fixture/working')
+              ),
+            2000
+          ),
+          $$('[data-session-branch]')
+            .map((r) => r.getAttribute('data-session-branch'))
+            .join(', ')
+        )
+        if (filterBox) {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+            filterBox,
+            ''
+          )
+          filterBox.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        // Graph: every branch on one timeline; picking a row goes back to the list on it.
+        await click(byText('.git-tab-viewbar .cr-segmented__option', 'Graph'))
+        await until(() => Boolean($('.git-graph')), 3000)
+        const graphRows = $$<HTMLElement>('[data-graph-branch]')
+        if (graphRows.length === 0)
+          await click(
+            byText('.git-graph .git-tab-load-more', 'Show') ?? $('.git-graph .git-tab-load-more')
+          )
+        await until(() => $$('[data-graph-branch]').length > 0, 2000)
+        const target = $$<HTMLElement>('[data-graph-branch]').find((r) =>
+          (r.getAttribute('data-graph-branch') ?? '').includes('fixture/')
+        )
+        const targetBranch = target?.getAttribute('data-graph-branch') ?? ''
+        await check(
+          'Graph shows the branches as rows on a timeline, each with its line',
+          Boolean(target) &&
+            Boolean(target?.querySelector('.git-graph-line')) &&
+            Boolean($('.git-graph-tick--now')),
+          `${$$('[data-graph-branch]').length} rows`
+        )
+        await click(target ?? null)
+        await check(
+          'picking a row in the graph shows that branch in the list view',
+          await until(
+            () =>
+              !$('.git-graph') &&
+              ($('.git-tab-checkout')?.textContent ?? '').includes(
+                targetBranch.replace(/^.*\//, '')
+              ),
+            4000
+          ),
+          `${targetBranch}: ${$('.git-tab-checkout')?.textContent?.slice(0, 100) ?? 'no checkout'}`
+        )
+        // Back to the working branch for the open-session check below.
+        await click($('[data-session-branch="fixture/working"]'))
+        await until(
+          () => ($('.git-tab-checkout')?.textContent ?? '').includes('fixture/working'),
+          4000
+        )
+        await click(
+          $('[data-session-branch="fixture/working"]')
+            ?.closest('.git-branches-row')
+            ?.querySelector<HTMLElement>('.git-tab-branch-open') ?? null
+        )
         await check(
           'its open button opens the session',
           await until(() => Boolean($('.session-detail-header')), 6000),

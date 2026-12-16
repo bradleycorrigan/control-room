@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   commitFiles,
   getGitLog,
@@ -14,7 +14,8 @@ import {
   type WorktreePullRequest
 } from '../../api'
 import { pushSessionBranch } from '../../api-sessions'
-import { Button, Icon, Input, Popover, Skeleton } from '../../components/primitives'
+import { Button, Icon, SegmentedControl } from '../../components/primitives'
+import { BranchGraph, BranchList } from './GitBranches'
 import CopyButton from '../../components/CopyButton'
 import PrChip from '../../components/PrChip'
 import type { PushToast } from '../../state/useToasts'
@@ -81,18 +82,10 @@ export default function GitTab({
   // you main is not much of a Git tab.
   const [pickedSessionId, setPickedSessionId] = useState<string | null>(null)
   const sessionId = fixedSessionId ?? pickedSessionId ?? undefined
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [pickerQuery, setPickerQuery] = useState('')
-  const pickerAnchor = useRef<HTMLDivElement>(null)
   const picked = worktrees.find((w) => w.id === sessionId) ?? null
-  // Matches on either half, because you might remember the branch or the
-  // session's name and there is no reason to make you guess which.
-  const query = pickerQuery.trim().toLowerCase()
-  const matches = query
-    ? worktrees.filter(
-        (w) => w.title.toLowerCase().includes(query) || w.branch.toLowerCase().includes(query)
-      )
-    : worktrees
+  // The list beside the checkout, or every branch on one timeline.
+  const [view, setView] = useState<'list' | 'graph'>('list')
+  const [now] = useState(() => Date.now())
 
   const [status, setStatus] = useState<GitStatusResult | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -115,7 +108,6 @@ export default function GitTab({
 
   const [branches, setBranches] = useState<SessionBranch[] | null>(null)
   const [prs, setPrs] = useState<Record<string, WorktreePullRequest>>({})
-  const [showAllBranches, setShowAllBranches] = useState(false)
 
   // Note: these don't flip the loading/error flags to true/null before the
   // first await — doing that synchronously from the mount effect below trips
@@ -323,287 +315,189 @@ export default function GitTab({
   return (
     <div className="git-tab">
       {!fixedSessionId && (
-        <>
-          {/* Every session in the project with a branch of its own, whatever is
-          picked below. Picking one here switches the checkout below to it, so
-          the list and the checkout are one control, not two that look linked. */}
-          <section className="git-tab-branches" aria-label="All session branches">
-            <div className="git-tab-section-head">
-              <h3 className="git-tab-log-heading">All session branches</h3>
-              <span className="git-tab-muted">
-                Every session in this project with its own branch. Pick one to see its changes and
-                commits below.
-              </span>
-            </div>
-            {branches === null && (
-              <div className="git-tab-branch-skeleton">
-                <Skeleton shape="row" height={36} />
-                <Skeleton shape="row" height={36} />
-              </div>
-            )}
-            {branches !== null && branches.length === 0 && (
-              <div className="git-tab-empty">No session has its own branch yet.</div>
-            )}
-            {branches !== null && branches.length > 0 && (
-              <ul className="git-tab-branch-list">
-                {/* The project's own checkout first, so the list covers every
-                checkout the box below can show. */}
-                <li
-                  className={
-                    sessionId === undefined
-                      ? 'git-tab-branch-item git-tab-branch-item--current'
-                      : 'git-tab-branch-item'
-                  }
-                  role="button"
-                  tabIndex={0}
-                  aria-current={sessionId === undefined || undefined}
-                  data-project-checkout
-                  onClick={() => setPickedSessionId(null)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setPickedSessionId(null)
-                    }
-                  }}
-                >
-                  <span className="git-tab-branch-name">Project checkout</span>
-                  <span className="git-tab-branch-title">the repo itself, not a session</span>
-                  <span className="git-tab-branch-state">
-                    {sessionId === undefined && (
-                      <span className="git-tab-branch-showing">Showing below</span>
-                    )}
-                  </span>
-                </li>
-                {(showAllBranches ? branches : branches.slice(0, BRANCH_CAP)).map((b) => (
-                  <BranchRow
-                    key={b.sessionId}
-                    b={b}
-                    pr={prs[b.branch]}
-                    current={b.sessionId === sessionId}
-                    onSelect={
-                      worktrees.some((w) => w.id === b.sessionId)
-                        ? () => setPickedSessionId(b.sessionId)
-                        : undefined
-                    }
-                    onOpen={onOpenSession}
-                  />
-                ))}
-              </ul>
-            )}
-            {branches !== null && branches.length > BRANCH_CAP && (
-              <button
-                type="button"
-                className="git-tab-load-more"
-                onClick={() => setShowAllBranches((v) => !v)}
-              >
-                {showAllBranches ? 'Show fewer' : `Show all ${branches.length}`}
-              </button>
-            )}
-          </section>
-        </>
+        <div className="git-tab-viewbar">
+          <SegmentedControl
+            aria-label="How to show branches"
+            options={[
+              { value: 'list', label: 'List' },
+              { value: 'graph', label: 'Graph' }
+            ]}
+            value={view}
+            onChange={setView}
+          />
+        </div>
       )}
-      {/* The checkout picked above or in the menu: its state, changes and
+      {!fixedSessionId && view === 'graph' ? (
+        <BranchGraph
+          branches={branches}
+          prs={prs}
+          now={now}
+          onPick={(id) => {
+            if (worktrees.some((w) => w.id === id)) setPickedSessionId(id)
+            else onOpenSession?.(id)
+            setView('list')
+          }}
+        />
+      ) : (
+        <div className={fixedSessionId ? 'git-tab-single' : 'git-tab-split'}>
+          {!fixedSessionId && (
+            <BranchList
+              branches={branches}
+              prs={prs}
+              currentId={sessionId}
+              projectChanged={sessionId === undefined && status ? files.length : null}
+              canShow={(id) => worktrees.some((w) => w.id === id)}
+              onPick={(pick) => setPickedSessionId(pick.kind === 'project' ? null : pick.id)}
+              onOpenSession={onOpenSession}
+            />
+          )}
+          {/* The checkout picked above or in the menu: its state, changes and
           commits, together in one box so nothing outside it reads as part of it. */}
-      <div className="git-tab-checkout">
-        <section className="git-tab-status">
-          <div className="git-tab-branch-row" ref={pickerAnchor}>
-            {worktrees.length > 0 && !fixedSessionId && (
-              <>
+          <div className="git-tab-checkout">
+            <section className="git-tab-status">
+              <div className="git-tab-branch-row">
+                {!fixedSessionId && (
+                  <span className="git-tab-checkout-title">
+                    {picked ? picked.title : 'Project checkout'}
+                  </span>
+                )}
+                {statusLoading && <span className="git-tab-muted">Loading status…</span>}
+                {!statusLoading && status && !clean && (
+                  <>
+                    <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
+                    {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
+                  </>
+                )}
+                {!statusLoading && !status && (
+                  <span className="git-tab-error">{statusError ?? 'Status unavailable.'}</span>
+                )}
+                {!fixedSessionId && sessionId && onOpenSession && (
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    className="git-tab-open-session"
+                    onClick={() => onOpenSession(sessionId)}
+                  >
+                    Open session
+                  </Button>
+                )}
+              </div>
+
+              {stageError && <div className="git-tab-error">{stageError}</div>}
+
+              {clean && status && (
+                <div className="git-tab-clean">
+                  <Icon name="Check" size={16} className="git-tab-clean-check" />
+                  <span className="git-tab-clean-word">Working tree clean</span>
+                  <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
+                  {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
+                  {status.upstream && status.behind > 0 && (
+                    <Button
+                      variant="outlined"
+                      size="compact"
+                      disabled={syncing !== null}
+                      onClick={() => void sync('pull')}
+                    >
+                      {syncing === 'pull' ? 'Pulling…' : 'Pull'}
+                    </Button>
+                  )}
+                  {sessionId && status.upstream && status.ahead > 0 && (
+                    <Button
+                      variant="outlined"
+                      size="compact"
+                      disabled={syncing !== null}
+                      onClick={() => void sync('push')}
+                    >
+                      {syncing === 'push' ? 'Pushing…' : 'Push'}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {status && !clean && (
+                <>
+                  <div className="git-tab-file-list">
+                    <FileGroup
+                      title="Staged"
+                      empty="No staged changes."
+                      files={stagedFiles}
+                      busyPaths={busyPaths}
+                      bulkBusy={bulkBusy}
+                      bulkLabel="Unstage all"
+                      actionLabel="Unstage"
+                      onBulk={() => bulkStage(false)}
+                      onToggle={(path) => toggleFile(path, false)}
+                    />
+                    <FileGroup
+                      title="Unstaged"
+                      empty="No unstaged changes."
+                      files={unstagedFiles}
+                      busyPaths={busyPaths}
+                      bulkBusy={bulkBusy}
+                      bulkLabel="Stage all"
+                      actionLabel="Stage"
+                      onBulk={() => bulkStage(true)}
+                      onToggle={(path) => toggleFile(path, true)}
+                    />
+                  </div>
+
+                  <div className="git-tab-commit">
+                    <textarea
+                      className="git-tab-commit-message"
+                      placeholder="Commit message"
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      rows={3}
+                    />
+                    <div className="git-tab-commit-row">
+                      <button type="button" disabled={commitDisabled} onClick={handleCommit}>
+                        {committing
+                          ? 'Committing…'
+                          : `Commit${stagedFiles.length > 0 ? ` (${stagedFiles.length})` : ''}`}
+                      </button>
+                      {commitError && <span className="git-tab-error">{commitError}</span>}
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className="git-tab-log">
+              <h3 className="git-tab-log-heading">
+                Commits on{' '}
+                <span className="git-tab-branch">{status?.branch ?? 'this checkout'}</span>
+              </h3>
+              {logError && <div className="git-tab-error">{logError}</div>}
+              {commits.length === 0 && !logLoading && !logError && (
+                <div className="git-tab-empty">No commits yet.</div>
+              )}
+              {groupByDay(commits).map((group) => (
+                <div key={group.heading} className="git-tab-day">
+                  <h4 className="git-tab-day-heading">{group.heading}</h4>
+                  <ul className="git-tab-commit-list">
+                    {group.items.map((commit) => (
+                      <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {logHasMore && (
                 <button
                   type="button"
-                  className="git-tab-checkout-picker"
-                  aria-haspopup="menu"
-                  aria-expanded={pickerOpen}
-                  onClick={() => {
-                    setPickerQuery('')
-                    setPickerOpen((v) => !v)
-                  }}
+                  className="git-tab-load-more"
+                  disabled={logLoading}
+                  onClick={handleLoadMore}
                 >
-                  <Icon name="GitBranch" size={14} />
-                  {picked ? picked.title : 'Project checkout'}
-                  <Icon name="ChevronDown" size={14} />
+                  {logLoading ? 'Loading…' : 'Load more'}
                 </button>
-                <Popover
-                  open={pickerOpen}
-                  onClose={() => setPickerOpen(false)}
-                  anchorRef={pickerAnchor}
-                  placement="bottom-start"
-                  className="git-tab-checkout-menu"
-                  aria-label="Which checkout to show"
-                >
-                  {/* A project with thirty sessions makes this list unusable
-                    without one. Only offered once there is enough here to be
-                    worth searching. */}
-                  {worktrees.length > 6 && (
-                    <Input
-                      className="git-tab-checkout-search"
-                      placeholder="Search branches and sessions"
-                      aria-label="Search checkouts"
-                      value={pickerQuery}
-                      onChange={(e) => setPickerQuery(e.target.value)}
-                      autoFocus
-                    />
-                  )}
-                  {!query && (
-                    <button
-                      type="button"
-                      className="cr-popover-item"
-                      onClick={() => {
-                        setPickedSessionId(null)
-                        setPickerOpen(false)
-                      }}
-                    >
-                      <Icon name="Folder" size={14} />
-                      Project checkout
-                    </button>
-                  )}
-                  {matches.length === 0 && (
-                    <div className="cr-popover-empty">Nothing matches “{pickerQuery}”.</div>
-                  )}
-                  {matches.map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      className="cr-popover-item"
-                      onClick={() => {
-                        setPickedSessionId(w.id)
-                        setPickerOpen(false)
-                      }}
-                    >
-                      <Icon name="GitBranch" size={14} />
-                      <span className="git-tab-checkout-name">{w.title}</span>
-                      <span className="git-tab-checkout-branch">{w.branch}</span>
-                    </button>
-                  ))}
-                </Popover>
-              </>
-            )}
-            {statusLoading && <span className="git-tab-muted">Loading status…</span>}
-            {!statusLoading && status && !clean && (
-              <>
-                <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
-                {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
-              </>
-            )}
-            {!statusLoading && !status && (
-              <span className="git-tab-error">{statusError ?? 'Status unavailable.'}</span>
-            )}
+              )}
+            </section>
           </div>
-
-          {stageError && <div className="git-tab-error">{stageError}</div>}
-
-          {clean && status && (
-            <div className="git-tab-clean">
-              <Icon name="Check" size={16} className="git-tab-clean-check" />
-              <span className="git-tab-clean-word">Working tree clean</span>
-              <span className="git-tab-branch">{status.branch ?? 'detached HEAD'}</span>
-              {status.upstream && <SyncPills ahead={status.ahead} behind={status.behind} />}
-              {status.upstream && status.behind > 0 && (
-                <Button
-                  variant="outlined"
-                  size="compact"
-                  disabled={syncing !== null}
-                  onClick={() => void sync('pull')}
-                >
-                  {syncing === 'pull' ? 'Pulling…' : 'Pull'}
-                </Button>
-              )}
-              {sessionId && status.upstream && status.ahead > 0 && (
-                <Button
-                  variant="outlined"
-                  size="compact"
-                  disabled={syncing !== null}
-                  onClick={() => void sync('push')}
-                >
-                  {syncing === 'push' ? 'Pushing…' : 'Push'}
-                </Button>
-              )}
-            </div>
-          )}
-
-          {status && !clean && (
-            <>
-              <div className="git-tab-file-list">
-                <FileGroup
-                  title="Staged"
-                  empty="No staged changes."
-                  files={stagedFiles}
-                  busyPaths={busyPaths}
-                  bulkBusy={bulkBusy}
-                  bulkLabel="Unstage all"
-                  actionLabel="Unstage"
-                  onBulk={() => bulkStage(false)}
-                  onToggle={(path) => toggleFile(path, false)}
-                />
-                <FileGroup
-                  title="Unstaged"
-                  empty="No unstaged changes."
-                  files={unstagedFiles}
-                  busyPaths={busyPaths}
-                  bulkBusy={bulkBusy}
-                  bulkLabel="Stage all"
-                  actionLabel="Stage"
-                  onBulk={() => bulkStage(true)}
-                  onToggle={(path) => toggleFile(path, true)}
-                />
-              </div>
-
-              <div className="git-tab-commit">
-                <textarea
-                  className="git-tab-commit-message"
-                  placeholder="Commit message"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  rows={3}
-                />
-                <div className="git-tab-commit-row">
-                  <button type="button" disabled={commitDisabled} onClick={handleCommit}>
-                    {committing
-                      ? 'Committing…'
-                      : `Commit${stagedFiles.length > 0 ? ` (${stagedFiles.length})` : ''}`}
-                  </button>
-                  {commitError && <span className="git-tab-error">{commitError}</span>}
-                </div>
-              </div>
-            </>
-          )}
-        </section>
-
-        <section className="git-tab-log">
-          <h3 className="git-tab-log-heading">
-            Commits on <span className="git-tab-branch">{status?.branch ?? 'this checkout'}</span>
-          </h3>
-          {logError && <div className="git-tab-error">{logError}</div>}
-          {commits.length === 0 && !logLoading && !logError && (
-            <div className="git-tab-empty">No commits yet.</div>
-          )}
-          {groupByDay(commits).map((group) => (
-            <div key={group.heading} className="git-tab-day">
-              <h4 className="git-tab-day-heading">{group.heading}</h4>
-              <ul className="git-tab-commit-list">
-                {group.items.map((commit) => (
-                  <CommitRow key={commit.sha} commit={commit} repoUrl={repoUrl} />
-                ))}
-              </ul>
-            </div>
-          ))}
-          {logHasMore && (
-            <button
-              type="button"
-              className="git-tab-load-more"
-              disabled={logLoading}
-              onClick={handleLoadMore}
-            >
-              {logLoading ? 'Loading…' : 'Load more'}
-            </button>
-          )}
-        </section>
-      </div>
+        </div>
+      )}
     </div>
   )
 }
-
-const BRANCH_CAP = 5
 
 function SyncPills({ ahead, behind }: { ahead: number; behind: number }): React.JSX.Element {
   if (ahead === 0 && behind === 0) return <span className="git-tab-pill">up to date</span>
@@ -658,74 +552,6 @@ function FileGroup({
         />
       ))}
     </div>
-  )
-}
-
-function BranchRow({
-  b,
-  pr,
-  current,
-  onSelect,
-  onOpen
-}: {
-  b: SessionBranch
-  pr: WorktreePullRequest | undefined
-  /** This branch's checkout is the one showing below. */
-  current: boolean
-  /** Shows this branch's checkout below; absent when it has no worktree to show. */
-  onSelect?: () => void
-  onOpen?: (sessionId: string) => void
-}): React.JSX.Element {
-  const choose = (): void => (onSelect ? onSelect() : onOpen?.(b.sessionId))
-  return (
-    <li
-      className={
-        current ? 'git-tab-branch-item git-tab-branch-item--current' : 'git-tab-branch-item'
-      }
-      role="button"
-      tabIndex={0}
-      aria-current={current || undefined}
-      data-session-branch={b.branch}
-      onClick={choose}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          choose()
-        }
-      }}
-    >
-      <span className="git-tab-branch-name">{b.branch}</span>
-      <span className="git-tab-branch-title">{b.title}</span>
-      <span className="git-tab-branch-state">
-        {b.hasUpstream ? (
-          <SyncPills ahead={b.ahead} behind={b.behind} />
-        ) : (
-          <span className="git-tab-pill">
-            {b.unpushed === null
-              ? 'not pushed'
-              : b.unpushed === 0
-                ? 'no new commits'
-                : `${b.unpushed} unpushed commit${b.unpushed === 1 ? '' : 's'}`}
-          </span>
-        )}
-        {pr && <PrChip pr={{ number: pr.number, url: pr.url, state: pr.state }} size={20} />}
-        {current && <span className="git-tab-branch-showing">Showing below</span>}
-        {onSelect && onOpen && (
-          <button
-            type="button"
-            className="git-tab-branch-open"
-            aria-label={`Open ${b.title}`}
-            title="Open session"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpen(b.sessionId)
-            }}
-          >
-            <Icon name="ExternalLink" size={14} />
-          </button>
-        )}
-      </span>
-    </li>
   )
 }
 

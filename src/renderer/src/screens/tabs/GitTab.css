@@ -293,53 +293,13 @@
   cursor: default;
 }
 
-/* The checkout this tab is pointed at. Reads as the heading it replaces until
-   you hover it, because most of the time you just want to know where you are. */
-.git-tab-checkout-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-4) var(--space-8);
-  margin-left: calc(-1 * var(--space-8));
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
+.git-tab-checkout-title {
+  font-weight: 600;
   color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--text-label-size);
-  cursor: pointer;
 }
 
-.git-tab-checkout-picker:hover {
-  border-color: var(--border);
-  background: var(--surface);
-}
-
-.git-tab-checkout-menu {
-  min-width: 280px;
-  max-width: 420px;
-}
-
-.git-tab-checkout-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.git-tab-checkout-branch {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption-size);
-}
-
-/* Sticks to the top of the menu so it stays reachable while the list below
-   scrolls. */
-.git-tab-checkout-search {
-  position: sticky;
-  top: 0;
-  margin-bottom: var(--space-4);
+.git-tab-open-session {
+  margin-left: auto;
 }
 
 /* ---- Clean state ------------------------------------------------------- */
@@ -371,65 +331,353 @@
   white-space: nowrap;
 }
 
-/* ---- Session branches -------------------------------------------------- */
-.git-tab-branches {
+/* ---- Session branches: list on the left, checkout on the right ---- */
+.git-tab-viewbar {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  justify-content: flex-start;
 }
 
-.git-tab-branch-skeleton,
-.git-tab-branch-list {
+.git-branches-sub {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+/* The list keeps a fixed column; the checkout takes the rest. On a narrow
+   window the list stacks above it. */
+.git-tab-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-16);
+}
+
+.git-tab-split > .git-tab-checkout {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+
+.git-branches {
+  flex: 1 1 300px;
+  max-width: 360px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-12);
+  position: sticky;
+  top: 0;
+}
+
+.git-branches-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.git-branches-row {
+  position: relative;
+}
+
+.git-tab-branch-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .git-tab-branch-item {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 36px;
-  padding: 0 var(--space-3);
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border: 0;
   border-radius: var(--radius-row);
-  font-size: var(--text-caption-size);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.git-tab-branch-item:hover,
-.git-tab-branch-item:focus-visible {
+.git-tab-branch-item:hover {
   background: var(--surface);
-  outline: none;
 }
 
 .git-tab-branch-item:focus-visible {
+  outline: none;
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+.git-tab-branch-item--current,
+.git-tab-branch-item--current:hover {
+  background: var(--accent-soft);
+}
+
+/* Room on the right for the open button, which shows on hover. */
+.git-branches-row .git-tab-branch-item {
+  padding-right: 36px;
+}
+
+.git-branches-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.git-branches-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.git-branches-state {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.git-branches-state[data-group='changed'] {
+  color: var(--status-attention);
+}
+
+.git-branches-state[data-group='push'] {
+  color: var(--status-working);
+}
+
+.git-branches-state[data-group='review'] {
+  color: var(--status-done);
 }
 
 .git-tab-branch-name {
   font-family: var(--font-mono);
-  color: var(--text);
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.git-tab-branch-title {
-  flex: 1;
-  min-width: 0;
+  font-size: var(--text-caption-size);
   color: var(--text-muted);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.git-tab-branch-state {
+.git-tab-branch-open {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.git-branches-row:hover .git-tab-branch-open,
+.git-tab-branch-open:focus-visible {
+  opacity: 1;
+}
+
+.git-tab-branch-open:hover {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+.git-branches-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.git-branches-group-head {
+  margin: 0;
+  padding: 0 var(--space-12);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+}
+
+.git-branches-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.git-branches-fold:hover {
+  color: var(--text);
+}
+
+/* ---- Graph view -------------------------------------------------------- */
+.git-graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.git-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-16);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.git-graph-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.git-graph-key .git-graph-dot,
+.git-graph-key .git-graph-ring {
+  position: static;
+  transform: none;
+}
+
+.git-graph-key-spacer {
+  flex: 1;
+}
+
+.git-graph-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.git-graph-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(320px, 1fr) minmax(140px, 220px);
+  align-items: center;
+  gap: var(--space-16);
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--space-16);
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.git-graph-row:hover {
+  background: var(--surface-raised);
+}
+
+.git-graph-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.git-graph-row--head {
+  min-height: 36px;
+  border-top: 0;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  cursor: default;
+}
+
+.git-graph-row--head:hover {
+  background: transparent;
+}
+
+.git-graph-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.git-graph-track {
+  position: relative;
+  align-self: stretch;
+  min-height: 36px;
+  margin-right: var(--space-8);
+}
+
+.git-graph-tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.git-graph-tick--now {
+  left: auto;
+  right: 0;
+  transform: translate(0, -50%);
+}
+
+.git-graph-fork {
+  position: absolute;
+  top: 0;
+  height: 50%;
+  border-left: 1px solid var(--border-strong);
+}
+
+.git-graph-line {
+  position: absolute;
+  top: 50%;
+  border-top: 2px solid var(--border-strong);
+}
+
+.git-graph-line[data-group='changed'] {
+  border-top-color: var(--status-attention);
+}
+
+.git-graph-line[data-group='push'] {
+  border-top-color: var(--status-working);
+}
+
+.git-graph-line[data-group='review'] {
+  border-top-color: var(--status-done);
+}
+
+.git-graph-dot,
+.git-graph-ring {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.git-graph-dot {
+  background: var(--text);
+}
+
+.git-graph-ring {
+  background: var(--surface);
+  border: 2px solid var(--status-working);
+}
+
+.git-graph-ring--changed {
+  border-style: dashed;
+  border-color: var(--status-attention);
+}
+
+.git-graph-ring--end {
+  width: 14px;
+  height: 14px;
+  transform: translate(-100%, -50%);
 }
 
 /* ---- Commit log -------------------------------------------------------- */

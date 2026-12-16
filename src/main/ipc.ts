@@ -1050,7 +1050,12 @@ export function registerIpcHandlers(): void {
         hasUpstream: sum.hasUpstream,
         ahead: sum.ahead,
         behind: sum.behind,
-        unpushed: sum.unpushed
+        unpushed: sum.unpushed,
+        changed: sum.changed,
+        forkedAt: sum.forkedAt,
+        commitTimes: sum.commitTimes,
+        behindBase: sum.behindBase,
+        createdAt: s.createdAt
       }
     })
   })

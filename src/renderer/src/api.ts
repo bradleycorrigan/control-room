@@ -650,6 +650,16 @@ export interface SessionBranch {
   behind: number
   /** With no upstream: commits beyond the base branch. */
   unpushed: number | null
+  /** Files with changes not yet committed. */
+  changed: number
+  /** When the branch left its base branch, epoch ms. */
+  forkedAt: number | null
+  /** Each commit beyond the base, newest first, epoch ms (at most 50). */
+  commitTimes: number[]
+  /** Commits on the base branch this branch doesn't have yet. */
+  behindBase: number | null
+  /** When the session started, epoch ms. */
+  createdAt: number
 }
 
 /** Every session of the project that has a branch of its own, with where it stands. */

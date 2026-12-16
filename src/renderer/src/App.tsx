@@ -859,12 +859,15 @@ function App(): React.JSX.Element {
       requestOpenFile(fixture.id, 'config/orders.sql')
       await new Promise((resolve) => setTimeout(resolve, 500))
     })
-    // The Git tab could only ever show the project's main checkout. This is
-    // the shot that says the picker offers the session worktrees too.
-    registerShotScreen('project-detail-git-picker', async () => {
+    // The Git tab's graph view: every session branch on one timeline.
+    registerShotScreen('project-detail-git-graph', async () => {
       await landOnProjectDetail('git')
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      ;[...document.querySelectorAll<HTMLButtonElement>('.git-tab-viewbar .cr-segmented__option')]
+        .find((b) => b.textContent === 'Graph')
+        ?.click()
       await new Promise((resolve) => setTimeout(resolve, 400))
-      document.querySelector<HTMLButtonElement>('.git-tab-checkout-picker')?.click()
+      document.querySelector<HTMLButtonElement>('.git-graph .git-tab-load-more')?.click()
       await new Promise((resolve) => setTimeout(resolve, 150))
     })
     // The Git tab's commit log, which sits below the fold at shot height.
