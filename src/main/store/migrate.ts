@@ -55,6 +55,10 @@ export function migrate(raw: unknown): StateFile {
   }
 
   return {
+    // Everything else in the file carries over as it was: starred messages,
+    // day lists and notes, the chief's history, proposals, and whatever is
+    // added later. Leaving them out here threw them away on every launch.
+    ...obj,
     version: CURRENT_VERSION,
     projects: Array.isArray(obj.projects)
       ? obj.projects.map((p) => ({
