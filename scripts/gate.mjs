@@ -352,6 +352,8 @@ const PAGE_SHARDS = [
     'Project sidebar',
     'Review queue',
     'Chief',
+    'Chief replies',
+    'Review sheet',
     'Skills: sections',
     'Files: find',
     'Pull requests opened in another repo',

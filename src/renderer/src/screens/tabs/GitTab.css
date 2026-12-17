@@ -1122,3 +1122,18 @@
   color: var(--text-muted);
   font-size: var(--text-caption-size);
 }
+
+/* Inside the review sheet: files and diff only, the sheet draws the rest. */
+.git-tab[data-embedded] [hidden] {
+  display: none;
+}
+
+.git-tab[data-embedded] .git-changes-side {
+  flex-basis: 200px;
+  padding-top: 0;
+}
+
+.git-tab[data-embedded] .git-changes-file > input[type='checkbox'],
+.git-tab[data-embedded] .git-changes-row-action {
+  display: none;
+}

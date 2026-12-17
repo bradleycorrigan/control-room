@@ -8,6 +8,8 @@ interface Deps {
   openSessionByKey: (liveKey: string) => void
   refreshSessions: () => void
   openBranch: (sessionId: string) => boolean
+  /** Opens the review sheet over the chief; false when the chief is not what is showing. */
+  openReviewSheet: (sessionId: string, force?: boolean) => boolean
 }
 
 /** App-wide window events: other screens raise them, App decides what they open. */
@@ -16,7 +18,8 @@ export function useAppWindowEvents({
   setChiefMode,
   openSessionByKey,
   refreshSessions,
-  openBranch
+  openBranch,
+  openReviewSheet
 }: Deps): void {
   // "Manage…" links (snippets menu, Home templates) open a Settings section.
   useEffect(() => {
@@ -42,12 +45,22 @@ export function useAppWindowEvents({
     const onSee = (e: Event): void => {
       const id = (e as CustomEvent<string>).detail
       if (typeof id !== 'string') return
+      // From the Chief, the review opens in a sheet over it; elsewhere, in Projects.
+      if (openReviewSheet(id)) return
       setChiefMode('closed')
       openBranch(id)
     }
+    const onSheet = (e: Event): void => {
+      const id = (e as CustomEvent<string>).detail
+      if (typeof id === 'string') openReviewSheet(id, true)
+    }
     window.addEventListener('cr:see-changes', onSee)
-    return () => window.removeEventListener('cr:see-changes', onSee)
-  }, [openBranch, setChiefMode])
+    window.addEventListener('cr:review-sheet', onSheet)
+    return () => {
+      window.removeEventListener('cr:see-changes', onSee)
+      window.removeEventListener('cr:review-sheet', onSheet)
+    }
+  }, [openBranch, openReviewSheet, setChiefMode])
 
   // A file dropped anywhere that doesn't take one would otherwise load that
   // file in place of the app — Electron's default for a drop. Places that do

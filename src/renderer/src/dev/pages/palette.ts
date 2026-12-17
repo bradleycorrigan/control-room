@@ -174,7 +174,7 @@ export function paletteSearch(h: Harness): Section {
             !/\(\d+\)|session \d+/i.test(answerEl?.textContent ?? ''),
           answerEl?.innerHTML ?? 'no answer'
         )
-        const titleLink = $('[data-palette-ask-answer="done"] .md-wikilink')
+        const titleLink = $('[data-palette-ask-answer="done"] [data-chief-session-chip]')
         await check('a session title in the answer is a link', Boolean(titleLink))
         await click(titleLink)
         await check(

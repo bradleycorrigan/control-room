@@ -124,6 +124,7 @@ export default function ChiefScreen({
               paneId={null}
               working={false}
               readOnly
+              richReplies
             />
           ) : running ? (
             <ChatView
@@ -131,6 +132,7 @@ export default function ChiefScreen({
               paneId={status.paneId}
               working={status.working}
               startPrompt={null}
+              richReplies
               empty={{
                 title: 'Ask the chief',
                 body: 'Ask about any session, or tell the chief what to watch.',

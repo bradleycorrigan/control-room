@@ -21,6 +21,8 @@ export interface PrChipProps {
     number: number
     url: string
     state: PrChipState
+    /** An open pull request still in draft reads "draft", not "open". */
+    isDraft?: boolean
     /** Worst check state, when the list already has it. Nothing is fetched for this. */
     checks?: 'passing' | 'running' | 'failing' | null
   }
@@ -94,7 +96,8 @@ export default function PrChip({
     >
       <span className="cr-pr-chip-dot" aria-hidden="true" />
       {repo && <span className="cr-pr-chip-repo">{repo}</span>}
-      {words ?? `PR #${pr.number}${pr.state ? ` ${PR_WORDS[pr.state]}` : ''}`}
+      {words ??
+        `PR #${pr.number}${pr.state ? ` ${pr.isDraft && pr.state === 'OPEN' ? 'draft' : PR_WORDS[pr.state]}` : ''}`}
       {!words && pr.checks && pr.state === 'OPEN' && (
         <>
           <span

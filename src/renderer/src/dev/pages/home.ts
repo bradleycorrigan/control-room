@@ -1074,7 +1074,7 @@ export function homeLayouts(h: Harness): Section {
           )
           await check(
             'a session title in the answer is a link',
-            Boolean(cardEl?.querySelector('.md-wikilink')),
+            Boolean(cardEl?.querySelector('[data-chief-session-chip]')),
             cardEl?.textContent ?? ''
           )
         }

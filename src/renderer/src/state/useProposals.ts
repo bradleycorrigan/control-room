@@ -11,12 +11,8 @@ import {
   onSettingsChanged
 } from '../api'
 import { cleanUpSession, useCleanupChoice } from './useCleanupChoice'
-import {
-  commitAndPushSessionFiles,
-  getPullRequestStatus,
-  mergePullRequest,
-  openSessionPullRequest
-} from '../api-sessions'
+import { getPullRequestStatus, mergePullRequest } from '../api-sessions'
+import { shipSessionFiles } from '../lib/shipSession'
 import {
   generateProposals,
   isLive,
@@ -410,24 +406,9 @@ export function useProposals({
           const subject = /“([^”]+)”/.exec(p.payload)?.[1]?.trim() || title
           const files = p.files ?? []
           if (files.length === 0) return finish(p, { ok: false, result: 'Failed: no files' })
-          const committed = await commitAndPushSessionFiles(sid, files, subject)
-          if (!committed.ok)
-            return finish(p, {
-              ok: false,
-              result: committed.error ?? 'Failed: commit'
-            })
-          const opened = await openSessionPullRequest(
-            sid,
-            subject,
-            `Changed files:\n${files.map((f) => `- ${f}`).join('\n')}`,
-            false
-          )
-          if (!opened.ok)
-            return finish(p, {
-              ok: false,
-              result: opened.error ?? 'Failed: no PR opened'
-            })
-          const n = opened.pr?.number
+          const shipped = await shipSessionFiles(sid, files, subject)
+          if (!shipped.ok) return finish(p, { ok: false, result: shipped.error ?? 'Failed: ship' })
+          const n = shipped.pr?.number
           return finish(p, {
             ok: true,
             result: `Shipped ${title}${n ? `: PR #${n}` : ''}`,

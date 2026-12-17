@@ -19,7 +19,7 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const argv = process.argv.slice(2)
@@ -117,6 +117,20 @@ async function answer(text) {
   try {
     count = JSON.parse(await callTool('list_sessions', {})).length
   } catch {}
+  // "rich reply" asks for one reply holding every pattern the chat draws as parts.
+  if (/rich reply/i.test(text)) {
+    const repo = sessions ? join(dirname(sessions), 'project') : '/nonexistent'
+    return [
+      `Fixture chief: **${count} sessions**. Waiting session needs an answer, and Ready session has #42 open.`,
+      'Ticket PROJ-101 is in review; NOPE-999 and #9999 are not yours. Details are in ' +
+        `${repo}/README.md.`,
+      '',
+      '- Waiting session needs an answer',
+      '- Working session is running tests',
+      '',
+      'Should I merge it now or wait for checks?'
+    ].join('\n')
+  }
   return `Fixture chief: **${count} sessions**. You asked: ${text}\n- Waiting session needs an answer\n- Run \`npm test\` next`
 }
 

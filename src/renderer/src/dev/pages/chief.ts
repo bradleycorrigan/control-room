@@ -1054,7 +1054,7 @@ export function chief(h: Harness): Section {
           Boolean(answer?.querySelector('strong')) &&
             (answer?.querySelectorAll('li').length ?? 0) >= 2 &&
             Boolean(answer?.querySelector('code')) &&
-            Boolean(answer?.querySelector('.md-wikilink')) &&
+            Boolean(answer?.querySelector('[data-chief-session-chip]')) &&
             !(answer?.textContent ?? '').includes('**'),
           answer?.innerHTML ?? 'no answer'
         )

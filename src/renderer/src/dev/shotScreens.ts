@@ -1101,6 +1101,31 @@ export function registerShotScreens(deps: ShotDeps): void {
       ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 1500))
   })
+  // The chief's chat with a reply holding every part: chips, rows, a file link and choices.
+  registerShotScreen('chief-rich', async () => {
+    setPaletteOpen(false)
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    await window.api.invoke('chief:start')
+    await window.api.invoke('chief:ask', 'Give me a rich reply on what needs me.')
+    await new Promise((r) => setTimeout(r, 6000))
+  })
+  // The review sheet over the Chief tab, on the Idle session (finished, with changes).
+  registerShotScreen('chief-review-sheet', async () => {
+    setPaletteOpen(false)
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 800))
+    const live = (await window.api.invoke('sessions:list')) as Array<{
+      record: { id: string; title: string } | null
+    }>
+    const id = live.find((l) => l.record?.title === 'Idle session')?.record?.id
+    void window.api.invoke(
+      'dev:log',
+      `review-sheet shot: ${id} of ${live.map((l) => l.record?.title).join('|')}`
+    )
+    window.dispatchEvent(new CustomEvent('cr:see-changes', { detail: id }))
+    await new Promise((r) => setTimeout(r, 3000))
+  })
   registerShotScreen('artifacts', async () => {
     localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))
     setPaletteOpen(false)

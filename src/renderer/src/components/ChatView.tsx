@@ -32,11 +32,13 @@ import SavedStrip from './SavedStrip'
 import { scrollToEntry, takeJump } from '../state/savedMessages'
 import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
-import CodeEditor from './CodeEditor'
+import ChiefText from './ChiefText'
+import { FileViewer, type FileFocus } from './FileViewer'
+export { FileViewer }
+export type { FileFocus }
 import ToolGlyph from './ToolGlyph'
 import { ModelHover } from './DbtModelHover'
-import { readFile } from '../api'
-import { editRows, lineOfSnippet, relativeTo, tallyCounts, toolKind } from '../lib/chatTools'
+import { editRows, relativeTo, tallyCounts, toolKind } from '../lib/chatTools'
 import './chat-view.css'
 
 /**
@@ -58,6 +60,11 @@ interface Props {
    * chief). Each example is a button that sends its words.
    */
   empty?: { title: string; body: string; examples: string[] }
+  /**
+   * Draws Claude's replies with the chief's renderer: sessions, pull requests,
+   * tickets, files and offered choices as parts. For the chief's own chat.
+   */
+  richReplies?: boolean
   /** Show the transcript only: no message box, nothing is sent. */
   readOnly?: boolean
   /** Forks the session from one of Claude's replies (its transcript uuid). Left out where it can't fork. */
@@ -75,13 +82,6 @@ interface Props {
     projectId: string
     worktreePath: string
   }
-}
-
-/** A file to open, and where: a line, or text to find the line of (an edit's new text). */
-export interface FileFocus {
-  path: string
-  line: number | null
-  find: string | null
 }
 
 /**
@@ -264,6 +264,7 @@ export default function ChatView({
   startPrompt,
   empty,
   readOnly = false,
+  richReplies = false,
   onFork,
   onShowTerminal,
   files,
@@ -276,6 +277,9 @@ export default function ChatView({
     onForkRef.current = onFork
   }, [onFork])
   const forkAt = useCallback((at: string) => onForkRef.current?.(at), [])
+  // Offered choices send their words as your reply; stable like forkAt.
+  const chooseRef = useRef<(text: string) => void>(() => {})
+  const choose = useCallback((text: string) => chooseRef.current(text), [])
   const [entries, setEntries] = useState<ChatEntry[] | null | undefined>(undefined)
   const [prompts, setPrompts] = useState<PendingPrompt[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -387,6 +391,13 @@ export default function ChatView({
   // Content that gets shorter at the bottom eases away instead of jumping.
   const settleRef = useEaseShrink(scrollRef, follow.atBottom)
   const rows = withDays(items)
+  // Only the newest reply offers its choices, and only until you answer.
+  const lastAssistant = items.map((i) => i.kind).lastIndexOf('assistant')
+  const lastUser = items.map((i) => i.kind).lastIndexOf('user')
+  const offerFor =
+    richReplies && !readOnly && waiting.length === 0 && lastAssistant > lastUser
+      ? items[lastAssistant].id
+      : null
   // While Claude works the message joins the queue; otherwise it goes.
   const sendOut = (text: string, paths: string[]): void => {
     if (working) {
@@ -438,6 +449,10 @@ export default function ChatView({
     // One after another, so they reach the terminal in the order you wrote them.
     void out.reduce((chain, m) => chain.then(() => deliver(m)), Promise.resolve())
   }
+
+  useEffect(() => {
+    chooseRef.current = (text: string) => sendOut(text, [])
+  })
   const heldCount = held.length
   useEffect(() => {
     if (working || heldCount === 0 || editingId) return
@@ -559,6 +574,8 @@ export default function ChatView({
                   isNew={isNew(item.id)}
                   forkFrom={onFork ? replyUuid(item.id) : null}
                   onFork={forkAt}
+                  rich={richReplies}
+                  onChoose={offerFor === item.id ? choose : undefined}
                 />
               ) : item.kind === 'work' ? (
                 <WorkBlock key={item.id} work={item} isNew={isNew(item.id)} />
@@ -766,62 +783,6 @@ function QueueEditor({
 }
 
 /** A file from a tool row, read-only, at the line Claude was on. */
-export function FileViewer({
-  focus,
-  projectId,
-  sessionId,
-  onClose
-}: {
-  focus: FileFocus
-  projectId: string
-  sessionId: string
-  onClose: () => void
-}): React.JSX.Element {
-  const [state, setState] = useState<
-    { ok: true; content: string } | { ok: false; error: string } | null
-  >(null)
-  useEffect(() => {
-    let alive = true
-    void readFile(projectId, focus.path, sessionId).then((r) => {
-      if (alive) setState(r.ok ? { ok: true, content: r.content } : { ok: false, error: r.error })
-    })
-    return () => {
-      alive = false
-    }
-  }, [projectId, sessionId, focus.path])
-  const line =
-    focus.line ?? (state?.ok && focus.find ? lineOfSnippet(state.content, focus.find) : null)
-  return (
-    <Modal
-      title={focus.path}
-      icon="FileText"
-      width={900}
-      onClose={onClose}
-      className="cr-chat-viewer"
-    >
-      {state === null ? (
-        <p className="cr-chat-viewer-note">Loading…</p>
-      ) : state.ok ? (
-        <CodeEditor
-          path={focus.path}
-          value={state.content}
-          original={null}
-          readOnly
-          line={line ?? undefined}
-          dirty={false}
-          onChange={() => {}}
-          onSave={() => {}}
-          onCancel={onClose}
-        />
-      ) : (
-        <p className="cr-chat-viewer-note" role="alert">
-          {state.error}
-        </p>
-      )}
-    </Modal>
-  )
-}
-
 /**
  * Claude at work: a turning sparkle in the working colour and the words
  * Claude Code itself is showing ("Blanching… 1m 22s"), read off its pane
@@ -1069,15 +1030,21 @@ function ChatImage({
  * Claude's words. Drawn once per message: a new message, a prompt or a
  * scroll redraws the list around it, never its markdown again.
  */
-const ClaudeMessage = memo(function ClaudeMessage({
+export const ClaudeMessage = memo(function ClaudeMessage({
   id,
   claudeSessionId,
   text,
   at,
   isNew,
   forkFrom,
-  onFork
+  onFork,
+  rich = false,
+  onChoose
 }: {
+  /** Draws the reply with the chief's renderer. */
+  rich?: boolean
+  /** Sends a choice the reply offers; set only on the newest reply. */
+  onChoose?: (text: string) => void
   /** The transcript entry's id; the saved-messages strip scrolls to it. */
   id?: string
   claudeSessionId?: string | null
@@ -1093,7 +1060,8 @@ const ClaudeMessage = memo(function ClaudeMessage({
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const md = body.current?.querySelector<HTMLElement>('.md-text')
-    if (isNew && md) revealWords(md)
+    // A rich reply's parts arrive after its text and would fight the reveal.
+    if (isNew && md && !rich) revealWords(md)
     // Once, on mount: the reveal is for the reply's arrival only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -1103,10 +1071,14 @@ const ClaudeMessage = memo(function ClaudeMessage({
       data-chat-claude
       data-entry-id={id}
       data-new={isNew}
-      data-reveal={isNew}
+      data-reveal={isNew && !rich ? true : undefined}
       ref={body}
     >
-      <MarkdownText text={text} copyable pathActions />
+      {rich ? (
+        <ChiefText text={text} onChoose={onChoose} />
+      ) : (
+        <MarkdownText text={text} copyable pathActions />
+      )}
       <div className="cr-chat-claude-tools">
         {at && <MessageTime at={at} />}
         <CopyButton text={text} label="Copy message" />

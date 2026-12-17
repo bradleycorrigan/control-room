@@ -13,6 +13,7 @@ import { useInbox } from './state/useInbox'
 import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
 import ChiefPanel from './screens/ChiefPanel'
 import { ChiefDockContext } from './components/chiefDockContext'
+import SessionSheet from './screens/SessionSheet'
 import AppShell, { type AppView, type MainView } from './components/AppShell'
 import CommandPalette from './components/CommandPalette'
 import KeyboardHelp from './components/KeyboardHelp'
@@ -615,8 +616,24 @@ function App(): React.JSX.Element {
     setView('projects')
     return true
   }, [])
+  // The review sheet: what a session said and its changes, over the Chief tab or
+  // the chief docked on Home. Anywhere else "See changes" still opens Projects.
+  const [reviewSheetId, setReviewSheetId] = useState<string | null>(null)
+  const chiefShowing =
+    view === 'chief' || (view === 'home' && chiefDockDocked && !chiefDockCollapsed)
+  const chiefShowingRef = useRef(chiefShowing)
+  useEffect(() => {
+    chiefShowingRef.current = chiefShowing
+  })
+  const openReviewSheet = useCallback((id: string, force?: boolean): boolean => {
+    if (!force && !chiefShowingRef.current) return false
+    if (!sessionsRef.current.some((s) => s.record?.id === id)) return false
+    setReviewSheetId(id)
+    return true
+  }, [])
   useEffect(() => {
     seeChangesRef.current = (id) => {
+      if (openReviewSheet(id)) return
       if (!openBranch(id)) setView('chief')
     }
   })
@@ -630,6 +647,11 @@ function App(): React.JSX.Element {
       setChiefMode('closed')
       openSessionByKey(liveKey)
     },
+    openPr: (liveKey, target) => {
+      setChiefMode('closed')
+      setPrPanelRequest({ key: liveKey, target })
+      openSessionByKey(liveKey)
+    },
     openSession: (item) => {
       chiefFeed.markHandled([item.id])
       setChiefMode('closed')
@@ -638,6 +660,7 @@ function App(): React.JSX.Element {
       else if (item.sessionId) openSessionByKey(`record:${item.sessionId}`)
     },
     openReview: (item) => {
+      if (item?.sessionId && openReviewSheet(item.sessionId)) return
       setChiefMode('closed')
       // A feed item names its session: open that branch. Without one, the list.
       if (item?.sessionId && openBranch(item.sessionId)) return
@@ -657,7 +680,8 @@ function App(): React.JSX.Element {
     setChiefMode,
     openSessionByKey,
     refreshSessions,
-    openBranch
+    openBranch,
+    openReviewSheet
   })
 
   // ---------------------------------------------------------------------
@@ -842,6 +866,14 @@ function App(): React.JSX.Element {
     setPeekTicket(key)
     setPeekList(list && list.length > 1 && list.includes(key) ? list : null)
   }, [])
+  // The chief's ticket chips open the same panel.
+  const chiefUiWithTickets: ChiefUi = {
+    ...chiefUi,
+    openTicket: (key) => {
+      setChiefMode('closed')
+      openPeek(key)
+    }
+  }
   // J/K: the ticket panel over a list steps through that list's tickets.
   const stepPeek = (delta: number): boolean => {
     if (!peekTicket || !peekList || view === 'backlog') return false
@@ -1155,7 +1187,7 @@ function App(): React.JSX.Element {
   // stays small and the layout code below keeps its blame.
   // prettier-ignore
   return (
-    <ChiefContext.Provider value={chiefUi}>
+    <ChiefContext.Provider value={chiefUiWithTickets}>
     <TabLayoutContext.Provider value={tabLayout.layout}>
       <div
         className="app-root"
@@ -1459,6 +1491,23 @@ function App(): React.JSX.Element {
             onOpenTicket={(key) => openPeek(key)}
           />
         )}
+
+        {(() => {
+          const live = reviewSheetId
+            ? sessions.find((s) => s.record?.id === reviewSheetId)
+            : undefined
+          if (!live?.record) return null
+          return (
+            <SessionSheet
+              session={live}
+              projectName={projects.find((p) => p.id === live.record?.projectId)?.name ?? ''}
+              onClose={() => setReviewSheetId(null)}
+              onOpenSession={openSessionByKey}
+              onSessionsChanged={refreshSessions}
+              pushToast={pushToast}
+            />
+          )
+        })()}
 
         {chiefMode !== 'closed' && (
           <ChiefPanel variant={chiefMode === 'max' ? 'max' : 'overlay'} />

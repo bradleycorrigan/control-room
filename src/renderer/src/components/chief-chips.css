@@ -1,0 +1,96 @@
+/* Parts of the chief's replies: session and ticket chips, session rows, file links.
+   Chips are the shared Tag; the status dot and a word carry the meaning. */
+.cr-chief-chip {
+  max-width: 100%;
+  border: 0;
+  color: var(--text);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+.cr-chief-chip:hover {
+  background: color-mix(in srgb, var(--tag-tone) 26%, transparent);
+}
+.cr-chief-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-chief-chip-word {
+  color: var(--text-muted);
+}
+
+.cr-chief-rows {
+  list-style: none;
+  margin: var(--space-8) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cr-chief-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cr-chief-row:hover {
+  background: var(--surface);
+}
+.cr-chief-row-name {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--text-label-weight);
+}
+.cr-chief-row-word,
+.cr-chief-row-time {
+  flex: none;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.cr-chief-row-rest {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption-size);
+  color: var(--text-faint);
+}
+.cr-chief-row-time {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-chief-file {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  cursor: pointer;
+}
+.cr-chief-file:hover {
+  text-decoration: underline;
+}
+
+.cr-chief-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}

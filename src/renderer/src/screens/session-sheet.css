@@ -1,0 +1,157 @@
+/* The review sheet: a large panel over the current screen, left edge just
+   right of the frame's sidebar, 24px from the other edges. */
+.session-sheet {
+  position: fixed;
+  top: 56px;
+  right: 24px;
+  bottom: 24px;
+  z-index: var(--layer-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  font-size: var(--text-body-size);
+}
+
+.session-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-sheet-title {
+  font-size: var(--text-card-size);
+}
+
+.session-sheet-muted {
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.session-sheet-grow {
+  flex: 1;
+}
+
+.session-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.session-sheet-close:hover {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.session-sheet-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.session-sheet-said {
+  display: flex;
+  flex: 0 0 340px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+
+.session-sheet-cap {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: var(--text-caption-size);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.session-sheet-said-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.session-sheet-earlier {
+  margin-top: auto;
+  color: var(--text-faint);
+  font-size: var(--text-caption-size);
+}
+
+.session-sheet-reply {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.session-sheet-reply-box {
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.session-sheet-reply-box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.session-sheet-changes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.session-sheet-changes-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-sheet-git {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 0 16px;
+}
+
+.session-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.session-sheet-add {
+  color: var(--status-done);
+}
+
+.session-sheet-del {
+  color: var(--status-error);
+}

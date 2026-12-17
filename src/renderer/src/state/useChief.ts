@@ -34,6 +34,7 @@ import { createTicketWithDefaults } from './makeTicket'
 import type { LiveSession } from '../../../main/store/types'
 import type { JiraIssue } from '../api'
 import { getPullRequestStatus, mergePullRequest } from '../api-sessions'
+import type { PrPanelTarget } from '../components/prPanelTarget'
 import type { InboxController } from './useInbox'
 import type { ReviewQueue } from './useReviewQueue'
 
@@ -456,6 +457,10 @@ export interface ChiefUi {
   sessions: LiveSession[]
   /** Opens a session by its live key, closing the panel. */
   openSessionKey: (liveKey: string) => void
+  /** Opens a session with one of its pull request panels up; the chief's PR chips. */
+  openPr?: (liveKey: string, target: PrPanelTarget) => void
+  /** Opens a ticket's panel; the chief's ticket chips. */
+  openTicket?: (key: string) => void
   /** The live session a feed message is about, if it is still running. */
   sessionFor: (item: FeedItem) => LiveSession | null
   /** A feed item's session opens on its branch; with no item, the review list. */

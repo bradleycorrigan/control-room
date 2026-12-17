@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import CopyButton from './CopyButton'
 import { openExternal, openPath, pathExists, revealPath } from '../api'
 import { WIKI_LINK_SOURCE } from '../lib/noteLinks'
-import { NoteLinkContext, PathActionsContext } from './noteLinkContext'
+import { NoteChipContext, NoteLinkContext, PathActionsContext } from './noteLinkContext'
 import './markdown-text.css'
 
 /**
@@ -18,8 +18,11 @@ export default function MarkdownText({
   copyable = false,
   pathActions = false,
   onNoteLink,
+  renderLink,
   onToggleTask
 }: {
+  /** Draws a [[link]] as a richer part (a chip); return null to keep the plain link. */
+  renderLink?: (target: string) => React.ReactNode | null
   text: string
   /** Makes [[PROJ-101]] and [[session name]] clickable. Without it they read as plain words. */
   onNoteLink?: (target: string) => void
@@ -32,9 +35,11 @@ export default function MarkdownText({
 }): React.JSX.Element {
   return (
     <NoteLinkContext.Provider value={onNoteLink ?? null}>
-      <PathActionsContext.Provider value={pathActions}>
-        <div className="md-text">{blocks(stripFrontmatter(text), copyable, onToggleTask)}</div>
-      </PathActionsContext.Provider>
+      <NoteChipContext.Provider value={renderLink ?? null}>
+        <PathActionsContext.Provider value={pathActions}>
+          <div className="md-text">{blocks(stripFrontmatter(text), copyable, onToggleTask)}</div>
+        </PathActionsContext.Provider>
+      </NoteChipContext.Provider>
     </NoteLinkContext.Provider>
   )
 }
@@ -306,6 +311,8 @@ function Link({ href, children }: { href: string; children: React.ReactNode }): 
 /** [[target]] in a note: a button when the owner handles links, plain words when not. */
 function WikiLink({ target }: { target: string }): React.JSX.Element {
   const open = useContext(NoteLinkContext)
+  const chip = useContext(NoteChipContext)?.(target)
+  if (chip) return <>{chip}</>
   if (!open) return <span className="md-wikilink md-wikilink--plain">{target}</span>
   return (
     <button type="button" className="md-wikilink" onClick={() => open(target)}>

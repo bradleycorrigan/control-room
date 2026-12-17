@@ -65,6 +65,12 @@ interface Props {
   review?: { group: ReviewGroup; setMarked: (marked: boolean) => void }
   /** Called after the branch's PR changed, so the branch list reads its PRs again. */
   onPrChanged?: () => void
+  /**
+   * Drawn inside the review sheet: only the changed files and their diff. The
+   * sheet has its own header and Ship, Put aside and Clean up buttons, and
+   * nothing here commits, stashes or opens a pull request.
+   */
+  embedded?: boolean
 }
 
 const LOG_PAGE_SIZE = 30
@@ -103,7 +109,8 @@ export default function GitTab({
   pushToast,
   onOpenSession,
   review,
-  onPrChanged
+  onPrChanged,
+  embedded = false
 }: Props): React.JSX.Element {
   // Changes or Commits, and which changed file's diff shows, per checkout:
   // picking another branch starts it on its own defaults.
@@ -597,8 +604,13 @@ export default function GitTab({
   const unstagedPaths = new Set(unstagedFiles.map((f) => f.path))
   const fullyStaged = (path: string): boolean => stagedPaths.has(path) && !unstagedPaths.has(path)
   const commitDisabled = committing || stagedPaths.size === 0 || message.trim().length === 0
-  const tab =
-    tabChoice?.key === checkoutKey ? tabChoice.tab : changed.length ? 'changes' : 'commits'
+  const tab = embedded
+    ? 'changes'
+    : tabChoice?.key === checkoutKey
+      ? tabChoice.tab
+      : changed.length
+        ? 'changes'
+        : 'commits'
   const selectedPath =
     (pickedPath?.key === checkoutKey && changed.some((f) => f.path === pickedPath.path)
       ? pickedPath.path
@@ -689,9 +701,9 @@ export default function GitTab({
   }, [projectId, sessionId, selectedPath, diffKey])
 
   return (
-    <div className="git-tab">
+    <div className="git-tab" data-embedded={embedded || undefined}>
       <div className="git-tab-checkout">
-        <header className="git-checkout-head">
+        <header className="git-checkout-head" hidden={embedded}>
           <div className="git-checkout-name">
             <span className="git-tab-checkout-title">{row?.title ?? 'Project checkout'}</span>
             {gone && (
@@ -803,24 +815,27 @@ export default function GitTab({
           </p>
         )}
 
-        {sessionId && rowPr && (rowPr.state === 'OPEN' || rowPr.state === 'MERGED') && (
-          <div className="git-checkout-pad git-checkout-pr" data-git-pr-card>
-            <PrCard
-              sessionId={sessionId}
-              pr={{
-                number: rowPr.number,
-                url: rowPr.url,
-                title: cardInfo?.title ?? null,
-                state: rowPr.state,
-                isDraft: cardInfo?.isDraft ?? false
-              }}
-              prRef={rowPr.number}
-              onCleanUp={onCleanUp}
-              onChanged={onPrChanged}
-              pushToast={pushToast}
-            />
-          </div>
-        )}
+        {!embedded &&
+          sessionId &&
+          rowPr &&
+          (rowPr.state === 'OPEN' || rowPr.state === 'MERGED') && (
+            <div className="git-checkout-pad git-checkout-pr" data-git-pr-card>
+              <PrCard
+                sessionId={sessionId}
+                pr={{
+                  number: rowPr.number,
+                  url: rowPr.url,
+                  title: cardInfo?.title ?? null,
+                  state: rowPr.state,
+                  isDraft: cardInfo?.isDraft ?? false
+                }}
+                prRef={rowPr.number}
+                onCleanUp={onCleanUp}
+                onChanged={onPrChanged}
+                pushToast={pushToast}
+              />
+            </div>
+          )}
 
         {gone && (
           <div className="git-tab-gone git-checkout-pad" data-git-gone>
@@ -837,7 +852,7 @@ export default function GitTab({
           </div>
         )}
 
-        {!gone && (
+        {!gone && !embedded && (
           <div
             className="git-checkout-tabs cr-page-tabs"
             role="tablist"
@@ -869,7 +884,7 @@ export default function GitTab({
 
         {stageError && <div className="git-tab-error git-checkout-pad">{stageError}</div>}
 
-        {!gone && stashes.length > 0 && (
+        {!gone && !embedded && stashes.length > 0 && (
           <div className="git-checkout-pad">
             <GitStashes
               stashes={stashes}
@@ -895,7 +910,7 @@ export default function GitTab({
                 {mergedWords(rowPr)}. These changes were made after it merged.
               </div>
             )}
-            {review && sessionId && (
+            {!embedded && review && sessionId && (
               <div className="git-review-bar git-checkout-pad" data-git-review-bar>
                 <span className="git-review-summary" data-review-summary>
                   {review.group.summary}
@@ -956,7 +971,7 @@ export default function GitTab({
             {status && !clean && (
               <div className="git-changes">
                 <div className="git-changes-side">
-                  <label className="git-changes-all">
+                  <label className="git-changes-all" hidden={embedded}>
                     <input
                       type="checkbox"
                       checked={changed.every((f) => fullyStaged(f.path))}
@@ -1037,7 +1052,7 @@ export default function GitTab({
                       </li>
                     ))}
                   </ul>
-                  <div className="git-tab-commit">
+                  <div className="git-tab-commit" hidden={embedded}>
                     <textarea
                       ref={commitBox}
                       className="git-tab-commit-message"
