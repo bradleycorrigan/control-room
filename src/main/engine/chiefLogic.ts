@@ -268,8 +268,10 @@ export function buildThread(
   const covered = new Set([...proposals.live, ...proposals.handled].flatMap((p) => p.covers))
   for (const p of proposals.live)
     blocks.push({ type: 'proposal', id: `proposal:${p.id}`, at: p.createdAt, proposal: p })
+  // A handled item a brief lists already shows there, with its Undo: not twice.
+  const briefed = new Set(messages.flatMap((m) => m.brief?.plan ?? []))
   for (const p of proposals.handled)
-    if (!p.inBrief && isToday(p.handledAt ?? p.createdAt, now))
+    if (!p.inBrief && !briefed.has(p.id) && isToday(p.handledAt ?? p.createdAt, now))
       blocks.push({
         type: 'proposal-done',
         id: `proposal-done:${p.id}`,

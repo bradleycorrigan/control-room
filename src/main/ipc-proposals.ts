@@ -302,6 +302,7 @@ function appendMessage(message: ChiefMessage): ChiefMessage {
  */
 function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
   const now = Date.now()
+  syncLineProposals(dayKey(new Date(now)))
   const view = inboxView()
   const since = view.awaySince ?? now - 16 * 3_600_000
   const feed = feedFromInbox(
@@ -382,6 +383,36 @@ function setLineKind(date: string, lineId: string, kind: PlanKind): boolean {
       win.webContents.send('chief:changed', getState().chief ?? {})
   }
   return true
+}
+
+/**
+ * Keeps waiting plan items in step with today's lines. A line ticked done (on
+ * Today or anywhere) takes its waiting start or ask away, from the list and
+ * from every brief. A line whose kind no longer matches its waiting item (made
+ * before lines had kinds, or the wording changed) gets the right one.
+ */
+export function syncLineProposals(date: string = dayKey(new Date())): void {
+  const lines = getState().days?.[date]?.lines ?? []
+  const byId = new Map(lines.map((l) => [l.id, l]))
+  const waiting = list().filter((p) => p.lineId && isLive(p) && byId.has(p.lineId))
+  const done = new Set(waiting.filter((p) => byId.get(p.lineId!)!.done).map((p) => p.id))
+  if (done.size > 0) {
+    save(list().filter((p) => !done.has(p.id)))
+    mutate((d) => {
+      for (const msgs of Object.values(d.chief ?? {}))
+        for (const m of msgs) if (m.brief) m.brief.plan = m.brief.plan.filter((id) => !done.has(id))
+    })
+    for (const win of BrowserWindow.getAllWindows())
+      win.webContents.send('chief:changed', getState().chief ?? {})
+  }
+  const want = (k: PlanKind): Proposal['action'] | null =>
+    k === 'session' ? 'start' : k === 'ask' ? 'ask' : null
+  for (const p of waiting) {
+    if (done.has(p.id)) continue
+    const line = byId.get(p.lineId!)!
+    const kind = kindOfLine(line)
+    if (want(kind) !== p.action) setLineKind(date, line.id, kind)
+  }
 }
 
 // ---- handlers ---------------------------------------------------------------

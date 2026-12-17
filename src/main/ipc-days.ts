@@ -10,6 +10,7 @@ import {
   type DayLine
 } from './days'
 import { isPlanKind } from './engine/planKind'
+import { syncLineProposals } from './ipc-proposals'
 
 function clean(raw: unknown): DayDoc | null {
   const d = raw as Partial<DayDoc> | null
@@ -56,6 +57,7 @@ export function registerDaysIpc(): void {
       const handled = d.days?.[date]?.handled
       d.days = pruned({ ...(d.days ?? {}), [date]: handled ? { ...doc, handled } : doc })
     })
+    syncLineProposals(date)
     return true
   })
   // What the chief does to a line without opening the day: link a session to it
@@ -104,6 +106,7 @@ export function registerDaysIpc(): void {
       d.days = { ...(d.days ?? {}), [date]: { ...day, lines } }
     })
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('days:changed', date)
+    syncLineProposals(date)
     return true
   })
   ipcMain.handle('days:written', (): string[] => writtenDays(getState().days ?? {}))

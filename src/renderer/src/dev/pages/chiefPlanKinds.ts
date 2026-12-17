@@ -167,6 +167,48 @@ export function chiefPlanKinds(h: Harness): Section {
         JSON.stringify((await lines(date)).map((l) => [l.text.slice(0, 8), l.done]))
       )
 
+      // A line ticked done on Today leaves the plan, in every brief.
+      const DONE_LINE = 'fix the export timeout'
+      await api.invoke('days:save', date, {
+        lines: [
+          ...(await lines(date)),
+          { id: 'pk-d', text: DONE_LINE, done: false, sessionIds: [], createdAt: Date.now() }
+        ],
+        notes: ''
+      })
+      await api.invoke('proposals:brief', 'away')
+      await until(() => Boolean(rowOf(DONE_LINE)), 4000)
+      await api.invoke('days:save', date, {
+        lines: (await lines(date)).map((l) => (l.id === 'pk-d' ? { ...l, done: true } : l)),
+        notes: ''
+      })
+      await until(() => !$$('[data-chief-brief] .chief-plan-text').some((n) => (n.textContent ?? '').includes(DONE_LINE)), 4000)
+      const waitingForLine = (await api.invoke<{ lineId?: string; state: string }[]>('proposals:list')).filter(
+        (p) => p.lineId === 'pk-d' && p.state === 'open'
+      )
+      await check(
+        'a line ticked done on Today leaves the plan, in every brief',
+        waitingForLine.length === 0 &&
+          !$$('[data-chief-brief] .chief-plan-text').some((n) =>
+            (n.textContent ?? '').includes(DONE_LINE)
+          ),
+        `${waitingForLine.length} waiting`
+      )
+      // A handled item a brief lists shows there only, never again as a loose line.
+      const listed = new Set(
+        Object.values(
+          await api.invoke<Record<string, { brief?: { plan: string[] } }[]>>('chief:get')
+        ).flatMap((msgs) => (Array.isArray(msgs) ? msgs : []).flatMap((m) => m.brief?.plan ?? []))
+      )
+      const loose = $$<HTMLElement>('[data-chief-proposal-done]').filter((n) =>
+        listed.has(n.getAttribute('data-chief-proposal-done') ?? '')
+      )
+      await check(
+        'no handled item shows both in a brief and as a loose line',
+        loose.length === 0,
+        loose.map((n) => n.textContent).join(' | ')
+      )
+
       // Clean up: close the session the start made.
       await click($$<HTMLElement>('[data-chief-undo]').pop() ?? null)
       await wait(800)
