@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { renameSession } from '../api'
+import Button from './primitives/Button'
 import { useTitleSuggestion } from './useTitleSuggestion'
 
 interface Props {
@@ -123,8 +124,9 @@ export default function InlineRename({
       onClick={(e) => e.stopPropagation()}
     >
       {input}
-      <button
+      <Button
         type="button"
+        size="compact"
         onClick={suggestion.suggest}
         disabled={busy || suggestion.state === 'waiting'}
         title={suggestion.error ?? 'A name from what this session asked and did'}
@@ -134,13 +136,13 @@ export default function InlineRename({
           : suggestion.state === 'error'
             ? 'Try again'
             : 'Suggest'}
-      </button>
-      <button type="submit" disabled={busy}>
+      </Button>
+      <Button type="submit" size="compact" disabled={busy}>
         {busy ? 'Saving…' : 'Save'}
-      </button>
-      <button type="button" onClick={cancel} disabled={busy}>
+      </Button>
+      <Button type="button" size="compact" variant="ghost" onClick={cancel} disabled={busy}>
         Cancel
-      </button>
+      </Button>
     </form>
   )
 }

@@ -97,8 +97,8 @@ export default function PrimitivesGallery(): React.JSX.Element {
               variant="ghost"
               onClick={() => {}}
             />
-            <IconButton icon="Plus" label="Add" size={36} variant="filled" onClick={() => {}} />
-            <IconButton icon="X" label="Close" size={36} variant="ghost" onClick={() => {}} />
+            <IconButton icon="Plus" label="Add" size={32} variant="filled" onClick={() => {}} />
+            <IconButton icon="X" label="Close" size={32} variant="ghost" onClick={() => {}} />
           </Row>
         </Section>
 

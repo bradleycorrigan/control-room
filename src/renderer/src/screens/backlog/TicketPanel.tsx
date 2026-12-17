@@ -686,7 +686,7 @@ export function IssueDrawer({
               onBlur={saveSummary}
             />
             <Button
-              variant="filled"
+              variant="outlined"
               size="compact"
               type="submit"
               disabled={!summary.trim()}
@@ -997,7 +997,7 @@ export function IssueDrawer({
                       Cancel
                     </Button>
                     <Button
-                      variant="filled"
+                      variant="outlined"
                       size="compact"
                       data-save=""
                       disabled={busy}
@@ -1265,7 +1265,7 @@ export function IssueDrawer({
                   }}
                 />
                 <Button
-                  variant="filled"
+                  variant="outlined"
                   size="compact"
                   type="submit"
                   disabled={!subtaskSummary.trim()}

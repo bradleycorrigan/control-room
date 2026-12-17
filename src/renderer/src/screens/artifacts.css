@@ -572,8 +572,10 @@
   top: -1000px;
   left: -1000px;
   max-width: 260px;
-  padding: var(--space-4) var(--space-12);
-  border-radius: var(--radius-sm);
+  height: 28px;
+  line-height: 26px;
+  padding: 0 var(--space-12);
+  border-radius: 6px;
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
   color: var(--text);

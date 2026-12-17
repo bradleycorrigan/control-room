@@ -173,7 +173,7 @@ export default function AppShell({
                 icon={sidebarHidden ? 'PanelLeftOpen' : 'PanelLeftClose'}
                 label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
                 keys="⌘B"
-                size={36}
+                size={32}
                 variant="ghost"
                 aria-pressed={!sidebarHidden}
                 onClick={onToggleSidebar}
@@ -260,6 +260,7 @@ export default function AppShell({
 
         <Button
           variant="outlined"
+          size="primary"
           className="app-titlebar-new app-titlebar-no-drag"
           aria-label="New session"
           title="Create new session"

@@ -325,13 +325,15 @@ const PAGE_SHARDS = [
     'dbt lineage',
     'Resume from the New session box',
     'Session coordinator',
-    'Title bar layout'
+    'Title bar layout',
+    'Button scale screens'
   ],
   [
     'Session: header',
     'Terminal settings',
     'Scrolling a full-screen agent',
     'Chat view',
+    'Chat dropped image',
     'Saved messages',
     'Message search',
     'Command palette search',
@@ -342,6 +344,7 @@ const PAGE_SHARDS = [
   [
     'Dropping',
     'Sessions',
+    'Button scale',
     'Settings',
     'Editor and setup',
     'Dev containers',
@@ -354,8 +357,10 @@ const PAGE_SHARDS = [
     'Review queue',
     'Chief',
     'Chief replies',
+    'Chief plan kinds',
     'Review sheet',
     'Chief one card',
+    'Chief asks and history',
     'Skills: sections',
     'Files: find',
     'Pull requests opened in another repo',

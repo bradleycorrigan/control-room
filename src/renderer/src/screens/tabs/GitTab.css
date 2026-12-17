@@ -77,34 +77,6 @@
   outline-offset: 2px;
 }
 
-.git-tab-commit-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.git-tab-commit-row button {
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-size: var(--text-caption-size);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.git-tab-commit-row button:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-
-.git-tab-commit-row button:disabled {
-  opacity: 0.4;
-  cursor: default;
-  background: var(--surface-raised);
-  color: var(--text-muted);
-}
-
 .git-tab-log {
   display: flex;
   flex-direction: column;

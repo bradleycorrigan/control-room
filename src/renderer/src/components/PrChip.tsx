@@ -58,7 +58,7 @@ export function PrChips({
       <PrChip pr={first} size={size} onOpen={onOpen ? () => onOpen(first) : undefined} />
       {rest.length > 0 && (
         <span
-          className={`cr-pr-chip-more${size === 20 ? ' cr-pr-chip-more--20' : ''}`}
+          className="cr-pr-chip-more cr-tag"
           title={rest
             .map((p) => `PR #${p.number}${p.state ? ` ${PR_WORDS[p.state]}` : ''}`)
             .join('\n')}

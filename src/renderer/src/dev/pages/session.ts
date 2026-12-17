@@ -1273,19 +1273,27 @@ export function sessionHeader(h: Harness): Section {
           'the header has See changes, and no diff overlay control',
           Boolean($('[aria-label="See changes"]')) && !$('[aria-label="View diff"]')
         )
-        const statusChips = $$<HTMLElement>(
-          '.session-detail-status-row .cr-tag, .session-detail-status-row .session-detail-ticket--create'
-        )
+        // Tags (PR chip, artifacts) share one size. The "Create or link ticket"
+        // action is a Button, so it is small (24px, 12px), not a tag.
+        const statusChips = $$<HTMLElement>('.session-detail-status-row .cr-tag')
         const chipSizes = statusChips.map((el) => ({
           h: el.getBoundingClientRect().height,
           f: getComputedStyle(el).fontSize
         }))
         await check(
           'every chip in the header status row has the same height and font size',
-          chipSizes.length >= 2 &&
+          chipSizes.length >= 1 &&
             chipSizes.every((s) => Math.abs(s.h - chipSizes[0].h) <= 1 && s.f === chipSizes[0].f),
           chipSizes.map((s) => `${s.h}px/${s.f}`).join(', ')
         )
+        const createBtn = $('.session-detail-status-row .session-detail-ticket--create')
+        if (createBtn)
+          await check(
+            'the header ticket action is a small Button, 24px',
+            Math.round(createBtn.getBoundingClientRect().height) === 24 &&
+              getComputedStyle(createBtn).fontSize === '12px',
+            `${createBtn.getBoundingClientRect().height}px/${getComputedStyle(createBtn).fontSize}`
+          )
         await click(chip())
         await until(() => Boolean($('[data-pr-card="42"]')), 4000)
         await until(() => /1 check failed/.test($('[data-pr-status]')?.textContent ?? ''), 6000)
@@ -1352,6 +1360,11 @@ export function sessionHeader(h: Harness): Section {
           'the card has one filled button',
           $$('[data-pr-card] .cr-button--filled').length === 1,
           String($$('[data-pr-card] .cr-button--filled').length)
+        )
+        await check(
+          'moving the ticket is never the filled button',
+          !$('[data-pr-card] [data-pr-ticket-move].cr-button--filled'),
+          $('[data-pr-card] [data-pr-ticket-move]')?.className ?? 'no move button'
         )
         await check(
           'opening the card puts focus on its main button, not on Show more',

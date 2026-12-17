@@ -8,7 +8,8 @@ export type ButtonSize = 'compact' | 'default' | 'primary'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
-  /** Height per plan 1.6: 28 / 36 / 44px. */
+  /** Real heights: compact 24px, default 28px, primary 32px (chrome: title bar, page header,
+   * dialog footer). The names are kept so call sites stay readable. */
   size?: ButtonSize
   /** The shortcut that does the same: shown over the button while ⌘ is held. */
   keys?: string

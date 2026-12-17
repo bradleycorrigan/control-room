@@ -9,6 +9,7 @@ import {
   type DayDoc,
   type DayLine
 } from './days'
+import { isPlanKind } from './engine/planKind'
 
 function clean(raw: unknown): DayDoc | null {
   const d = raw as Partial<DayDoc> | null
@@ -26,6 +27,7 @@ function clean(raw: unknown): DayDoc | null {
         : [],
       ticketKey: typeof l.ticketKey === 'string' ? l.ticketKey : undefined,
       groupId: typeof l.groupId === 'string' ? l.groupId : undefined,
+      kind: isPlanKind(l.kind) ? l.kind : undefined,
       createdAt: typeof l.createdAt === 'number' ? l.createdAt : Date.now()
     })
   }
@@ -50,7 +52,9 @@ export function registerDaysIpc(): void {
     const doc = clean(day)
     if (!isDayKey(date) || !doc) return false
     mutate((d) => {
-      d.days = pruned({ ...(d.days ?? {}), [date]: doc })
+      // Home never sees the chief's history, so it must not wipe it.
+      const handled = d.days?.[date]?.handled
+      d.days = pruned({ ...(d.days ?? {}), [date]: handled ? { ...doc, handled } : doc })
     })
     return true
   })
@@ -58,7 +62,11 @@ export function registerDaysIpc(): void {
   // (a start), or tick every line a session is linked to (a merge). The page
   // listens for 'days:changed' and reloads when it has nothing unsaved.
   ipcMain.handle('days:mark', (_evt, date: unknown, change: unknown): boolean => {
-    const c = change as { link?: { lineId?: unknown; sessionId?: unknown }; tick?: unknown } | null
+    const c = change as {
+      link?: { lineId?: unknown; sessionId?: unknown }
+      tick?: unknown
+      done?: { lineId?: unknown; done?: unknown }
+    } | null
     if (!isDayKey(date) || !c) return false
     const day = getState().days?.[date]
     if (!day) return false
@@ -82,6 +90,11 @@ export function registerDaysIpc(): void {
         next.sessionIds.some((id) => (c.tick as unknown[]).includes(id))
       ) {
         next = { ...next, done: true, doneAt: now }
+      }
+      // A note in the plan ticked on or off, the same as on the Today page.
+      if (c.done && c.done.lineId === l.id && typeof c.done.done === 'boolean') {
+        if (c.done.done !== l.done)
+          next = { ...next, done: c.done.done, doneAt: c.done.done ? now : undefined }
       }
       if (next !== l) touched = true
       return next

@@ -327,6 +327,55 @@ export function home(h: Harness): Section {
           'clicking the dot toggles it back',
           await until(() => !lineWith('Check the weekly job')?.classList.contains('day-line--done'))
         )
+        {
+          // A ticket's key is a Tag: centred on the line, and the row is as tall as one without.
+          const plain = lineWith('Check the weekly job')
+          const keyed = lineWith('Review the retry PR')
+          const tag = keyed?.querySelector<HTMLElement>('[data-day-key]')
+          const text = keyed?.querySelector<HTMLElement>('.day-line-text')
+          const mid = (e: Element | null | undefined): number => {
+            const r = e?.getBoundingClientRect()
+            return r ? r.top + r.height / 2 : -999
+          }
+          await check(
+            'a ticket tag is 20 high with radius 6, and its row is as tall as a plain row',
+            Boolean(plain && keyed && tag) &&
+              Math.round(tag!.getBoundingClientRect().height) === 20 &&
+              parseFloat(getComputedStyle(tag!).borderTopLeftRadius) === 6 &&
+              Math.abs(
+                keyed!.getBoundingClientRect().height - plain!.getBoundingClientRect().height
+              ) <= 1,
+            `tag ${Math.round(tag?.getBoundingClientRect().height ?? -1)}; keyed row ${Math.round(keyed?.getBoundingClientRect().height ?? -1)}; plain row ${Math.round(plain?.getBoundingClientRect().height ?? -1)}`
+          )
+          await check(
+            'a ticket tag is centred on its line’s text',
+            Math.abs(mid(tag) - mid(text)) <= 2,
+            `tag middle ${Math.round(mid(tag))}; text middle ${Math.round(mid(text))}`
+          )
+          // Ticking a line sinks it below the open lines in its list.
+          await act(lineWith('Check the weekly job'), 'Done')
+          await until(() =>
+            Boolean(lineWith('Check the weekly job')?.classList.contains('day-line--done'))
+          )
+          await wait(150)
+          const rows = lines().filter((l) => !l.classList.contains('day-line--new'))
+          const lastOpen = rows
+            .map((l) => l.classList.contains('day-line--done'))
+            .lastIndexOf(false)
+          const firstDone = rows.findIndex((l) => l.classList.contains('day-line--done'))
+          await check(
+            'ticking a line moves it below the open lines',
+            firstDone > lastOpen && lineWith('Check the weekly job') === rows[firstDone],
+            rows
+              .map(
+                (l) =>
+                  `${l.classList.contains('day-line--done') ? '[x]' : '[ ]'} ${l.querySelector('.day-line-text')?.textContent}`
+              )
+              .join(' | ')
+          )
+          await click(lineWith('Check the weekly job')?.querySelector('.day-dot-button'))
+          await until(() => !lineWith('Check the weekly job')?.classList.contains('day-line--done'))
+        }
         await act(lineWith('Check the weekly job'), 'Delete')
         await check(
           'Delete removes the line, with an Undo toast',
@@ -488,9 +537,9 @@ export function home(h: Harness): Section {
           await click(byText('[aria-label="Today order"] button', 'As written'))
           await until(() => !$('.day-group-head'), 2000)
           await check(
-            'As written drops the headings and lists the lines in the order you wrote them',
+            'As written drops the headings and lists the lines in the order you wrote them, ticked ones last',
             !$('.day-group-head') &&
-              order().indexOf('Fix the broken deploy') > order().indexOf('Wrap up the export') &&
+              order().indexOf('Fix the broken deploy') < order().indexOf('Wrap up the export') &&
               order().slice().sort().join('|') === all,
             order().join(' | ')
           )

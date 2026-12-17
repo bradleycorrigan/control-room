@@ -165,13 +165,9 @@
 
 .day-key {
   flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  background: none;
+  align-self: center;
   cursor: pointer;
   font-family: var(--font-mono);
-  font-size: var(--text-mono-size);
-  color: var(--text-muted);
 }
 .day-key:hover {
   color: var(--accent);
@@ -269,7 +265,6 @@
   border-radius: var(--radius-row);
 }
 .day-line > .day-dot-button,
-.day-line > .day-key,
 .day-line > .day-mark-done {
   margin-top: var(--space-8);
 }

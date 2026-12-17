@@ -778,7 +778,6 @@ function ArtifactsBrowser({
           {subfolders.map(({ f, count }) => (
             <Pill
               key={f.id}
-              size={28}
               data-subfolder={f.name}
               onClick={() => lib.setPlace({ type: 'folder', id: f.id })}
             >

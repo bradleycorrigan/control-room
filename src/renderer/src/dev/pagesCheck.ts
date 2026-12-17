@@ -21,10 +21,13 @@ import {
 import { artifactPinning, artifacts } from './pages/artifacts'
 import { backlog } from './pages/backlog'
 import { branchSwitcher } from './pages/branchSwitcher'
-import { chatView, messageSearch, savedMessages } from './pages/chat'
+import { chatDroppedImage, chatView, messageSearch, savedMessages } from './pages/chat'
 import { titleBarLayout } from './pages/titleBarLayout'
+import { buttonScaleScreens } from './pages/buttonScaleScreens'
 import { chiefReplies } from './pages/chiefReplies'
 import { chiefOneCard } from './pages/chiefOneCard'
+import { chiefAsks } from './pages/chiefAsks'
+import { chiefPlanKinds } from './pages/chiefPlanKinds'
 import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
 import { reviewSheet } from './pages/reviewSheet'
 import { chief, chiefProposals, sessionCoordinator } from './pages/chief'
@@ -52,6 +55,7 @@ import { orbit } from './pages/orbit'
 import { paletteAndTitleBar, paletteSearch, shortcutHints, titleBarTooltips } from './pages/palette'
 import { filesFind, rulesTab, skillsTab } from './pages/projectTabs'
 import { projectOverview, projectSidebar, projectsTidy, reviewQueue } from './pages/projects'
+import { buttonScale } from './pages/buttonScale'
 import { sessionHeader } from './pages/session'
 import {
   inlineRenameAndArchive,
@@ -120,6 +124,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     homeLeftovers(h),
     homeBranches(h),
     sessionsList(h),
+    buttonScale(h),
     settings(h),
     editorAndSetup(h),
     devContainers(h),
@@ -127,6 +132,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     artifacts(h),
     artifactPinning(h),
     chatView(h),
+    chatDroppedImage(h),
     scrollingFullScreenAgent(h),
     savedMessages(h),
     messageSearch(h),
@@ -162,6 +168,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     shortcutHints(h),
     titleBarTooltips(h),
     titleBarLayout(h),
+    buttonScaleScreens(h),
     claudeCodeTheme(h),
     inbox(h),
     currentCycleCompletes(h),
@@ -171,8 +178,10 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     chiefSidebar(h),
     reviewSheet(h),
     chiefOneCard(h),
+    chiefAsks(h),
     chiefFreshStart(h),
     chiefReplies(h),
+    chiefPlanKinds(h),
     completingCycle(h),
     ticketBarFilter(h),
     statusDots(h),

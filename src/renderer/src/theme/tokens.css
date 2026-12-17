@@ -53,10 +53,10 @@
 
   /* Non-colour tokens. */
   /* Corner radii. Three steps that mean something, not seven that drifted:
-     6px for anything nested inside a control, 10px for controls and the
-     cards and tiles they sit on, and the two larger values for a full sheet.
-     Controls used to sit at 6px next to icon tiles at 10px, so a button and
-     the tile beside it were visibly different shapes for no reason. */
+     6px for anything nested inside a control, and for the controls
+     themselves (buttons, inputs, icon buttons), 8px for rows, cards and a
+     segmented track, and the larger values for panels and sheets. Only a
+     filter Pill and a count badge are fully round (--radius-pill). */
   --radius-sm: 6px; /* a row inside a menu, a segment inside a control */
   --radius-md: 6px; /* buttons, inputs, icon buttons, segmented controls */
   --radius-row: 8px; /* a list row */
@@ -146,9 +146,10 @@
 
   /* Shared control sizes (core parts restyle). A button, input and segmented
      option all take these, so they stay one family. */
-  --control-h: 30px; /* button, input */
-  --control-h-sm: 26px; /* small button, segment, small switch */
-  --control-h-icon: 28px; /* icon button */
+  --control-h-sm: 24px; /* small button, segmented option, pill, 24px icon button */
+  --control-h: 28px; /* default button, input, segmented track, 28px icon button */
+  --control-h-lg: 32px; /* chrome button (title bar, page header, dialog footer), 32px icon button */
+  --control-h-icon: 28px; /* legacy: same as --control-h */
   --control-px: 12px; /* button side padding */
   --input-px: 10px; /* input side padding */
   --row-h-line: 28px; /* a one-line menu row */

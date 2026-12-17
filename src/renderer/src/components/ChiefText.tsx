@@ -190,7 +190,7 @@ export default function ChiefText({
       {options.length > 0 && (
         <div className="cr-chief-options" data-chief-options>
           {options.map((o) => (
-            <Pill key={o} size={28} data-chief-option onClick={() => onChoose?.(o)}>
+            <Pill key={o} data-chief-option onClick={() => onChoose?.(o)}>
               {o}
             </Pill>
           ))}

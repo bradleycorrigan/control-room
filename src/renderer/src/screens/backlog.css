@@ -58,10 +58,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 32px;
+  height: 28px;
   padding: 0 var(--space-12);
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font-family: var(--font-ui);
@@ -89,7 +89,7 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: var(--surface);
 }
 
@@ -98,9 +98,9 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: 24px;
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -128,6 +128,11 @@
 
 .backlog-filter:hover {
   color: var(--text);
+}
+
+.backlog-filter-tabs .backlog-filter {
+  height: 28px;
+  border-radius: 6px;
 }
 
 .backlog-filter--selected {
@@ -378,14 +383,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 var(--space-8);
+  height: 20px;
+  padding: 0 7px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 6px;
   background: var(--accent-soft);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: var(--text-caption-size);
+  font-size: var(--text-meta-size);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -865,13 +871,14 @@
   align-items: center;
   gap: 5px;
   max-width: 220px;
-  height: var(--tag-h);
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-sm);
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: var(--text-caption-size);
+  font-size: var(--text-meta-size);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1341,9 +1348,9 @@
 .backlog-columns-add {
   flex: 0 0 120px;
   align-self: flex-start;
-  height: 40px;
+  height: 32px;
   border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
@@ -1622,7 +1629,7 @@
 }
 
 .backlog-menu-button {
-  height: 30px;
+  height: 28px;
   gap: 6px;
   color: var(--text-muted);
 }
@@ -1643,7 +1650,7 @@
   justify-content: center;
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--bg);
@@ -2285,20 +2292,21 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 var(--space-4) 0 var(--space-12);
+  height: 24px;
+  padding: 0 var(--space-4) 0 10px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--text);
-  font-size: var(--text-label-size);
+  font-size: var(--text-caption-size);
+  font-weight: 500;
 }
 
 .backlog-active-chip button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -2361,10 +2369,6 @@
   gap: var(--space-8);
   margin: 0 0 var(--space-16);
   padding-top: var(--space-12);
-}
-
-.backlog-filter-bar .backlog-active-chip {
-  height: 26px;
 }
 
 .backlog-filter-bar .backlog-link--quiet {
@@ -2830,13 +2834,15 @@
 }
 
 .backlog-comment-tag {
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--status-attention) 22%, transparent);
   color: var(--text);
-  font-size: var(--text-caption-size);
-  line-height: 18px;
-  font-weight: var(--text-label-weight);
+  font-size: var(--text-meta-size);
+  font-weight: 500;
 }
 
 /* ---- Where the ticket sits: epic › parent › key ---- */
@@ -2903,9 +2909,7 @@
 }
 
 .backlog-drawer-byline .cr-pill {
-  height: 22px;
   margin-right: var(--space-4);
-  font-size: var(--text-caption-size);
 }
 
 /* ---- Work: a row per session, with its branch and PR on one quiet line ---- */
@@ -2925,12 +2929,15 @@
 /* One chip for state, sessions and pull requests alike. */
 .backlog-state-chip {
   flex: none;
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text-muted);
-  font-size: var(--text-caption-size);
-  line-height: 20px;
+  font-size: var(--text-meta-size);
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -2979,7 +2986,7 @@
 @media (prefers-reduced-motion: reduce) {
   .backlog-row--changed {
     animation: none;
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
   }
 }
 

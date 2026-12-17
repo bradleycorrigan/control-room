@@ -529,7 +529,7 @@ export default function ChatView({
                 empty && !readOnly ? (
                   <div className="cr-chat-examples" data-chat-examples>
                     {empty.examples.map((x) => (
-                      <Pill key={x} size={28} data-chat-example onClick={() => sendOut(x, [])}>
+                      <Pill key={x} data-chat-example onClick={() => sendOut(x, [])}>
                         {x}
                       </Pill>
                     ))}
@@ -983,7 +983,57 @@ const LONG_CHARS = 700
 // Pasted images, fetched once each and kept for the life of the window.
 const imageCache = new Map<string, string>()
 
-/** An image you pasted, as a thumbnail that opens full size. */
+/** An image in a message, as a thumbnail that opens full size. `load` fetches its data: URL. */
+function ChatImageView({
+  cacheKey,
+  load,
+  onMissing,
+  label = 'pasted image'
+}: {
+  cacheKey: string
+  load: () => Promise<string | null>
+  /** Called when there is no picture to show. */
+  onMissing?: () => void
+  label?: string
+}): React.JSX.Element {
+  const [src, setSrc] = useState<string | null>(() => imageCache.get(cacheKey) ?? null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (src) return
+    let alive = true
+    void load().then((url) => {
+      if (!alive) return
+      if (!url) return onMissing?.()
+      imageCache.set(cacheKey, url)
+      setSrc(url)
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src, cacheKey])
+  const name = label.charAt(0).toUpperCase() + label.slice(1)
+  return (
+    <>
+      <button
+        type="button"
+        className="cr-chat-image"
+        aria-label={`Open ${label}`}
+        disabled={!src}
+        onClick={() => setOpen(true)}
+      >
+        {src ? <img src={src} alt={name} /> : <Icon name="Image" size={20} />}
+      </button>
+      {open && src && (
+        <Modal title={name} icon="Image" width={960} onClose={() => setOpen(false)}>
+          <img className="cr-chat-image-full" src={src} alt={`${name}, full size`} />
+        </Modal>
+      )}
+    </>
+  )
+}
+
+/** An image you pasted. */
 function ChatImage({
   claudeSessionId,
   imageKey
@@ -991,38 +1041,38 @@ function ChatImage({
   claudeSessionId: string | null
   imageKey: string
 }): React.JSX.Element {
-  const cacheKey = `${claudeSessionId}/${imageKey}`
-  const [src, setSrc] = useState<string | null>(() => imageCache.get(cacheKey) ?? null)
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (src || !claudeSessionId) return
-    let alive = true
-    void window.api.invoke<string | null>('chat:image', claudeSessionId, imageKey).then((url) => {
-      if (!url || !alive) return
-      imageCache.set(cacheKey, url)
-      setSrc(url)
-    })
-    return () => {
-      alive = false
-    }
-  }, [src, claudeSessionId, imageKey, cacheKey])
   return (
-    <>
-      <button
-        type="button"
-        className="cr-chat-image"
-        aria-label="Open pasted image"
-        disabled={!src}
-        onClick={() => setOpen(true)}
-      >
-        {src ? <img src={src} alt="Pasted image" /> : <Icon name="Image" size={20} />}
-      </button>
-      {open && src && (
-        <Modal title="Pasted image" icon="Image" width={960} onClose={() => setOpen(false)}>
-          <img className="cr-chat-image-full" src={src} alt="Pasted image, full size" />
-        </Modal>
-      )}
-    </>
+    <ChatImageView
+      cacheKey={`${claudeSessionId}/${imageKey}`}
+      load={() =>
+        claudeSessionId
+          ? window.api.invoke<string | null>('chat:image', claudeSessionId, imageKey)
+          : Promise.resolve(null)
+      }
+    />
+  )
+}
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i
+
+/** A dropped image file listed under a message: the picture, or the chip when it can't load. */
+function AttachedFile({ path }: { path: string }): React.JSX.Element {
+  const [missing, setMissing] = useState(false)
+  if (IMAGE_FILE.test(path) && !missing) {
+    return (
+      <ChatImageView
+        cacheKey={`file:${path}`}
+        label="dropped image"
+        load={() => window.api.invoke<string | null>('chat:file-image', path)}
+        onMissing={() => setMissing(true)}
+      />
+    )
+  }
+  return (
+    <span className="cr-attachment-chip cr-attachment-chip--ok" title={path}>
+      <Icon name="Paperclip" size={14} />
+      <span className="cr-attachment-chip-name">{path.split('/').pop()}</span>
+    </span>
   )
 }
 
@@ -1210,6 +1260,8 @@ const YouMessage = memo(function YouMessage({
         .map((l) => l.replace(/^- /, '').trim())
         .filter(Boolean)
     : []
+  const imageFiles = files.filter((f) => IMAGE_FILE.test(f))
+  const otherFiles = files.filter((f) => !IMAGE_FILE.test(f))
   const lines = words.split('\n').length
   const long = lines > LONG_LINES || words.length > LONG_CHARS
   return (
@@ -1235,20 +1287,20 @@ const YouMessage = memo(function YouMessage({
           )}
         </div>
       )}
-      {images.length > 0 && (
+      {(images.length > 0 || imageFiles.length > 0) && (
         <div className="cr-chat-you-images">
           {images.map((k) => (
             <ChatImage key={k} claudeSessionId={claudeSessionId} imageKey={k} />
           ))}
+          {imageFiles.map((f) => (
+            <AttachedFile key={f} path={f} />
+          ))}
         </div>
       )}
-      {files.length > 0 && (
+      {otherFiles.length > 0 && (
         <div className="cr-chat-you-files">
-          {files.map((f) => (
-            <span key={f} className="cr-attachment-chip cr-attachment-chip--ok" title={f}>
-              <Icon name="Paperclip" size={14} />
-              <span className="cr-attachment-chip-name">{f.split('/').pop()}</span>
-            </span>
+          {otherFiles.map((f) => (
+            <AttachedFile key={f} path={f} />
           ))}
         </div>
       )}

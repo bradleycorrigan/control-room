@@ -1265,7 +1265,6 @@
   box-sizing: border-box;
 }
 .cr-chat-shell-block[data-stream='error'] .cr-chat-shell-output {
-  border-left: 2px solid var(--status-error);
   background: color-mix(in srgb, var(--status-error) 8%, var(--bg-sunken));
 }
 .cr-chat-shell-label {

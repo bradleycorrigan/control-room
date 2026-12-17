@@ -106,13 +106,13 @@
 }
 
 .overflow-menu-button {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -343,12 +343,14 @@
 
 .toast-action {
   flex: none;
-  padding: 3px 10px;
-  border-radius: var(--radius-sm);
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--border-strong);
   background: transparent;
   color: var(--text);
-  font-size: var(--text-label-size);
+  font-size: var(--text-caption-size);
+  font-weight: 500;
   cursor: pointer;
 }
 

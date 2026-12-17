@@ -273,27 +273,6 @@
   flex: 1;
 }
 
-.project-row-rename-form button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 var(--space-8);
-  height: 28px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-  font-family: var(--font-ui);
-  font-size: var(--text-caption-size);
-  font-weight: var(--text-label-weight);
-  transition: background var(--motion-fast) var(--motion-easing);
-}
-
-.project-row-rename-form button:hover {
-  background: var(--bg);
-}
-
 .project-row-error {
   font-family: var(--font-ui);
   font-size: var(--text-label-size);

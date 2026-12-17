@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Card, Icon, IconTile, IconButton, StatusDot } from './primitives'
+import { Button, Card, Icon, IconTile, IconButton, StatusDot } from './primitives'
 import type { Project } from '../../../main/store/types'
 import { formatHomePath } from '../lib/format-path'
 import { useHomeDir } from '../state/useHomeDir'
@@ -123,12 +123,18 @@ export default function ProjectRow({
               }}
               disabled={renameBusy}
             />
-            <button type="submit" disabled={renameBusy}>
+            <Button type="submit" size="compact" disabled={renameBusy}>
               {renameBusy ? 'Saving…' : 'Save'}
-            </button>
-            <button type="button" onClick={onRenameCancel} disabled={renameBusy}>
+            </Button>
+            <Button
+              type="button"
+              size="compact"
+              variant="ghost"
+              onClick={onRenameCancel}
+              disabled={renameBusy}
+            >
               Cancel
-            </button>
+            </Button>
           </form>
         ) : (
           <>

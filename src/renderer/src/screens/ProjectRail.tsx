@@ -284,7 +284,11 @@ export default function ProjectRail({
       <NeedsYou sessions={sessions} onOpenSession={onOpenSession} onShowAll={onShowNeedsYou} />
       {onNewSession && (
         <div className="projects-rail-footer">
-          <Button variant="filled" onClick={onNewSession} disabled={projects.length === 0}>
+          <Button
+            className="projects-rail-new-session-button"
+            onClick={onNewSession}
+            disabled={projects.length === 0}
+          >
             + New session
           </Button>
         </div>

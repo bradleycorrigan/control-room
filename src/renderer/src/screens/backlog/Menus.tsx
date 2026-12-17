@@ -407,7 +407,7 @@ export function OverflowMenu({
       <IconButton
         icon="Ellipsis"
         label="More"
-        size={36}
+        size={28}
         variant="ghost"
         aria-haspopup="menu"
         aria-expanded={open}

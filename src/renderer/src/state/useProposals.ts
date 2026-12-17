@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addChiefMessage,
+  askChief,
   archiveSession,
   linkSessionToTicket,
   createSession,
@@ -39,6 +40,8 @@ const MERGED_SCAN_MS = 5 * 60_000
 export interface RunResult {
   ok: boolean
   error?: string
+  /** What happened, in a line, as stored on the proposal. */
+  result?: string
 }
 
 export interface ProposalsController {
@@ -288,7 +291,9 @@ export function useProposals({
         ...(r.startedSessionId ? { startedSessionId: r.startedSessionId } : {})
       })
       if (r.ok) markHandled(p.covers)
-      return r.ok ? { ok: true } : { ok: false, error: r.result }
+      return r.ok
+        ? { ok: true, result: r.result }
+        : { ok: false, error: r.result, result: r.result }
     },
     [markHandled]
   )
@@ -446,6 +451,16 @@ export function useProposals({
         }
         case 'clean-up':
           return runCleanUp(p)
+        case 'ask': {
+          // The same call the chief's composer makes: your words land in the chat as a message, then the answer. It arrives in the chat, so this does not wait for it.
+          void askChief(p.payload).catch(() => undefined)
+          return finish(p, {
+            ok: true,
+            result: 'Asked the chief',
+            sentTo: 'the chief',
+            sentPayload: p.payload
+          })
+        }
         case 'start': {
           if (!p.projectId) return finish(p, { ok: false, result: 'Failed: no project' })
           const r = await createSession({
@@ -485,6 +500,24 @@ export function useProposals({
     },
     [execute]
   )
+
+  // Ones the user asked the chief for in chat run here, once, through the same path as the
+  // card's main button. main hands each out to one caller only, so a reload or a second
+  // window cannot run it twice. The chat gets one line about how it went.
+  const approveRef = useRef(approve)
+  useEffect(() => {
+    approveRef.current = approve
+  })
+  useEffect(() => {
+    for (const p of all) {
+      if (!p.asked || p.claimed || p.state !== 'open') continue
+      void window.api.invoke<boolean>('proposals:claim', p.id).then(async (mine) => {
+        if (!mine) return
+        const r = await approveRef.current(p)
+        note(r.ok ? `✓ ${r.result ?? p.title} (asked)` : `${r.result ?? 'Failed'} (asked)`)
+      })
+    }
+  }, [all, note])
 
   const approveMany = useCallback(
     async (ps: Proposal[]): Promise<void> => {

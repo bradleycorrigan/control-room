@@ -3,6 +3,7 @@
 // renderer can share the status and standup rules.
 
 import type { SessionStatus } from './store/types'
+import type { PlanKind } from './engine/planKind'
 
 export interface DayLine {
   id: string
@@ -14,10 +15,29 @@ export interface DayLine {
   ticketKey?: string
   /** A tab group picked by hand: its id, '' for none. Unset follows the linked session or ticket. */
   groupId?: string
+  /** What the chief's plan does with the line, when you chose. Unset follows the words. */
+  kind?: PlanKind
   createdAt: number
 }
 
+/** What happened to one of the chief's cards, kept small: the day's history in the Chief sidebar. */
+export interface HandledRecord {
+  id: string
+  at: number
+  action: string
+  title: string
+  /** The line the row shows, in its final wording. */
+  line: string
+  /** The session it was about, for opening it. */
+  sessionId: string | null
+  state: 'sent' | 'skipped' | 'failed'
+  /** Run straight away because the user asked for it in chat. */
+  asked?: boolean
+}
+
 export interface DayDoc {
+  /** The chief's handled cards for this day, oldest first. Home never edits it. */
+  handled?: HandledRecord[]
   lines: DayLine[]
   notes: string
   /** Wrap-up was saved or skipped for this day. */
@@ -26,6 +46,18 @@ export interface DayDoc {
   tomorrow?: string[]
   /** Ids of the previous day's lines already kept or dropped here. */
   carryHandled?: string[]
+}
+
+/** The day with one record added or replaced (same id); a null record removes `id`. */
+export function withHandled(
+  day: DayDoc | undefined,
+  id: string,
+  rec: HandledRecord | null
+): DayDoc {
+  const base = day ?? emptyDay()
+  const rest = (base.handled ?? []).filter((r) => r.id !== id)
+  const handled = rec ? [...rest, rec].sort((a, b) => a.at - b.at) : rest
+  return { ...base, handled }
 }
 
 export function emptyDay(): DayDoc {

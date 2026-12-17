@@ -804,13 +804,13 @@
   transform: translateY(-50%);
   min-width: 22px;
   height: 18px;
-  padding: 0 var(--space-4);
+  padding: 0 5px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: 10px;
+  font-size: var(--text-meta-size);
   font-weight: 600;
   cursor: pointer;
 }

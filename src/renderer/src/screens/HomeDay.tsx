@@ -632,6 +632,11 @@ export default function HomeDay({
   // Grouped: each group's lines under its heading, in the order the groups
   // appear in the sidebar, then the lines with no group. As written: one list.
   const anyGrouped = day.lines.some((l) => groupOfLine(l))
+  // Ticked lines sink below the open ones in their list, each keeping its order.
+  const doneLast = (ls: DayLine[]): DayLine[] => [
+    ...ls.filter((l) => !l.done),
+    ...ls.filter((l) => l.done)
+  ]
   const sections: { group: TabGroup | null; lines: DayLine[] }[] =
     grouped && anyGrouped
       ? [
@@ -641,6 +646,7 @@ export default function HomeDay({
           { group: null, lines: day.lines.filter((l) => !groupOfLine(l)) }
         ].filter((x) => x.group || x.lines.length > 0)
       : [{ group: null, lines: day.lines }]
+  for (const sec of sections) sec.lines = doneLast(sec.lines)
 
   const todayList = (
     <section className="day-list" aria-label="Today">
@@ -1106,7 +1112,7 @@ function DayRow({
       {line.ticketKey && (
         <button
           type="button"
-          className="day-key"
+          className="day-key cr-tag"
           data-day-key
           onClick={() => onOpenTicket(line.ticketKey!)}
         >

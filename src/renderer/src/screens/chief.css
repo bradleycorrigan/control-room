@@ -683,6 +683,13 @@
   cursor: default;
 }
 
+.chief-plan-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex: none;
+}
+
 .chief-plan-text {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1014,4 +1021,50 @@
 }
 .chief-previous .projects-rail-label {
   color: var(--text-muted);
+}
+
+/* What the chief's cards came to: one dimmed row each, on the same left edge as the cards. */
+.chief-done {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-12) 0 20px;
+}
+.chief-done-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-4) 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  text-align: left;
+}
+button.chief-done-row {
+  cursor: pointer;
+}
+button.chief-done-row:hover .chief-done-line {
+  color: var(--text);
+}
+.chief-done-time {
+  flex: none;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.chief-done-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-done-line--failed {
+  color: var(--status-error);
+}
+.chief-done-asked {
+  flex: none;
+  color: var(--text-faint);
 }

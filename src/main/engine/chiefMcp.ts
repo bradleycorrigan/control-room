@@ -1,11 +1,13 @@
 // The tools the chief session has, served by the app on a local MCP server
 // (mcpHttp.ts). Reading is free. Writing never acts: each write tool drafts a
 // proposal in the same store the cards read, and says "proposed, waiting for
-// the user". Only the person's tap on a card does anything.
+// the user". Only the person's tap on a card does anything, except when the
+// person asked for exactly that in their last message: the tool is then given
+// their words (user_asked), the app checks them, and runs it without a tap.
 
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { basename } from 'node:path'
-import { getState, mutate } from '../store/store'
+import { getState } from '../store/store'
 import { log } from '../log'
 import { run } from '../exec/run'
 import { readChat } from '../exec/chatTranscript'
@@ -21,6 +23,8 @@ import { mergeCandidate, shipTitle, type ProposalCandidate, type ProposalPr } fr
 import { addManualProposal } from '../ipc-proposals'
 import { nudgeRefused } from './nudgeRule'
 import { appendNote, setHandover } from './chiefNotes'
+import { addWatches } from './chiefEvents'
+import { isTypedByUser, quoteMatches } from './askedQuote'
 import { startMcpServer, type McpServer, type McpTool } from './mcpHttp'
 import type { ChiefWatch, LiveSession, SessionRecord } from '../store/types'
 
@@ -104,14 +108,56 @@ const json = (v: unknown): string => JSON.stringify(v, null, 1)
 
 // ---- proposals --------------------------------------------------------------
 
+/** A quote older than this no longer counts as "their last message". */
+const ASKED_FRESH_MS = 60 * 60_000
+
+/** The user's latest typed message in the chief chat, read from the chief's own transcript. Null when there is none or it is old. */
+function latestUserMessage(): string | null {
+  const chat = readChat(getState().chiefAgent?.claudeSessionId ?? null)
+  const last = [...(chat?.entries ?? [])]
+    .reverse()
+    .find((e) => e.kind === 'user' && isTypedByUser(e.text))
+  if (!last || last.kind !== 'user') return null
+  const at = last.at ? Date.parse(last.at) : NaN
+  if (Number.isFinite(at) && Date.now() - at > ASKED_FRESH_MS) return null
+  return last.text
+}
+
+const askedArg = {
+  type: 'string',
+  description:
+    'Only when the user directly asked for this action in their latest message: a short exact quote of their words (at least 3 words). Leave it out for anything you thought of yourself. The app checks the quote; if it matches, the action runs without a tap, except merge_prs, clean_up and close_session on a session with unsaved changes, which always wait for a tap.'
+}
+
+/**
+ * Drafts the proposal. With a user_asked quote that is in the user's latest
+ * message, and nothing that needs a tap, the app runs it now. `tap` is why this
+ * one still needs a tap, when it does.
+ */
 function propose(
-  c: Omit<ProposalCandidate, 'createdAt' | 'covers'> & { covers?: string[] }
+  c: Omit<ProposalCandidate, 'createdAt' | 'covers'> & { covers?: string[] },
+  args?: Record<string, unknown>,
+  tap?: string
 ): string {
-  const made = addManualProposal({ ...c, covers: c.covers ?? [], createdAt: Date.now() }, 'model')
+  const quote = typeof args?.user_asked === 'string' ? args.user_asked.trim() : ''
+  const verified = quote !== '' && quoteMatches(quote, latestUserMessage())
+  const asked = verified && !tap
+  const made = addManualProposal(
+    { ...c, covers: c.covers ?? [], createdAt: Date.now() },
+    'model',
+    asked
+  )
   if (!made)
     throw new Error('The app could not make that proposal. Check the session and the wording.')
-  log.info('chief: proposed', { action: c.action })
-  return `Proposed (${c.action}), waiting for the user. It is a card in their Chief tab; nothing has happened yet.`
+  log.info('chief: proposed', { action: c.action, asked })
+  if (asked)
+    return `Doing it now (asked by the user), as ${c.action}. The result will show in their Chief tab.`
+  const why = !quote
+    ? ''
+    : !verified
+      ? ' Your user_asked quote was not found in the user’s latest message, so it is a normal proposal.'
+      : ` It needs their tap even though they asked: ${tap}.`
+  return `Proposed (${c.action}), waiting for the user. It is a card in their Chief tab; nothing has happened yet.${why}`
 }
 
 const hash = (s: string): string => createHash('sha1').update(s).digest('hex').slice(0, 8)
@@ -155,7 +201,27 @@ const obj = (
   required: string[] = []
 ): Record<string, unknown> => ({ type: 'object', properties, required })
 
+const ASK_NOTE =
+  ' If the user directly asked for this in their latest message, pass user_asked with their words and the app does it at once; otherwise leave it out and it waits for their tap. Merging and cleaning up always wait for a tap, and so does closing a session with unsaved changes.'
+const WRITE_TOOLS = new Set([
+  'send_to_session',
+  'answer_question',
+  'start_session',
+  'merge_prs',
+  'ship',
+  'clean_up',
+  'make_ticket',
+  'nudge',
+  'close_session'
+])
+
 export function chiefTools(): McpTool[] {
+  return all().map((t) =>
+    WRITE_TOOLS.has(t.name) ? { ...t, description: t.description + ASK_NOTE } : t
+  )
+}
+
+function all(): McpTool[] {
   return [
     {
       name: 'list_sessions',
@@ -328,20 +394,7 @@ export function chiefTools(): McpTool[] {
         const event = a.event as ChiefWatch['event']
         if (!['finished', 'asked', 'errored', 'pr'].includes(event))
           throw new Error('event must be finished, asked, errored or pr.')
-        mutate((d) => {
-          const agent = d.chiefAgent
-          if (!agent) return
-          agent.watches = [
-            ...agent.watches.filter((w) => !(w.sessionId === k.record.id && w.event === event)),
-            {
-              id: randomUUID(),
-              sessionId: k.record.id,
-              title: k.record.title,
-              event,
-              createdAt: Date.now()
-            }
-          ]
-        })
+        addWatches(k.record.id, k.record.title, [event])
         return `Watching "${k.record.title}" for: ${event}. I will send you a note when it happens.`
       }
     },
@@ -374,6 +427,7 @@ export function chiefTools(): McpTool[] {
         'Propose telling a session something. The user approves the exact words on a card; then the app types them into the session.',
       inputSchema: obj(
         {
+          user_asked: askedArg,
           session: sessionArg,
           text: { type: 'string', description: 'The exact message, in the user’s voice.' },
           reason: { type: 'string', description: 'One line: why.' }
@@ -384,16 +438,19 @@ export function chiefTools(): McpTool[] {
         const k = resolve(a.session)
         const body = text(a.text, 2000).trim()
         if (!body) throw new Error('Say what to send.')
-        return propose({
-          action: 'send',
-          target: `${k.record.id}:${hash(body)}`,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: dotOf(k),
-          what: 'the chief suggests telling it something',
-          payload: body,
-          reason: text(a.reason, 200) || 'Suggested by the chief.'
-        })
+        return propose(
+          {
+            action: 'send',
+            target: `${k.record.id}:${hash(body)}`,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: dotOf(k),
+            what: 'the chief suggests telling it something',
+            payload: body,
+            reason: text(a.reason, 200) || 'Suggested by the chief.'
+          },
+          a
+        )
       }
     },
     {
@@ -401,7 +458,12 @@ export function chiefTools(): McpTool[] {
       description:
         'Propose an answer to the question or permission prompt a session is waiting on. If it offered choices, the text must be one of them exactly.',
       inputSchema: obj(
-        { session: sessionArg, answer: { type: 'string' }, reason: { type: 'string' } },
+        {
+          user_asked: askedArg,
+          session: sessionArg,
+          answer: { type: 'string' },
+          reason: { type: 'string' }
+        },
         ['session', 'answer']
       ),
       run: (a) => {
@@ -409,16 +471,19 @@ export function chiefTools(): McpTool[] {
         const prompt = listPrompts().find(
           (p) => p.claudeSessionId && p.claudeSessionId === k.live?.claudeSessionId
         )
-        return propose({
-          action: 'reply',
-          target: k.record.id,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: 'needs_attention',
-          what: `asks: “${clip(k.live?.waitingFor ?? k.live?.statusReason ?? (prompt ? 'a question' : 'something'), 140)}”`,
-          payload: text(a.answer, 2000).trim() || 'Go ahead.',
-          reason: text(a.reason, 200) || 'Drafted by the chief from the question.'
-        })
+        return propose(
+          {
+            action: 'reply',
+            target: k.record.id,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: 'needs_attention',
+            what: `asks: “${clip(k.live?.waitingFor ?? k.live?.statusReason ?? (prompt ? 'a question' : 'something'), 140)}”`,
+            payload: text(a.answer, 2000).trim() || 'Go ahead.',
+            reason: text(a.reason, 200) || 'Drafted by the chief from the question.'
+          },
+          a
+        )
       }
     },
     {
@@ -426,10 +491,16 @@ export function chiefTools(): McpTool[] {
       description: 'Propose starting a new session in a project with a first prompt.',
       inputSchema: obj(
         {
+          user_asked: askedArg,
           project: { type: 'string', description: 'The project name.' },
           prompt: { type: 'string', description: 'The first prompt.' },
           title: { type: 'string' },
-          reason: { type: 'string' }
+          reason: { type: 'string' },
+          report_back: {
+            type: 'boolean',
+            description:
+              'True when the user wants to hear what the session says or finds. The app then watches the new session as soon as it starts and sends you a note when it finishes or asks.'
+          }
         },
         ['project', 'prompt']
       ),
@@ -445,24 +516,31 @@ export function chiefTools(): McpTool[] {
           )
         const prompt = text(a.prompt, 2000).trim()
         if (!prompt) throw new Error('Give the first prompt.')
-        return propose({
-          action: 'start',
-          target: `start:${project.id}:${hash(prompt)}`,
-          sessionId: null,
-          title: text(a.title, 120).trim() || clip(prompt, 70),
-          dot: 'idle',
-          what: `new session in ${project.name}`,
-          payload: prompt,
-          reason: text(a.reason, 200) || `Starts in ${project.name}.`,
-          projectId: project.id
-        })
+        return propose(
+          {
+            action: 'start',
+            target: `start:${project.id}:${hash(prompt)}`,
+            sessionId: null,
+            title: text(a.title, 120).trim() || clip(prompt, 70),
+            dot: 'idle',
+            what: `new session in ${project.name}`,
+            payload: prompt,
+            reason: text(a.reason, 200) || `Starts in ${project.name}.`,
+            projectId: project.id,
+            ...(a.report_back === true ? { reportBack: true } : {})
+          },
+          a
+        )
       }
     },
     {
       name: 'merge_prs',
       description:
         'Propose merging pull requests, in the order given (each lands before the next). Numbers must be PRs the app knows about (see pr_status).',
-      inputSchema: obj({ numbers: { type: 'array', items: { type: 'number' } } }, ['numbers']),
+      inputSchema: obj(
+        { user_asked: askedArg, numbers: { type: 'array', items: { type: 'number' } } },
+        ['numbers']
+      ),
       run: (a) => {
         const numbers = (Array.isArray(a.numbers) ? a.numbers : [])
           .map(Number)
@@ -483,81 +561,104 @@ export function chiefTools(): McpTool[] {
           })
         }
         const c = mergeCandidate(prs, [], true)
-        return propose({ ...c, reason: 'Order set by the chief.' })
+        return propose(
+          { ...c, reason: 'Order set by the chief.' },
+          a,
+          'merging always waits for a tap'
+        )
       }
     },
     {
       name: 'ship',
       description: "Propose committing a session's changes, pushing and opening a pull request.",
-      inputSchema: obj({ session: sessionArg, reason: { type: 'string' } }, ['session']),
+      inputSchema: obj({ user_asked: askedArg, session: sessionArg, reason: { type: 'string' } }, [
+        'session'
+      ]),
       run: async (a) => {
         const k = resolve(a.session)
         const { files, skipped } = await changedFiles(k.record)
         if (files.length === 0) throw new Error(`"${k.record.title}" has no changed files to ship.`)
-        return propose({
-          action: 'ship',
-          target: k.record.id,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: dotOf(k),
-          what: `${files.length} changed ${files.length === 1 ? 'file' : 'files'}`,
-          payload: `Commit as “${shipTitle(k.record.title)}”, push, open a PR.`,
-          reason:
-            text(a.reason, 200) ||
-            (skipped.length
-              ? `Skips the key file${skipped.length === 1 ? '' : 's'} ${skipped.join(', ')}.`
-              : 'Nothing else is in the way.'),
-          files,
-          skippedFiles: skipped
-        })
+        return propose(
+          {
+            action: 'ship',
+            target: k.record.id,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: dotOf(k),
+            what: `${files.length} changed ${files.length === 1 ? 'file' : 'files'}`,
+            payload: `Commit as “${shipTitle(k.record.title)}”, push, open a PR.`,
+            reason:
+              text(a.reason, 200) ||
+              (skipped.length
+                ? `Skips the key file${skipped.length === 1 ? '' : 's'} ${skipped.join(', ')}.`
+                : 'Nothing else is in the way.'),
+            files,
+            skippedFiles: skipped
+          },
+          a
+        )
       }
     },
     {
       name: 'clean_up',
       description: "Propose removing a merged session's folder and branch.",
-      inputSchema: obj({ session: sessionArg }, ['session']),
+      inputSchema: obj({ user_asked: askedArg, session: sessionArg }, ['session']),
       run: (a) => {
         const k = resolve(a.session)
-        return propose({
-          action: 'clean-up',
-          target: k.record.id,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: 'done',
-          what: 'its work is merged',
-          payload: `Remove the folder and delete the branch ${k.record.branch}.`,
-          reason: 'Its work is in the default branch. Refuses if anything is not saved.'
-        })
+        return propose(
+          {
+            action: 'clean-up',
+            target: k.record.id,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: 'done',
+            what: 'its work is merged',
+            payload: `Remove the folder and delete the branch ${k.record.branch}.`,
+            reason: 'Its work is in the default branch. Refuses if anything is not saved.'
+          },
+          a,
+          'removing a folder and branch always waits for a tap'
+        )
       }
     },
     {
       name: 'make_ticket',
       description: 'Propose a Jira ticket, optionally linked to a session.',
       inputSchema: obj(
-        { title: { type: 'string' }, description: { type: 'string' }, session: sessionArg },
+        {
+          user_asked: askedArg,
+          title: { type: 'string' },
+          description: { type: 'string' },
+          session: sessionArg
+        },
         ['title']
       ),
       run: (a) => {
         const title = text(a.title, 120).trim()
         if (!title) throw new Error('Give the ticket a title.')
         const k = a.session ? resolve(a.session) : null
-        return propose({
-          action: 'ticket',
-          target: `ticket:${hash(title)}`,
-          sessionId: k?.record.id ?? null,
-          title,
-          dot: 'idle',
-          what: k ? `for ${k.record.title}` : 'a new ticket',
-          payload: text(a.description, 2000).trim() || title,
-          reason: 'Drafted by the chief.'
-        })
+        return propose(
+          {
+            action: 'ticket',
+            target: `ticket:${hash(title)}`,
+            sessionId: k?.record.id ?? null,
+            title,
+            dot: 'idle',
+            what: k ? `for ${k.record.title}` : 'a new ticket',
+            payload: text(a.description, 2000).trim() || title,
+            reason: 'Drafted by the chief.'
+          },
+          a
+        )
       }
     },
     {
       name: 'nudge',
       description:
         'Propose a short nudge to a session that is stuck mid-work. Refused for a session that finished and waits for the user: that is their turn, not Claude’s.',
-      inputSchema: obj({ session: sessionArg, text: { type: 'string' } }, ['session']),
+      inputSchema: obj({ user_asked: askedArg, session: sessionArg, text: { type: 'string' } }, [
+        'session'
+      ]),
       run: (a) => {
         const k = resolve(a.session)
         const status = k.live?.status ?? 'stopped'
@@ -565,34 +666,44 @@ export function chiefTools(): McpTool[] {
           throw new Error(
             `"${k.record.title}" finished and waits for the user. Nudging Claude makes no sense. Tell the user, or propose close_session.`
           )
-        return propose({
-          action: 'nudge',
-          target: k.record.id,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: dotOf(k),
-          what: 'looks stuck',
-          payload: text(a.text, 500).trim() || 'Still on this? Tell me where you are.',
-          reason: 'Suggested by the chief.'
-        })
+        return propose(
+          {
+            action: 'nudge',
+            target: k.record.id,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: dotOf(k),
+            what: 'looks stuck',
+            payload: text(a.text, 500).trim() || 'Still on this? Tell me where you are.',
+            reason: 'Suggested by the chief.'
+          },
+          a
+        )
       }
     },
     {
       name: 'close_session',
       description: 'Propose closing a session (stops its Claude and files it as done).',
-      inputSchema: obj({ session: sessionArg, reason: { type: 'string' } }, ['session']),
-      run: (a) => {
+      inputSchema: obj({ user_asked: askedArg, session: sessionArg, reason: { type: 'string' } }, [
+        'session'
+      ]),
+      run: async (a) => {
         const k = resolve(a.session)
-        return propose({
-          action: 'close',
-          target: k.record.id,
-          sessionId: k.record.id,
-          title: k.record.title,
-          dot: dotOf(k),
-          what: 'the chief suggests closing it',
-          payload: `Close ${k.record.title}.`,
-          reason: text(a.reason, 200) || 'Suggested by the chief.'
-        })
+        const dirty = (await changedFiles(k.record)).files.length > 0
+        return propose(
+          {
+            action: 'close',
+            target: k.record.id,
+            sessionId: k.record.id,
+            title: k.record.title,
+            dot: dotOf(k),
+            what: 'the chief suggests closing it',
+            payload: `Close ${k.record.title}.`,
+            reason: text(a.reason, 200) || 'Suggested by the chief.'
+          },
+          a,
+          dirty ? 'the session has unsaved changes' : undefined
+        )
       }
     }
   ]

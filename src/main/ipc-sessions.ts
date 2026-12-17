@@ -95,7 +95,7 @@ import {
   readChat,
   readChatImage
 } from './exec/chatTranscript'
-import { validateAttachmentPath } from './exec/attachments'
+import { validateAttachmentPath, readAttachmentImage } from './exec/attachments'
 import { withAttachments } from './engine/sessions'
 import {
   answerPrompt,
@@ -708,6 +708,10 @@ export function registerSessionsIpc(): void {
     key.length < 200
       ? readChatImage(claudeSessionId, key)
       : null
+  )
+  // A listed attachment that is an image, so the message can show the picture.
+  ipcMain.handle('chat:file-image', (_evt, path: unknown) =>
+    typeof path === 'string' && path.length < 1000 ? readAttachmentImage(path) : null
   )
   // Files go the way Home's composer sends them: each path checked by main,
   // then listed after the message for Claude to read.

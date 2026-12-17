@@ -4,7 +4,7 @@ import { ariaKeys } from './keyCombo'
 import Tooltip from './Tooltip'
 
 export type IconButtonVariant = 'ghost' | 'filled'
-export type IconButtonSize = 28 | 36
+export type IconButtonSize = 24 | 28 | 32
 
 export interface IconButtonProps extends Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -21,13 +21,9 @@ export interface IconButtonProps extends Omit<
   /** Overrides the hover text; defaults to `title`, then `label`. */
   tooltip?: string
   /**
-   * 28 or 36 pixels.
-   *
-   * The rule, so controls stop disagreeing with each other: **36 for chrome** —
-   * the title bar and a screen header — and **28 for anything inline**, inside
-   * a list row or a card. Every control in one row takes the same size,
-   * including the Pill and IconTile beside it, which carry the same two
-   * numbers for exactly this reason.
+   * Real pixels, the same heights as Button: **32 for chrome** (the title bar,
+   * a page header), **28 by default**, **24 inside a dense row or a card**.
+   * Every control in one row takes the same height.
    */
   size?: IconButtonSize
   variant?: IconButtonVariant
@@ -47,7 +43,7 @@ export interface IconButtonProps extends Omit<
 /**
  * Icon button (plan 7, stage A2).
  *
- * Icon buttons are circular, with size 28 or 36. The icon is always 15px.
+ * Icon buttons are square with a 6px radius, 24, 28 or 32px. The icon is always 15px.
  * Every one of them carries a tooltip: an icon with no words is a guess, and
  * the label is the accessible name anyway, so there is no excuse for both.
  */
@@ -58,12 +54,12 @@ export default function IconButton({
   keys,
   pressed,
   title,
-  size = 36,
+  size = 28,
   variant = 'ghost',
   className = '',
   ...rest
 }: IconButtonProps): React.JSX.Element {
-  const sizeClass = size === 28 ? 'cr-icon-button--28' : 'cr-icon-button--36'
+  const sizeClass = `cr-icon-button--${size}`
   const variantClass = `cr-icon-button--${variant}`
 
   // `title` is swallowed deliberately: forwarding it to the <button> would put

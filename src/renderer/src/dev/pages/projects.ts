@@ -804,7 +804,11 @@ export function projectsTidy(h: Harness): Section {
           await until(
             () => Boolean(byText('.command-palette-item-label', 'feature/remote-only')),
             5000
-          )
+          ),
+          `palette shows: ${$$('.command-palette-item-label')
+            .map((el) => el.textContent ?? '')
+            .slice(0, 12)
+            .join(' | ') || 'nothing'}`
         )
         await click(byText('.command-palette-item-label', 'feature/remote-only'))
         await check(

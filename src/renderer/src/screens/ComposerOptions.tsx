@@ -171,7 +171,6 @@ export function ComposerOptions({
           <Pill
             key={t.key}
             active
-            size={28}
             className="composer-options-chip"
             data-composer-chip={t.key}
             aria-label={`${t.label} is on. Turn off`}

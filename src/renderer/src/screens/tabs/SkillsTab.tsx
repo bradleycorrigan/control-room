@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getSkillUsage, listProjects, listSkills, readSkill, type SkillInfo } from '../../api'
-import { Card, Count, EmptyState, Input } from '../../components/primitives'
+import { Button, Card, Count, EmptyState, Input } from '../../components/primitives'
 import { requestOpenFile } from './openFileBus'
 import NewSkillBar from '../../components/NewSkillBar'
 import DocReader from '../../components/DocReader'
@@ -147,13 +147,13 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <button
-          type="button"
+        <Button
+          variant="filled"
           className="skills-tab-new-button"
           onClick={() => setShowNewSkill(true)}
         >
           New skill
-        </button>
+        </Button>
       </div>
 
       {showNewSkill && (

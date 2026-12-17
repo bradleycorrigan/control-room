@@ -1,12 +1,28 @@
 import { lstat, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { run } from './run'
+import { run, type RunResult } from './run'
 import { branchOfWorktree, gitStatus } from './git'
 import { isSecretPath } from './reviewFilter'
 
 // What the branch view does to a checkout beyond reading it: throw changes
 // away, put them aside, read a commit. Every git call goes through run()
 // with argv arrays; paths and refs come from the renderer and are checked here.
+
+/**
+ * A git call that may meet another git process holding the repo's lock
+ * (index.lock): our own status polling, an editor, a terminal. Git fails at
+ * once in that case, so wait a moment and try again, up to about 3 seconds.
+ */
+async function runGit(
+  args: string[]
+): Promise<RunResult> {
+  let res = await run('git', args)
+  for (let i = 0; i < 15 && res.code !== 0 && /\.lock'?: File exists/.test(res.stderr); i++) {
+    await new Promise((r) => setTimeout(r, 200))
+    res = await run('git', args)
+  }
+  return res
+}
 
 /** A path git status gave: relative, never absolute, never `..`. */
 function plainRelative(path: string): boolean {
@@ -43,7 +59,7 @@ export async function discardPaths(root: string, paths: string[]): Promise<Disca
     path = file.path
     if (file.index === '?') {
       if (path.endsWith('/')) {
-        const res = await run('git', ['-C', root, 'clean', '-fd', '--', path])
+        const res = await runGit(['-C', root, 'clean', '-fd', '--', path])
         if (res.code !== 0)
           return { ok: false, error: res.stderr.trim() || 'git clean failed', skipped }
       } else {
@@ -53,16 +69,16 @@ export async function discardPaths(root: string, paths: string[]): Promise<Disca
       }
     } else if (file.index === 'A') {
       // Ticked but never committed: out of the index and off the disk.
-      const res = await run('git', ['-C', root, 'rm', '-f', '-q', '--', path])
+      const res = await runGit(['-C', root, 'rm', '-f', '-q', '--', path])
       if (res.code !== 0) return { ok: false, error: res.stderr.trim() || 'git rm failed', skipped }
     } else if ((file.index === 'R' || file.index === 'C') && file.renamedFrom) {
-      await run('git', ['-C', root, 'reset', '-q', '--', path, file.renamedFrom])
+      await runGit(['-C', root, 'reset', '-q', '--', path, file.renamedFrom])
       await rm(join(root, path), { force: true })
       if (file.index === 'R') tracked.push(file.renamedFrom)
     } else tracked.push(path)
   }
   if (tracked.length > 0) {
-    const res = await run('git', [
+    const res = await runGit([
       '-C',
       root,
       'restore',
@@ -94,14 +110,14 @@ export interface StashEntry {
 
 /** Every stash in the repo, newest first. Stashes are shared by all worktrees. */
 export async function stashList(root: string): Promise<StashEntry[]> {
-  const res = await run('git', ['-C', root, 'stash', 'list', `--format=%gd${SEP}%ct${SEP}%gs`])
+  const res = await runGit(['-C', root, 'stash', 'list', `--format=%gd${SEP}%ct${SEP}%gs`])
   if (res.code !== 0) return []
   const out: StashEntry[] = []
   for (const line of res.stdout.split('\n').filter(Boolean)) {
     const [ref, ct, subject] = line.split(SEP)
     if (!ref || !isStashRef(ref)) continue
     const m = /^(?:On|WIP on) (.+?): (.*)$/.exec(subject ?? '')
-    const names = await run('git', [
+    const names = await runGit([
       '-C',
       root,
       'stash',
@@ -130,7 +146,7 @@ export async function stashPut(
   root: string,
   label: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const res = await run('git', ['-C', root, 'stash', 'push', '-u', '-m', label])
+  const res = await runGit(['-C', root, 'stash', 'push', '-u', '-m', label])
   if (res.code !== 0) return { ok: false, error: res.stderr.trim() || 'git stash failed' }
   if (/No local changes to save/i.test(res.stdout))
     return { ok: false, error: 'There are no changes to put aside.' }
@@ -143,7 +159,7 @@ export async function stashPop(
   ref: string
 ): Promise<{ ok: boolean; conflict?: boolean; error?: string }> {
   if (!isStashRef(ref)) return { ok: false, error: 'Not a put-aside entry.' }
-  const res = await run('git', ['-C', root, 'stash', 'pop', ref])
+  const res = await runGit(['-C', root, 'stash', 'pop', ref])
   if (res.code === 0) return { ok: true }
   const text = `${res.stdout}\n${res.stderr}`
   if (/conflict|CONFLICT/.test(text))
@@ -160,7 +176,7 @@ export async function stashDrop(
   ref: string
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isStashRef(ref)) return { ok: false, error: 'Not a put-aside entry.' }
-  const res = await run('git', ['-C', root, 'stash', 'drop', ref])
+  const res = await runGit(['-C', root, 'stash', 'drop', ref])
   return res.code === 0
     ? { ok: true }
     : { ok: false, error: res.stderr.trim() || 'git stash drop failed' }
@@ -180,16 +196,16 @@ export async function ownCommitsBase(
   const head = await branchOfWorktree(root)
   if (head === defaultBranch) return { base: null, onDefault: true }
   for (const ref of [`origin/${defaultBranch}`, defaultBranch]) {
-    const tip = await run('git', ['-C', root, 'rev-parse', '--verify', '--quiet', ref])
+    const tip = await runGit(['-C', root, 'rev-parse', '--verify', '--quiet', ref])
     if (tip.code !== 0) continue
-    const mb = await run('git', ['-C', root, 'merge-base', 'HEAD', ref])
+    const mb = await runGit(['-C', root, 'merge-base', 'HEAD', ref])
     if (mb.code === 0 && mb.stdout.trim()) return { base: mb.stdout.trim(), onDefault: false }
   }
   return { base: null, onDefault: false }
 }
 
 export async function countCommits(root: string, range: string): Promise<number> {
-  const res = await run('git', ['-C', root, 'rev-list', '--count', range])
+  const res = await runGit(['-C', root, 'rev-list', '--count', range])
   const n = Number(res.stdout.trim())
   return res.code === 0 && Number.isFinite(n) ? n : 0
 }
@@ -215,7 +231,7 @@ export interface CommitDetail {
 
 export async function commitDetail(root: string, sha: string): Promise<CommitDetail | null> {
   if (!SHA.test(sha)) return null
-  const meta = await run('git', [
+  const meta = await runGit([
     '-C',
     root,
     'show',
@@ -225,7 +241,7 @@ export async function commitDetail(root: string, sha: string): Promise<CommitDet
   ])
   if (meta.code !== 0) return null
   const [full, authorName, at, subject, ...rest] = meta.stdout.split(SEP)
-  const names = await run('git', [
+  const names = await runGit([
     '-C',
     root,
     'show',
@@ -261,7 +277,7 @@ export async function commitFileDiff(
   path: string
 ): Promise<{ patch: string; truncated: boolean }> {
   if (!SHA.test(sha) || !plainRelative(path)) return { patch: '', truncated: false }
-  const res = await run('git', [
+  const res = await runGit([
     '-C',
     root,
     'show',
@@ -339,7 +355,7 @@ interface BranchRow {
 }
 
 async function branchRows(root: string): Promise<BranchRow[]> {
-  const res = await run('git', [
+  const res = await runGit([
     '-C',
     root,
     'for-each-ref',
@@ -399,7 +415,7 @@ export async function planSwitch(
   const folder = basename(row.worktree)
   const owner = sessions.find((s) => s.path === row.worktree)
   if (owner) return { kind: 'busy', folder, reason: 'session', sessionId: owner.id, sessionTitle: owner.title }
-  const st = await run('git', ['-C', row.worktree, 'status', '--porcelain'])
+  const st = await runGit(['-C', row.worktree, 'status', '--porcelain'])
   if (st.code !== 0 || st.stdout.trim()) return { kind: 'busy', folder, reason: 'changes' }
   return { kind: 'clean', folder }
 }
@@ -427,10 +443,10 @@ export async function switchBranch(
     if (!free) return { ok: false, error: `Held by ${plan.folder}` }
     const wt = await heldPath(root, branch)
     if (!wt) return { ok: false, error: 'Unknown branch' }
-    const d = await run('git', ['-C', wt, 'checkout', '--detach'])
+    const d = await runGit(['-C', wt, 'checkout', '--detach'])
     if (d.code !== 0) return { ok: false, error: `Failed: ${d.stderr.trim().split('\n')[0] || 'detach'}` }
   }
-  const res = await run('git', ['-C', root, 'switch', branch])
+  const res = await runGit(['-C', root, 'switch', branch])
   if (res.code !== 0)
     return { ok: false, error: `Failed: ${res.stderr.trim().split('\n')[0] || 'switch'}` }
   return { ok: true }

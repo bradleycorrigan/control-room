@@ -5,7 +5,11 @@ import {
   realpathSync,
   mkdirSync,
   writeFileSync,
-  copyFileSync
+  copyFileSync,
+  openSync,
+  readSync,
+  closeSync,
+  readFileSync
 } from 'node:fs'
 import { isAbsolute, basename, join, extname, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -215,4 +219,56 @@ export function stashDroppedFile(rawPath: string): AttachmentResult {
     return { ok: false, name: checked.name, error: `couldn't keep a copy (${String(err)})` }
   }
   return { ok: true, path: dest, name: checked.name, size: checked.size }
+}
+
+const MAX_PREVIEW_BYTES = 10 * 1024 * 1024
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp'
+}
+const previewCache = new Map<string, string | null>()
+
+/** True when the bytes start like the image type the extension claims. */
+function looksLike(mime: string, b: Buffer): boolean {
+  const at = (i: number, s: string): boolean => b.subarray(i, i + s.length).toString('latin1') === s
+  if (mime === 'image/png') return b.length >= 8 && b[0] === 0x89 && at(1, 'PNG')
+  if (mime === 'image/jpeg') return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+  if (mime === 'image/gif') return at(0, 'GIF8')
+  return at(0, 'RIFF') && at(8, 'WEBP')
+}
+
+/**
+ * A file a message listed as an attachment, as a data: URL for the chat to
+ * draw. Same checks as any attachment, plus: an image extension, under
+ * 10 MB, and the first bytes must really be that kind of image. Anything
+ * else, or a file that has gone, is null and the chat keeps its chip.
+ */
+export function readAttachmentImage(rawPath: string): string | null {
+  const ext = extname(typeof rawPath === 'string' ? rawPath : '').toLowerCase()
+  const mime = IMAGE_TYPES[ext]
+  if (!mime) return null
+  const checked = validateAttachmentPath(rawPath)
+  if (!checked.ok || checked.size > MAX_PREVIEW_BYTES) return null
+  try {
+    const key = `${checked.path}:${statSync(checked.path).mtimeMs}`
+    if (previewCache.has(key)) return previewCache.get(key) ?? null
+    const head = Buffer.alloc(12)
+    const fd = openSync(checked.path, 'r')
+    try {
+      readSync(fd, head, 0, 12, 0)
+    } finally {
+      closeSync(fd)
+    }
+    const url = looksLike(mime, head)
+      ? `data:${mime};base64,${readFileSync(checked.path).toString('base64')}`
+      : null
+    if (previewCache.size > 100) previewCache.clear()
+    previewCache.set(key, url)
+    return url
+  } catch {
+    return null
+  }
 }

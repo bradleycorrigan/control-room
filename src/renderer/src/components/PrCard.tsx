@@ -326,12 +326,15 @@ export default function PrCard({
             ? `Waiting: review from ${waitingOn.map((r) => person(r.login)).join(' and ')}`
             : 'Waiting: review'
   const hasMain = open && (isDraft || failedChecks.length > 0 || canMerge)
+  // One filled button at a time: while a message or note form is open, its send
+  // button is the primary and the main action steps back to outlined.
+  const mainVariant = draft !== null || note !== null ? 'outlined' : 'filled'
   const mainButton = ((): React.ReactNode => {
     if (!open) return null
     if (isDraft)
       return (
         <Button
-          variant="filled"
+          variant={mainVariant}
           size="compact"
           data-popover-initial
           disabled={busy !== null}
@@ -343,7 +346,7 @@ export default function PrCard({
     if (failedChecks.length > 0)
       return (
         <Button
-          variant="filled"
+          variant={mainVariant}
           size="compact"
           data-popover-initial
           data-pr-main="fix"
@@ -357,7 +360,7 @@ export default function PrCard({
     if (canMerge)
       return (
         <Button
-          variant="filled"
+          variant={mainVariant}
           size="compact"
           data-popover-initial
           data-pr-main="merge"
@@ -408,7 +411,6 @@ export default function PrCard({
   const ticketInReview = Boolean(ticketStatus && /review|done/i.test(ticketStatus))
   const canMove = Boolean(ticket.key && ticket.reviewStatus && ticketStatus !== ticket.reviewStatus)
   // The filled button belongs to the step that is next.
-  const ticketPrimary = canMove && !hasMain && open
   const statusTone =
     chips && chips.failed > 0
       ? 'bad'
@@ -764,7 +766,7 @@ export default function PrCard({
                 )}
                 {canMove && (
                   <Button
-                    variant={ticketPrimary ? 'filled' : 'ghost'}
+                    variant="ghost"
                     size="compact"
                     data-pr-ticket-move
                     disabled={ticketBusy}

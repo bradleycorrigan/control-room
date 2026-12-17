@@ -44,7 +44,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -548,13 +548,8 @@
   font-weight: 400;
 }
 
-/* Small, and neutral when selected: it sits in a caption row, not a toolbar. */
-.project-sidebar-caption .cr-segmented__option {
-  height: 20px;
-  padding: 0 var(--space-8);
-  font-size: var(--text-caption-size);
-}
-
+/* Neutral when selected: it sits in a caption row, not a toolbar. Size is the
+   shared segmented's. */
 .project-sidebar-caption .cr-segmented__option--selected {
   background: var(--surface-raised);
   color: var(--text);

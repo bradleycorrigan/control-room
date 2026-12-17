@@ -79,17 +79,6 @@
   font-family: var(--font-ui);
 }
 
-.session-detail-rename-form button {
-  font-size: var(--text-label-size);
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  color: var(--text);
-  cursor: pointer;
-  font-family: var(--font-ui);
-}
-
 .session-detail-inline-error {
   font-size: var(--text-micro-size);
   color: var(--status-error);
@@ -220,9 +209,7 @@
   flex-shrink: 0;
 }
 
-/* Scoped under the header to outrank the legacy `.session-detail-header
-   button` rule (styles.css), whose padding and grey fill made this a tile
-   inside a bigger tile. The base focus ring still applies. */
+/* The base focus ring still applies. */
 .session-detail-header .session-detail-folder {
   all: unset;
   display: inline-flex;
@@ -252,8 +239,7 @@
 }
 
 /* The ticket this session works on, as the breadcrumb's middle step — opens
-   it in Tickets. Scoped to the header so the legacy header button rule
-   (padding 6px 10px) can't fatten it. */
+   it in Tickets. */
 .session-detail-header .session-detail-ticket {
   flex: none;
   display: inline-flex;
@@ -268,56 +254,6 @@
 
 .session-detail-header .session-detail-ticket:hover {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-/* No ticket yet: the shared small Button, with a plus. The legacy header-button
-   rule (styles.css) pads it 10px a side; the primitive's own padding is restored. */
-.session-detail-header .cr-button.session-detail-ticket--create {
-  gap: var(--space-4);
-  /* The same size as the tags beside it (PR chip, ticket, artifacts): one
-     height, one font size, one radius for every chip in the status row. */
-  height: var(--tag-h);
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-meta-size);
-  flex: none;
-  white-space: nowrap;
-}
-
-/* The legacy `.session-detail-header button` rule (styles.css) pads every
-   button 10px a side, which squeezed the 16px icons in the 28px buttons down
-   to 8px. The primitive centres its own icon. */
-.session-detail-header .cr-icon-button {
-  padding: 0;
-}
-
-/* Chat / Terminal: one control from the header's button family. The chosen
-   option is a full 28px button, filled exactly like the buttons beside it;
-   the other sits as plain text on a track the same height and corners, so
-   every edge in the row lines up. */
-.session-detail-header .cr-segmented {
-  box-sizing: border-box;
-  height: 28px;
-  gap: 0;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-sunken) 55%, var(--surface));
-}
-.session-detail-header .cr-segmented__option {
-  height: 28px;
-  padding: 0 var(--space-12);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-}
-.session-detail-header .cr-segmented__option:not(.cr-segmented__option--selected):hover {
-  background: transparent;
-  color: var(--text);
-}
-.session-detail-header .cr-segmented__option--selected {
-  background: var(--border);
-  color: var(--text);
 }
 
 /* Double-click renames: the title reads as editable on hover. */

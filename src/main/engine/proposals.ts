@@ -5,6 +5,7 @@
 // model for better wording, and the renderer acts only when you tap.
 
 import type { FeedItem } from './chiefLogic'
+import type { HandledRecord } from '../days'
 
 export type ProposalAction =
   | 'reply'
@@ -13,6 +14,8 @@ export type ProposalAction =
   | 'merge'
   | 'clean-up'
   | 'start'
+  // A question from a Today line, sent to the chief as if you had typed it.
+  | 'ask'
   | 'nudge'
   // What only the chief session proposes: a message of its own to a session,
   // closing one, and a ticket to make.
@@ -83,6 +86,14 @@ export interface Proposal {
   startedSessionId?: string
   /** Undone after it ran. */
   undone?: boolean
+  /** The chief made it through its tools: it is told how it ended. */
+  byChief?: boolean
+  /** Start: the user wants to hear back, so the new session is watched once it exists. */
+  reportBack?: boolean
+  /** The user asked the chief for this in chat, so the app runs it without a tap. */
+  asked?: boolean
+  /** The app has taken an asked proposal to run, so no second window runs it again. */
+  claimed?: boolean
 }
 
 export type ProposalCandidate = Omit<Proposal, 'id' | 'state' | 'drafted'>
@@ -94,6 +105,7 @@ export const ACTION_WORD: Record<ProposalAction, string> = {
   merge: 'Merge',
   'clean-up': 'Clean up',
   start: 'Start',
+  ask: 'Ask',
   nudge: 'Nudge',
   send: 'Send',
   close: 'Close',
@@ -121,7 +133,9 @@ export function primaryLabel(p: Pick<Proposal, 'action' | 'prs'>): string {
     case 'clean-up':
       return 'Clean up'
     case 'start':
-      return 'Start'
+      return 'Start session'
+    case 'ask':
+      return 'Ask chief'
   }
 }
 
@@ -521,6 +535,8 @@ export interface Brief {
   lines: string[]
   /** The proposals in the plan, in the order they run. */
   plan: string[]
+  /** Today lines that are only notes: a tick box, nothing to run. By line id. */
+  notes?: string[]
 }
 
 export function endsLikeSentence(text: string): string {
@@ -561,6 +577,8 @@ export function planLine(p: Proposal): string {
       return `Clean up ${p.title}`
     case 'start':
       return `Start “${p.title}”`
+    case 'ask':
+      return `Ask the chief: “${p.title}”`
     case 'send':
       return `Tell ${p.title}`
     case 'close':
@@ -575,4 +593,29 @@ export function handledLine(p: Proposal): string {
   if (p.state === 'skipped') return `Skipped · ${p.title}`
   if (p.state === 'failed') return `Could not ${ACTION_WORD[p.action].toLowerCase()} ${p.title}`
   return p.result ? `✓ ${p.result}` : `✓ ${ACTION_WORD[p.action]} ${p.title}`
+}
+
+/** The short row for a handled proposal in the day's history: no tick, failures as "Failed: …". */
+export function historyLine(p: Proposal): string {
+  if (p.state === 'failed') {
+    const r = (p.result ?? '').trim()
+    if (!r) return `Failed: ${ACTION_WORD[p.action].toLowerCase()}`
+    return /^(failed|could not|not |undeliverable)/i.test(r) ? r : `Failed: ${r}`
+  }
+  return handledLine(p).replace(/^✓ /, '')
+}
+
+/** What the day's history keeps of a handled proposal. Null while it is still open. */
+export function handledRecord(p: Proposal): HandledRecord | null {
+  if (p.state === 'open') return null
+  return {
+    id: p.id,
+    at: p.handledAt ?? Date.now(),
+    action: p.action,
+    title: clip(p.title, 120),
+    line: clip(p.undone ? `Undone · ${p.title}` : historyLine(p), 200),
+    sessionId: p.startedSessionId ?? p.sessionId ?? p.prs?.[0]?.sessionId ?? null,
+    state: p.state,
+    ...(p.asked ? { asked: true } : {})
+  }
 }

@@ -459,7 +459,15 @@ export function sessionCoordinator(h: Harness): Section {
           (e) => e.kind === 'user' && e.text.startsWith('[Control Room]')
         ).length
       }
-      const before = await noteCount()
+      // The app's note about the card tapped above goes in first, batched, so
+      // it can land late under load: count once the number has stopped moving.
+      let before = await noteCount()
+      for (let i = 0; i < 8; i++) {
+        await wait(1500)
+        const n = await noteCount()
+        if (n === before && i > 0) break
+        before = n
+      }
       await api.invoke('dev:chief-event', {
         kind: 'finished',
         title: 'Working session',
@@ -467,7 +475,10 @@ export function sessionCoordinator(h: Harness): Section {
         sessionId: 'fixture-rec-working'
       })
       await wait(4500)
-      await check('an unwatched finish sends the chief nothing', (await noteCount()) === before)
+      {
+        const after = await noteCount()
+        await check('an unwatched finish sends the chief nothing', after === before, `${before} notes before, ${after} after`)
+      }
       const watched = await call('watch', { session: 'Idle session', event: 'finished' })
       await check('watch says it is watching', /Watching/.test(watched.text), watched.text)
       await api.invoke('dev:chief-event', {
@@ -1285,6 +1296,7 @@ export function chiefProposals(h: Harness): Section {
             id: 'cp-line',
             text: 'Churn book for raoul',
             done: false,
+            kind: 'session',
             sessionIds: [],
             createdAt: now - 3600_000
           }
@@ -1779,8 +1791,7 @@ export function chiefProposals(h: Harness): Section {
         // Untick everything but replies and the start: ships and clean-ups change the fixture's folders.
         let unticked = 0
         for (const item of $$<HTMLElement>('[data-chief-plan-item]')) {
-          const words = item.querySelector('.chief-plan-text')?.textContent ?? ''
-          if (/^(Answer|Start)/.test(words)) continue
+          if (['reply', 'start'].includes(item.getAttribute('data-chief-action') ?? '')) continue
           const box = item.querySelector<HTMLElement>('[data-chief-plan-tick]')
           if (box) {
             await click(box)

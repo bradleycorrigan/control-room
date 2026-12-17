@@ -1999,8 +1999,9 @@ export default function SessionsScreen({
                   <div className="sessions-main-controls">
                     {scopedSessions.length > 0 && (
                       <div className="sessions-sort" ref={sortAnchor}>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           className="sessions-sort-button"
                           aria-haspopup="menu"
                           aria-expanded={sortOpen}
@@ -2009,7 +2010,7 @@ export default function SessionsScreen({
                           <Icon name="ArrowUpDown" size={14} />
                           {SORT_OPTIONS.find((o) => o.value === sortMode)?.label}
                           <Icon name="ChevronDown" size={14} />
-                        </button>
+                        </Button>
                         <Popover
                           open={sortOpen}
                           onClose={() => setSortOpen(false)}

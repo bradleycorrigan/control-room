@@ -8,11 +8,14 @@ import { resolveClaudeBinary } from './exec/claude'
 import { headlessHaikuArgs } from './exec/ticketDraft'
 import { lastAssistantMessage } from './exec/handoffNote'
 import { inboxView } from './engine/inbox'
-import { dayKey } from './days'
+import { dayKey, withHandled, type DayLine } from './days'
+import { addWatches, noteChief } from './engine/chiefEvents'
+import { isPlanKind, planKind, type PlanKind } from './engine/planKind'
 import { addMessage, feedFromInbox, type ChiefMessage } from './engine/chiefLogic'
 import {
   DRAFT_SYSTEM_PROMPT,
   draftPrompt,
+  handledRecord,
   isLive,
   keyOf,
   mergeOffers,
@@ -33,6 +36,7 @@ const ACTIONS: ProposalAction[] = [
   'merge',
   'clean-up',
   'start',
+  'ask',
   'nudge',
   'send',
   'close',
@@ -76,7 +80,7 @@ function clean(raw: unknown, now: number): ProposalCandidate | null {
       .map((s) => s.id)
   )
   const sessionId = typeof c.sessionId === 'string' && known.has(c.sessionId) ? c.sessionId : null
-  if (c.action !== 'start' && c.action !== 'ticket' && !sessionId) return null
+  if (c.action !== 'start' && c.action !== 'ticket' && c.action !== 'ask' && !sessionId) return null
   const prs: ProposalPr[] | undefined = Array.isArray(c.prs)
     ? c.prs
         .filter(
@@ -117,6 +121,7 @@ function clean(raw: unknown, now: number): ProposalCandidate | null {
     covers: strings(c.covers),
     createdAt: typeof c.createdAt === 'number' ? Math.min(c.createdAt, now) : now,
     ...(c.manual ? { manual: true } : {}),
+    ...(c.reportBack === true ? { reportBack: true } : {}),
     ...(c.inBrief ? { inBrief: true } : {})
   }
 }
@@ -221,6 +226,7 @@ const ORDER: ProposalAction[] = [
   'close',
   'nudge',
   'ticket',
+  'ask',
   'start'
 ]
 
@@ -235,33 +241,48 @@ function projectFor(text: string): string | null {
   return recent?.projectId ?? projects[0]?.id ?? null
 }
 
-/** Today's lines with no session become start proposals, shown only in the brief. */
-function startCandidates(now: number): ProposalCandidate[] {
-  const day = getState().days?.[dayKey(new Date(now))]
-  if (!day) return []
-  const out: ProposalCandidate[] = []
-  for (const line of day.lines) {
-    if (line.done || line.sessionIds.length > 0 || !line.text.trim()) continue
-    const projectId = projectFor(line.text)
-    if (!projectId) continue
-    const project = getState().projects.find((p) => p.id === projectId)
-    out.push({
-      action: 'start',
-      target: line.id,
-      sessionId: null,
-      title: line.text.trim().slice(0, 120),
-      dot: 'idle',
-      what: 'on your Today list',
-      payload: line.text.trim(),
-      reason: `No session yet. Starts in ${project?.name ?? 'your project'}.`,
-      projectId,
-      lineId: line.id,
-      covers: [],
-      createdAt: line.createdAt <= now ? line.createdAt : now,
-      inBrief: true
-    })
+/** What a Today line is: what you chose, else what its words say. */
+export const kindOfLine = (line: DayLine): PlanKind =>
+  line.kind ?? planKind(line.text, line.sessionIds.length > 0 || Boolean(line.ticketKey))
+
+/** The proposal a Today line makes: a start for work, an ask for a question, none for a note. */
+export function candidateForLine(line: DayLine, now: number): ProposalCandidate | null {
+  const kind = kindOfLine(line)
+  if (kind === 'note') return null
+  const text = line.text.trim()
+  const base = {
+    target: line.id,
+    sessionId: null,
+    title: text.slice(0, 120),
+    dot: 'idle' as const,
+    what: 'on your Today list',
+    payload: text,
+    lineId: line.id,
+    covers: [],
+    createdAt: line.createdAt <= now ? line.createdAt : now,
+    inBrief: true as const
   }
-  return out
+  if (kind === 'ask')
+    return {
+      ...base,
+      action: 'ask',
+      reason: 'Sends this to the chief. It looks it up and answers in the chat.'
+    }
+  const projectId = projectFor(line.text)
+  if (!projectId) return null
+  const project = getState().projects.find((p) => p.id === projectId)
+  return {
+    ...base,
+    action: 'start',
+    reason: `No session yet. Starts in ${project?.name ?? 'your project'}.`,
+    projectId
+  }
+}
+
+/** Open Today lines with no session: each is a start, an ask or a plain note. */
+function planLines(now: number): DayLine[] {
+  const day = getState().days?.[dayKey(new Date(now))]
+  return (day?.lines ?? []).filter((l) => !l.done && l.sessionIds.length === 0 && l.text.trim())
 }
 
 function appendMessage(message: ChiefMessage): ChiefMessage {
@@ -275,7 +296,8 @@ function appendMessage(message: ChiefMessage): ChiefMessage {
 
 /**
  * A brief: what happened since you last looked, then a plan of every proposal
- * waiting plus a start for each Today line with no session. Nothing in it runs
+ * waiting plus a start or an ask for each Today line with no session (a note
+ * line gets a tick box and nothing to run). Nothing in it runs
  * until you tick and press "Do the N ticked".
  */
 function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
@@ -292,8 +314,12 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
     .map((f) => (f.kind === 'pr' ? f.detail : `${f.title}: ${f.detail}`).replace(/\s+/g, ' '))
   if (feed.length > 5) lines.push(`And ${feed.length - 5} more.`)
 
-  const starts = startCandidates(now)
-  if (starts.length > 0) save(mergeOffers(list(), starts, now, ['start']))
+  const todayLines = planLines(now)
+  const starts = todayLines
+    .map((l) => candidateForLine(l, now))
+    .filter((c): c is ProposalCandidate => c !== null)
+  if (starts.length > 0) save(mergeOffers(list(), starts, now, ['start', 'ask']))
+  const notes = todayLines.filter((l) => kindOfLine(l) === 'note').map((l) => l.id)
   const plan = list()
     .filter(isLive)
     .sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action) || a.createdAt - b.createdAt)
@@ -303,8 +329,59 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
     at: now,
     role: 'chief',
     text: kind === 'morning' ? 'Morning brief' : 'Brief',
-    brief: { kind, lines, plan }
+    brief: { kind, lines, plan, ...(notes.length ? { notes } : {}) }
   })
+}
+
+/**
+ * You changed what a Today line is. Remembers it on the line, swaps the line's
+ * waiting proposal for the one the new kind makes (none for a note), and
+ * updates the briefs that listed the line, so the plan row changes in place.
+ */
+function setLineKind(date: string, lineId: string, kind: PlanKind): boolean {
+  const day = getState().days?.[date]
+  const line = day?.lines.find((l) => l.id === lineId)
+  if (!day || !line) return false
+  const now = Date.now()
+  const updated: DayLine = { ...line, kind }
+  mutate((d) => {
+    d.days = {
+      ...(d.days ?? {}),
+      [date]: { ...day, lines: day.lines.map((l) => (l.id === lineId ? updated : l)) }
+    }
+  })
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('days:changed', date)
+  const gone = list().filter((p) => p.lineId === lineId && isLive(p))
+  const goneIds = new Set(gone.map((p) => p.id))
+  const cand = candidateForLine(updated, now)
+  let next = list().filter((p) => !goneIds.has(p.id))
+  if (cand) next = mergeOffers(next, [cand], now, ['start', 'ask'])
+  const made = cand ? next.find((p) => isLive(p) && keyOf(p) === keyOf(cand)) : undefined
+  save(next)
+  const chief = getState().chief ?? {}
+  const touched = Object.values(chief).some((msgs) =>
+    msgs.some(
+      (m) =>
+        m.brief && (m.brief.notes?.includes(lineId) || m.brief.plan.some((id) => goneIds.has(id)))
+    )
+  )
+  if (touched) {
+    mutate((d) => {
+      for (const msgs of Object.values(d.chief ?? {}))
+        for (const m of msgs) {
+          const b = m.brief
+          if (!b || !(b.notes?.includes(lineId) || b.plan.some((id) => goneIds.has(id)))) continue
+          b.plan = b.plan.filter((id) => !goneIds.has(id))
+          if (made) b.plan.push(made.id)
+          const notes = (b.notes ?? []).filter((id) => id !== lineId)
+          if (kind === 'note') notes.push(lineId)
+          b.notes = notes
+        }
+    })
+    for (const win of BrowserWindow.getAllWindows())
+      win.webContents.send('chief:changed', getState().chief ?? {})
+  }
+  return true
 }
 
 // ---- handlers ---------------------------------------------------------------
@@ -316,7 +393,12 @@ const PATCH_STATES: ProposalState[] = ['open', 'sent', 'skipped', 'failed']
  * session drafted through its tools. A live one for the same target and
  * action is updated with the new wording rather than doubled.
  */
-export function addManualProposal(raw: unknown, drafted: 'you' | 'model' = 'you'): Proposal | null {
+export function addManualProposal(
+  raw: unknown,
+  drafted: 'you' | 'model' = 'you',
+  /** The user asked for it in chat: the app runs it without a tap. */
+  asked = false
+): Proposal | null {
   const now = Date.now()
   const c = clean(raw, now)
   if (!c) return null
@@ -332,7 +414,10 @@ export function addManualProposal(raw: unknown, drafted: 'you' | 'model' = 'you'
                 payload: manual.payload,
                 reason: manual.reason,
                 what: manual.what,
-                manual: true
+                manual: true,
+                ...(drafted === 'model' ? { byChief: true } : {}),
+                ...(c.reportBack ? { reportBack: true } : {}),
+                ...(asked ? { asked: true } : {})
               }
             : p
         )
@@ -344,10 +429,54 @@ export function addManualProposal(raw: unknown, drafted: 'you' | 'model' = 'you'
   const made = next.find((p) => isLive(p) && keyOf(p) === keyOf(manual)) ?? null
   save(
     drafted === 'model' && made
-      ? next.map((p) => (p.id === made.id ? { ...p, drafted: 'model' as const } : p))
+      ? next.map((p) =>
+          p.id === made.id
+            ? { ...p, drafted: 'model' as const, byChief: true, ...(asked ? { asked: true } : {}) }
+            : p
+        )
       : next
   )
   return list().find((p) => p.id === made?.id) ?? made
+}
+
+/** Keeps the day's history in step with a proposal: its record on the day it was handled, none while open. */
+function logHandled(before: Proposal | undefined, after: Proposal | undefined): void {
+  if (!after) return
+  mutate((d) => {
+    const days = { ...(d.days ?? {}) }
+    if (before?.handledAt) {
+      const old = dayKey(new Date(before.handledAt))
+      if (days[old]?.handled?.some((r) => r.id === after.id))
+        days[old] = withHandled(days[old], after.id, null)
+    }
+    const rec = handledRecord(after)
+    if (rec) {
+      const key = dayKey(new Date(rec.at))
+      days[key] = withHandled(days[key], after.id, rec)
+    }
+    d.days = days
+  })
+}
+
+/** What a card's ending sets going: a watch on a session started with report_back, and a note to the chief about its own cards. */
+function followUp(before: Proposal, after: Proposal): void {
+  if (before.state === after.state) return
+  if (
+    after.state === 'sent' &&
+    after.action === 'start' &&
+    after.reportBack &&
+    after.startedSessionId
+  )
+    addWatches(after.startedSessionId, after.title, ['finished', 'asked'])
+  if (!after.byChief || after.state === 'open') return
+  const rec = handledRecord(after)
+  if (!rec) return
+  const watched = after.reportBack && after.startedSessionId ? ', and I am watching it for you' : ''
+  noteChief(
+    after.state === 'skipped'
+      ? `The user skipped your ${after.action} card: ${after.title}`
+      : `${rec.line}${after.startedSessionId ? ` (session id ${after.startedSessionId}${watched})` : ''}${after.asked ? ' [asked by the user]' : ''}`
+  )
 }
 
 export function registerProposalsIpc(): void {
@@ -392,6 +521,7 @@ export function registerProposalsIpc(): void {
     const state = PATCH_STATES.includes(p.state as ProposalState)
       ? (p.state as ProposalState)
       : null
+    const before = list().find((x) => x.id === id)
     save(
       list().map((x) => {
         if (x.id !== id) return x
@@ -410,8 +540,30 @@ export function registerProposalsIpc(): void {
         return next
       })
     )
+    const after = list().find((x) => x.id === id)
+    logHandled(before, after)
+    if (before && after) followUp(before, after)
     return true
   })
+
+  // An asked proposal is taken to run once: the first caller gets true, any later one false.
+  ipcMain.handle('proposals:claim', (_evt, id: unknown): boolean => {
+    const p = typeof id === 'string' ? list().find((x) => x.id === id) : undefined
+    if (!p || !p.asked || p.claimed || p.state !== 'open') return false
+    save(list().map((x) => (x.id === p.id ? { ...x, claimed: true } : x)))
+    return true
+  })
+
+  // What was handled on a day, oldest first.
+  ipcMain.handle('days:handled', (_evt, date: unknown) =>
+    typeof date === 'string' ? (getState().days?.[date]?.handled ?? []) : []
+  )
+
+  ipcMain.handle('proposals:lineKind', (_evt, date: unknown, lineId: unknown, kind: unknown) =>
+    typeof date === 'string' && typeof lineId === 'string' && isPlanKind(kind)
+      ? setLineKind(date, lineId, kind)
+      : false
+  )
 
   // A brief, now: what happened and a plan to tick.
   ipcMain.handle('proposals:brief', (_evt, kind: unknown): ChiefMessage =>

@@ -15,6 +15,8 @@ import ChiefActions, { type ChiefAction } from './ChiefActions'
 import { ProposalMessage } from './ChiefProposals'
 import ReviewList from './ReviewScreen'
 import ChiefSessionCard from './ChiefSessionCard'
+import ChiefDone from './ChiefDone'
+import type { HandledRecord } from '../../../main/days'
 import ThreadReplyBox from './ThreadReplyBox'
 import type { ReviewGroup } from '../state/useReviewQueue'
 
@@ -126,7 +128,9 @@ export default function ChiefSidebar({
   onOpenBranch,
   previous,
   viewing,
-  onView
+  onView,
+  done,
+  doneTitle
 }: {
   proposals: Proposal[]
   threads: ChiefMessage[]
@@ -137,6 +141,9 @@ export default function ChiefSidebar({
   /** The earlier day on show, if any. */
   viewing: string | null
   onView: (claudeSessionId: string | null) => void
+  /** What the chief's cards came to on the day shown, newest first. */
+  done: HandledRecord[]
+  doneTitle: string
 }): React.JSX.Element {
   // A session with a thread reply and finished work is one card, whatever else it has.
   const groupOf = new Map(review.groups.map((g) => [g.sessionId, g]))
@@ -225,6 +232,11 @@ export default function ChiefSidebar({
               <ReviewList queue={toReview} onOpenBranch={onOpenBranch} />
             </SidebarSection>
           )}
+          <ChiefDone
+            rows={done}
+            title={doneTitle}
+            first={waiting.length === 0 && threadItems.length === 0 && toReview.groups.length === 0}
+          />
           {previous.length > 0 && (
             <SidebarSection id="chief-previous" title="Previous days" defaultFolded>
               <div className="projects-rail-items chief-previous">

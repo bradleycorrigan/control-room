@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '../components/primitives'
-import { archiveSession, copyText } from '../api'
+import { archiveSession, copyText, getDay } from '../api'
 import { relativeTime } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
 import { seeChanges } from '../components/useSessionActions'
-import type { ChiefMessage } from '../../../main/engine/chiefLogic'
+import { dayKey, type ChiefMessage } from '../../../main/engine/chiefLogic'
+import type { DayLine } from '../../../main/days'
+import type { PlanKind } from '../../../main/engine/planKind'
 import {
   ACTION_WORD,
   handledLine,
@@ -20,6 +22,7 @@ import ChiefSays from './ChiefSays'
 import ChiefQuote from './ChiefQuote'
 import ChiefActions, { type ChiefAction } from './ChiefActions'
 import { PrHeaderChip } from '../components/PrChip'
+import { OverflowMenu } from './SessionsScreen'
 
 const clock = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -159,7 +162,7 @@ export function ProposalMessage({
       {editing ? (
         <div className="chief-item-actions">
           <Button
-            variant="filled"
+            variant="outlined"
             size="compact"
             data-chief-proposal-save
             disabled={!text.trim()}
@@ -248,16 +251,64 @@ export function ApproveAllConfirm({
   )
 }
 
+const KIND_ITEMS: Array<{ kind: PlanKind; label: string }> = [
+  { kind: 'session', label: 'Start a session' },
+  { kind: 'ask', label: 'Ask the chief' },
+  { kind: 'note', label: 'Just a note' }
+]
+
+/** The Today lines of the brief's day, kept current while the brief is open. */
+function useDayLines(at: number): DayLine[] {
+  const [lines, setLines] = useState<DayLine[]>([])
+  const date = dayKey(at)
+  useEffect(() => {
+    const load = (): void => void getDay(date).then((d) => setLines(d.lines))
+    load()
+    return window.api.on('days:changed', (changed) => {
+      if (changed === date) load()
+    })
+  }, [date])
+  return lines
+}
+
+/** The ⋯ on a plan row that changes what its Today line is. Not offered for the kind it already is. */
+function KindMenu({
+  date,
+  lineId,
+  current,
+  title
+}: {
+  date: string
+  lineId: string
+  current: PlanKind
+  title: string
+}): React.JSX.Element {
+  return (
+    <OverflowMenu
+      label={`What “${title}” is`}
+      actions={KIND_ITEMS.filter((k) => k.kind !== current).map((k) => ({
+        label: k.label,
+        onClick: () => void window.api.invoke('proposals:lineKind', date, lineId, k.kind)
+      }))}
+    />
+  )
+}
+
 /** A brief: what happened, then a plan you tick. Nothing runs until "Do the N ticked". */
 export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.Element | null {
   const pr = useChiefUi().chief.proposals
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   const [said, setSaid] = useState('')
+  const dayLines = useDayLines(message.at)
   const brief = message.brief
   if (!brief) return null
+  const date = dayKey(message.at)
   const items = brief.plan
     .map((id) => pr.all.find((p) => p.id === id))
     .filter((p): p is Proposal => Boolean(p))
+  const notes = (brief.notes ?? [])
+    .map((id) => dayLines.find((l) => l.id === id))
+    .filter((l): l is DayLine => Boolean(l))
   const ticked = items.filter((p) => isLive(p) && !off.has(p.id))
   const toggle = (id: string): void =>
     setOff((s) => {
@@ -281,14 +332,20 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
       ) : (
         <p className="chief-reason">Nothing new since you last looked.</p>
       )}
-      {items.length > 0 && (
+      {(items.length > 0 || notes.length > 0) && (
         <>
           <p className="cr-caption chief-brief-plan-head">Plan for today</p>
           <ul className="chief-plan" data-chief-plan>
             {items.map((p) => {
               const live = isLive(p)
+              const fromLine = (p.action === 'start' || p.action === 'ask') && p.lineId
               return (
-                <li key={p.id} className="chief-plan-row" data-chief-plan-item={p.id}>
+                <li
+                  key={p.id}
+                  className="chief-plan-row"
+                  data-chief-plan-item={p.id}
+                  data-chief-action={p.action}
+                >
                   {live ? (
                     <label className="chief-plan-label">
                       <input
@@ -298,27 +355,72 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
                         disabled={pr.busy.has(p.id)}
                         onChange={() => toggle(p.id)}
                       />
-                      <span className="chief-plan-text">{planLine(p)}</span>
+                      <span className="chief-plan-text">{fromLine ? p.title : planLine(p)}</span>
                     </label>
                   ) : (
                     <span className="chief-plan-label chief-plan-done">
                       <span className="chief-plan-text">{handledLine(p)}</span>
-                      {p.action === 'start' && p.startedSessionId && !p.undone && (
-                        <Button
-                          variant="ghost"
-                          size="compact"
-                          data-chief-undo
-                          onClick={() => void pr.undo(p)}
-                        >
-                          Undo
-                        </Button>
-                      )}
                     </span>
                   )}
-                  <span className="cr-tag">{ACTION_WORD[p.action]}</span>
+                  {live ? (
+                    <span className="chief-plan-end">
+                      {fromLine && (
+                        <KindMenu
+                          date={date}
+                          lineId={p.lineId as string}
+                          current={p.action === 'ask' ? 'ask' : 'session'}
+                          title={p.title}
+                        />
+                      )}
+                      <Button
+                        variant="outlined"
+                        size="compact"
+                        data-chief-plan-run
+                        disabled={pr.busy.has(p.id)}
+                        onClick={() => void pr.approve(p)}
+                      >
+                        {primaryLabel(p)}
+                      </Button>
+                    </span>
+                  ) : (
+                    p.action === 'start' &&
+                    p.startedSessionId &&
+                    !p.undone && (
+                      <Button
+                        variant="ghost"
+                        size="compact"
+                        data-chief-undo
+                        onClick={() => void pr.undo(p)}
+                      >
+                        Undo
+                      </Button>
+                    )
+                  )}
                 </li>
               )
             })}
+            {notes.map((l) => (
+              <li key={l.id} className="chief-plan-row" data-chief-plan-note={l.id}>
+                <label className={`chief-plan-label${l.done ? ' chief-plan-done' : ''}`}>
+                  <input
+                    type="checkbox"
+                    data-chief-note-tick
+                    checked={l.done}
+                    onChange={() =>
+                      void window.api.invoke('days:mark', date, {
+                        done: { lineId: l.id, done: !l.done }
+                      })
+                    }
+                  />
+                  <span className="chief-plan-text">{l.text.trim()}</span>
+                </label>
+                {!l.done && (
+                  <span className="chief-plan-end">
+                    <KindMenu date={date} lineId={l.id} current="note" title={l.text.trim()} />
+                  </span>
+                )}
+              </li>
+            ))}
           </ul>
         </>
       )}

@@ -5,6 +5,8 @@ import { useChiefUi } from '../state/useChief'
 import type { ReviewQueue } from '../state/useReviewQueue'
 import { OverflowMenu } from './SessionsScreen'
 import ChiefSidebar from './ChiefSidebar'
+import { useHandled } from '../state/useHandled'
+import { dayKey } from '../../../main/days'
 import { dayLabel } from '../lib/dayLabel'
 import { startsThread } from './chiefThreads'
 import './chief.css'
@@ -78,6 +80,7 @@ export default function ChiefScreen({
       .then(setPrevious)
   }, [todayId])
   const shown = previous.find((p) => p.claudeSessionId === viewing) ?? null
+  const done = useHandled(shown?.day ?? dayKey(new Date()))
   const threads = useMemo(
     () => ui.chief.messages.filter((m) => startsThread(ui.chief.messages, m)).slice(-5),
     [ui.chief.messages]
@@ -159,6 +162,8 @@ export default function ChiefScreen({
         previous={previous}
         viewing={viewing}
         onView={setViewing}
+        done={done}
+        doneTitle={shown ? `Done ${dayLabel(shown.day).toLowerCase()}` : 'Done today'}
       />
     </div>
   )

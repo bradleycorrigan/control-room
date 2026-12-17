@@ -34,13 +34,14 @@
 }
 .cr-saved-chip {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-4);
   flex: none;
   max-width: 280px;
-  padding: 2px var(--space-8);
+  height: 24px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text);
   font: inherit;

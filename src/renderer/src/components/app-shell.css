@@ -142,7 +142,7 @@
   align-items: center;
   gap: var(--space-8);
   width: 220px;
-  height: 30px;
+  height: var(--control-h-lg);
   padding: 0 var(--space-8) 0 var(--space-12);
   border: none;
   border-radius: var(--radius-md);
@@ -184,7 +184,7 @@
 /* The right side folds to fit (useTitlebarFold in AppShell.tsx): search first. */
 .app-titlebar-right:is([data-fold='1'], [data-fold='2'], [data-fold='3'])
   .app-titlebar-search-button {
-  width: 30px;
+  width: var(--control-h-lg);
   padding: 0;
   justify-content: center;
 }
@@ -227,8 +227,8 @@
 }
 
 .app-titlebar-menu-button {
-  width: var(--control-h);
-  height: var(--control-h);
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -295,8 +295,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: 30px;
-  padding: 0 var(--space-12);
+  height: var(--control-h-lg);
+  padding: 0 14px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;

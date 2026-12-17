@@ -264,6 +264,24 @@ export function registerShotScreens(deps: ShotDeps): void {
       window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }
     ).api.invoke
     await seedDay()
+    // Today lines of each plan kind: work, a question, and the note already there.
+    const todayKey = new Date().toLocaleDateString('en-CA')
+    const today = (await invoke('days:get', todayKey)) as { lines: unknown[]; notes: string }
+    const extra = (id: string, text: string): unknown => ({
+      id,
+      text,
+      done: false,
+      sessionIds: [],
+      createdAt: 2
+    })
+    await invoke('days:save', todayKey, {
+      ...today,
+      lines: [
+        ...today.lines,
+        extra('t7', 'fix sendgrid emails erroring everyday'),
+        extra('t8', 'has anything come back re the redwood custom reports?')
+      ]
+    })
     await setAppSettings({ chiefProposals: true, homeChief: true })
     await invoke('dev:proposals-reset')
     await invoke('inbox:clearAll')
@@ -1079,6 +1097,54 @@ export function registerShotScreens(deps: ShotDeps): void {
     await window.api.invoke('delivery:send', 'deleted-session', 'Are you still there?')
     await new Promise((r) => setTimeout(r, 4500))
   })
+  // The Chief tab with a few open cards and the day's history under them.
+  registerShotScreen('chief-history', async () => {
+    setPaletteOpen(false)
+    await window.api.invoke('settings:set', { chiefProposals: true })
+    await window.api.invoke('dev:proposals-reset')
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
+    document
+      .querySelector<HTMLElement>('.sidebar-resize-handle')
+      ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await window.api.invoke('chief:start')
+    await window.api.invoke(
+      'chief:ask',
+      'Ship the idle session and tell the working one to add a retry test'
+    )
+    const call = (name: string, args: object): Promise<unknown> =>
+      window.api.invoke('dev:chief-mcp', 'tools/call', { name, arguments: args })
+    await window.api.invoke('dev:fake-claude', 'fixture-rec-done', true)
+    await call('send_to_session', {
+      session: 'fixture-rec-done',
+      text: 'Add a retry test.',
+      user_asked: 'tell the working one to add a retry test'
+    })
+    await new Promise((r) => setTimeout(r, 8000))
+    await call('ship', { session: 'Idle session' })
+    await call('nudge', { session: 'Working session', text: 'Still on this?' })
+    await call('make_ticket', { title: 'Flaky retry job' })
+    await call('answer_question', { session: 'Waiting session', answer: 'orders_clean' })
+    await call('start_session', {
+      project: 'fixture-project',
+      title: 'Slack alert',
+      prompt: 'Look at the alert.'
+    })
+    type P = { id: string; action: string }
+    const list = await window.api.invoke<P[]>('proposals:list')
+    const set = (action: string, patch: object): Promise<unknown> =>
+      window.api.invoke('proposals:set', list.find((p) => p.action === action)?.id, patch)
+    await set('ship', { state: 'failed', result: 'Failed: commit' })
+    await set('nudge', { state: 'skipped' })
+    await set('reply', { state: 'sent', result: 'Answered Waiting session: orders_clean' })
+    await set('start', { state: 'skipped' })
+    await set('ticket', { state: 'sent', result: 'Made PROJ-101: Flaky retry job' })
+    await new Promise((r) => setTimeout(r, 1500))
+    // The history sits below the cards: scroll it into view.
+    document.querySelector('[data-sidebar-section="chief-done"]')?.scrollIntoView({ block: 'end' })
+    await new Promise((r) => setTimeout(r, 300))
+  })
   // The Chief tab with nothing in it: empty sections.
   registerShotScreen('chief-empty', async () => {
     setPaletteOpen(false)
@@ -1703,6 +1769,24 @@ export function registerShotScreens(deps: ShotDeps): void {
     await new Promise((r) => setTimeout(r, 1500))
     document.querySelectorAll('[data-chat-you]')[1]?.scrollIntoView({ block: 'start' })
     await new Promise((r) => setTimeout(r, 300))
+  })
+  // A dropped screenshot listed under a message: drawn as the picture.
+  registerShotScreen('session-chat-dropped-image', async () => {
+    try {
+      sessionStorage.setItem('cr-session-view', 'chat')
+    } catch {
+      // shot runs have storage; nothing to do without it
+    }
+    setView('sessions')
+    setPaletteOpen(false)
+    const list = sessions.length > 0 ? sessions : await listSessions()
+    setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-done')?.key ?? null)
+    await new Promise((r) => setTimeout(r, 3500))
+    // This session has no terminal, so it opens on the placeholder: pick Chat.
+    ;[...document.querySelectorAll<HTMLElement>('.session-detail-actions .cr-segmented__option')]
+      .find((b) => b.textContent?.trim() === 'Chat')
+      ?.click()
+    await new Promise((r) => setTimeout(r, 1500))
   })
   // The chat's boxes in focus: find open with a query, the message box
   // typed into, a question's "something else" field in use. Each should

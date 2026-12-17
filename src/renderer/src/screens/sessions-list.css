@@ -306,22 +306,6 @@
   gap: var(--space-8);
 }
 
-.sessions-sort-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  height: var(--control-h);
-  padding: 0 var(--space-12);
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-label-size);
-  cursor: pointer;
-}
-
-.sessions-sort-button:hover,
 .sessions-sort-button[aria-expanded='true'] {
   background: var(--surface);
   color: var(--text);
@@ -342,7 +326,8 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-md);
+  /* The shared segmented geometry: track 28 / radius 8, option 24 / radius 6. */
+  border-radius: var(--radius-row);
   background: var(--surface);
 }
 
@@ -351,9 +336,9 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--control-h-sm);
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -369,7 +354,6 @@
 }
 
 .sessions-view-option:focus-visible,
-.sessions-sort-button:focus-visible,
 .sessions-filter-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -442,6 +426,12 @@
   color: var(--text-muted);
 }
 
+/* The Filter menu button is the tickets toolbar's; here it sits in a row of
+   28px controls. */
+.sessions-filters .backlog-menu-button {
+  height: var(--control-h);
+}
+
 .sessions-filter-clear {
   height: var(--control-h);
   padding: 0 var(--space-8);
@@ -492,14 +482,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: var(--control-h-sm);
-  padding: 0 var(--input-px);
+  height: var(--control-h);
+  padding: 0 var(--control-px);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: var(--text-label-size);
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -813,27 +804,6 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.sessions-project-rename-form button {
-  font-size: var(--text-label-size);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-sunken);
-  color: var(--text);
-  cursor: pointer;
-  font-family: var(--font-ui);
-  white-space: nowrap;
-}
-
-.sessions-project-rename-form button:hover:not(:disabled) {
-  background: var(--surface-raised);
-}
-
-.sessions-project-rename-form button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .sessions-project-pin-indicator {
   flex: none;
   font-size: var(--text-body-size);
@@ -871,28 +841,6 @@
   outline: none;
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.sessions-row-rename-form button {
-  font-size: var(--text-mono-size);
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-sunken);
-  color: var(--text);
-  cursor: pointer;
-  font-family: var(--font-ui);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.sessions-row-rename-form button:hover:not(:disabled) {
-  background: var(--surface-raised);
-}
-
-.sessions-row-rename-form button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .sessions-row-inline-error {

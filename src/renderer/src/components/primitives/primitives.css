@@ -96,15 +96,17 @@
 }
 .cr-button--compact {
   height: var(--control-h-sm);
-  padding: 0 var(--control-px);
+  padding: 0 10px;
+  font-size: var(--text-caption-size);
+  font-weight: 500;
 }
 .cr-button--default {
   height: var(--control-h);
   padding: 0 var(--control-px);
 }
 .cr-button--primary-size {
-  height: 36px;
-  padding: 0 var(--space-16);
+  height: var(--control-h-lg);
+  padding: 0 14px;
 }
 .cr-button--filled {
   background: var(--accent);
@@ -383,7 +385,7 @@
   border: none;
 }
 .cr-segmented--quiet .cr-segmented__option {
-  height: var(--control-h);
+  height: var(--control-h-sm);
   padding: 0 var(--space-12);
   border-radius: var(--radius-md);
 }
@@ -420,10 +422,21 @@
   opacity: 0.5;
   cursor: default;
 }
+.cr-icon-button--24 {
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}
+.cr-icon-button--28 {
+  width: var(--control-h);
+  height: var(--control-h);
+}
+.cr-icon-button--32 {
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
+}
+.cr-icon-button--24,
 .cr-icon-button--28,
-.cr-icon-button--36 {
-  width: var(--control-h-icon);
-  height: var(--control-h-icon);
+.cr-icon-button--32 {
   border-radius: var(--radius-md);
 }
 .cr-icon-button--ghost {
@@ -724,28 +737,21 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--space-8);
+  height: var(--control-h-sm);
+  padding: 0 10px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--pill-tone) 15%, transparent);
   color: var(--pill-tone);
   font-family: var(--font-ui);
   font-size: var(--text-meta-size);
   line-height: var(--text-label-line);
-  font-weight: var(--text-label-weight);
+  font-weight: 500;
   cursor: pointer;
   transition:
     background var(--motion-fast) var(--motion-easing),
     color var(--motion-fast) var(--motion-easing),
     transform var(--motion-fast) var(--motion-easing);
-}
-
-.cr-pill--28 {
-  height: var(--tag-h);
-}
-
-.cr-pill--36 {
-  height: 24px;
 }
 
 .cr-pill:focus-visible {

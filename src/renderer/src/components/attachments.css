@@ -11,10 +11,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  height: 28px;
+  height: 24px;
   max-width: 260px;
-  padding: 0 var(--space-4) 0 var(--space-8);
-  border-radius: var(--radius-sm);
+  padding: 0 var(--space-4) 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-raised);
   color: var(--text);

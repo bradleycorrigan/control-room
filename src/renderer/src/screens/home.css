@@ -187,7 +187,7 @@
   gap: var(--space-4);
   height: 28px;
   padding: 0 var(--space-12);
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-muted);
@@ -313,15 +313,6 @@
   margin-right: auto;
 }
 
-.home-recent-filters .cr-pill {
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.home-recent-filters .cr-pill--active {
-  border-color: var(--pill-tone);
-}
-
 /* Its page-level top margin (under the composer) would drop it below the row. */
 .home-recent-header .home-view-all {
   margin-top: 0;
@@ -367,10 +358,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  height: var(--control-h);
+  height: 28px;
   padding: 0 var(--space-12);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-ui);

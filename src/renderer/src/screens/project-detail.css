@@ -40,16 +40,6 @@
   white-space: nowrap;
 }
 
-.session-detail-header button,
-.session-detail-actions button {
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--ev-c-gray-3);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
 .session-detail-actions {
   display: flex;
   gap: 8px;

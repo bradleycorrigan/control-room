@@ -1242,6 +1242,39 @@ claudeSaidMore('fixture-errored', [
   ])
 }
 
+// Dropped files listed under a message: a screenshot that exists (the chat
+// draws the picture), one that has gone and a text file (both stay chips).
+// A 1x1 PNG, in the notes folder, referenced in place as a Finder drop is.
+mkdirSync(join(fixtureRoot, 'notes'), { recursive: true })
+const droppedPng = join(fixtureRoot, 'notes', 'dropped-screenshot.png')
+writeFileSync(
+  droppedPng,
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAABcklEQVR42u3dMUoDQRSA4beSSrC0MaUiqW0E7SStljZewMIThJTiCSy8QBrLpBVLIY038C4WCzLMQ1CQ7ES+rxp2u/l5ZJksbHcwPg7+rx1bIDAC06rRdzc+bm77xeHiKd99e7zoF2d3r/nu/WraL+aXL7a4xQn+qlutq7rVuqpbrWklcC5aXslFyyu5qMZ+gxGYPwycn6rKK/mpqrySn6o8Z7U4wWXR3LssmnuXRdUdXOeo0m8wAiMwgxjt7u3bBROMwAiMwAiMwAgsMAIjMNHoW5Wl65m/dX/k+WFqghEYgREYgQVm23VHk3O7YIIRGIERGIERmPjVv0knp1d2aljv66UJRmCBEZhwFo0JRmAERmCBEZhwFk1s+JzZBCOwwAhMOIvGBCMwAiOwwAhMOIsOZ8UmGIERGIHDWTQmGIERGIERGIERWGAERmDCV1diu79vYoIRGIERGIEFRmAERmAEJrxViQkWGIERGIERGIERmE80B0BVtrjphQAAAABJRU5ErkJggg==',
+    'base64'
+  )
+)
+const droppedMsg = (text: string, files: string[]): Record<string, unknown> => ({
+  type: 'user',
+  uuid: 'dropped-you-1',
+  timestamp: new Date(now - 20 * 60_000).toISOString(),
+  message: {
+    role: 'user',
+    content: `${text}\n\nAttached files - read these from disk before you start:\n${files.map((f) => `- ${f}`).join('\n')}\n\nLook at each one above before continuing.`
+  }
+})
+appendFileSync(
+  join(cliProjectDir, 'fixture-done.jsonl'),
+  JSON.stringify(
+    droppedMsg('Here is the broken layout.', [
+      droppedPng,
+      join(fixtureRoot, 'notes', 'gone-screenshot.png'),
+      join(fixtureRoot, 'notes', 'layout-notes.txt')
+    ])
+  ) + '\n'
+)
+writeFileSync(join(fixtureRoot, 'notes', 'layout-notes.txt'), 'header wraps at 900px\n')
+
 // Recent tool calls for the grid's Activity lanes, which draw the last hour.
 // Only tool calls and edits, appended: no words and no typed prompts, so what
 // the chat view, the last-reply peek and "Suggest rules" read stays as it was.

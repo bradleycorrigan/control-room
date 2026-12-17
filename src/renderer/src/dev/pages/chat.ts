@@ -1352,3 +1352,40 @@ export function messageSearch(h: Harness): Section {
     }
   }
 }
+
+export function chatDroppedImage(h: Harness): Section {
+  const { openSessionByTitle, check } = h
+  // ---- Chat dropped image ----
+  // A file listed under a message shows as its picture when it is an image
+  // that still exists; a missing image and a text file stay chips.
+  return {
+    name: 'Chat dropped image',
+    run: async () => {
+      await openSessionByTitle('Done session')
+      await click(byText('.session-detail-actions .cr-segmented__option', 'Chat'))
+      await until(() => Boolean($('[data-chat-view] [data-chat-you]')), 4000)
+      const msg = (): HTMLElement | null =>
+        $$<HTMLElement>('.cr-chat-you-wrap').find((w) =>
+          w.textContent?.includes('broken layout')
+        ) ?? null
+      await until(() => Boolean(msg()?.querySelector('.cr-chat-image img')), 4000)
+      await wait(300)
+      const img = msg()?.querySelector<HTMLImageElement>('.cr-chat-image img')
+      const chips = [...(msg()?.querySelectorAll('.cr-attachment-chip') ?? [])]
+      const names = chips.map((c) => c.textContent)
+      await check(
+        'a dropped image that exists shows as a picture',
+        !!img && img.src.startsWith('data:image/png;base64,') && img.naturalWidth > 0,
+        `src ${img?.src.slice(0, 30)}; message ${msg()?.textContent?.slice(0, 80)}`
+      )
+      await check(
+        'the dropped image has no chip; a missing image and a text file keep theirs',
+        names.length === 2 &&
+          names.includes('gone-screenshot.png') &&
+          names.includes('layout-notes.txt'),
+        `chips ${JSON.stringify(names)}`
+      )
+      await click(byText('.session-detail-actions .cr-segmented__option', 'Terminal'))
+    }
+  }
+}

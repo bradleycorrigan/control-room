@@ -175,6 +175,11 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('proposals:changed', [])
     return true
   })
+  // The chief's watches, to see what a start with report_back set up.
+  ipcMain.handle('dev:chief-watches', async () => {
+    const { getState } = await import('../store/store')
+    return getState().chiefAgent?.watches ?? []
+  })
   // The chief's MCP server, called over real HTTP the way the chief's Claude would.
   // auth false sends the wrong token, to see it refused.
   ipcMain.handle(

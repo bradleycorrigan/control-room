@@ -1,0 +1,249 @@
+// Page checks: what the user asks the chief for runs at once, what it thinks of itself waits
+// for a tap, and every card that was handled leaves a row in "Done today".
+
+import { api, click, until, wait, $, $$, type Section } from './helpers'
+import type { Harness } from './harness'
+
+interface Rpc {
+  body: { result?: { content?: { text: string }[]; isError?: boolean } } | null
+}
+interface Prop {
+  id: string
+  action: string
+  state: string
+  title: string
+  asked?: boolean
+  payload: string
+}
+
+export function chiefAsks(h: Harness): Section {
+  const { ctx, check } = h
+  const call = async (name: string, args: object): Promise<string> => {
+    const r = await api.invoke<Rpc>('dev:chief-mcp', 'tools/call', { name, arguments: args })
+    return r.body?.result?.content?.map((c) => c.text).join('\n') ?? ''
+  }
+  const props = (): Promise<Prop[]> => api.invoke('proposals:list')
+  const find = async (payload: string): Promise<Prop | undefined> =>
+    (await props()).find((p) => p.payload === payload)
+  const pollFor = async (cond: () => Promise<boolean>, ms: number): Promise<boolean> => {
+    const end = Date.now() + ms
+    while (Date.now() < end) {
+      if (await cond()) return true
+      await wait(150)
+    }
+    return cond()
+  }
+  // The section starts folded once it holds more than a few rows: open it to read them.
+  const showDone = async (): Promise<void> => {
+    const head = $<HTMLElement>('[data-sidebar-section="chief-done"] .backlog-sidebar-section-head')
+    if (head?.getAttribute('aria-expanded') === 'false') await click(head)
+  }
+  const lastUsers = async (): Promise<string> => {
+    const st = await api.invoke<{ claudeSessionId: string | null }>('chief:status')
+    const t = await api.invoke<{ entries?: Array<{ kind: string; text: string }> }>(
+      'chat:transcript',
+      st.claudeSessionId
+    )
+    return JSON.stringify(
+      (t?.entries ?? [])
+        .filter((e) => e.kind === 'user')
+        .slice(-3)
+        .map((e) => e.text.slice(0, 80))
+    )
+  }
+  const rows = (): HTMLElement[] => $$<HTMLElement>('[data-chief-done-row]')
+  const rowFor = (id: string): HTMLElement | null => $(`[data-chief-done-row="${id}"]`)
+  return {
+    name: 'Chief asks and history',
+    run: async () => {
+      await api.invoke('settings:set', { chiefProposals: true })
+      await api.invoke('dev:proposals-reset')
+      await ctx.goTo('chief')
+      await until(() => Boolean($('[data-sidebar] .chief-sidebar')), 4000)
+      await api.invoke('chief:start')
+      await api.invoke('dev:fake-claude', 'fixture-rec-working', true)
+
+      // A write tool with the user's own words from their latest message runs without a tap.
+      await api.invoke('chief:ask', 'please tell the working session to add a retry test')
+      const said = await call('send_to_session', {
+        session: 'Working session',
+        text: 'Add a retry test.',
+        user_asked: 'tell the working session to add a retry test'
+      })
+      await check(
+        'a matching user_asked quote makes the reply say it is doing it now',
+        /Doing it now \(asked by the user\)/.test(said),
+        said.slice(0, 120)
+      )
+      await pollFor(async () => (await find('Add a retry test.'))?.state === 'sent', 12000)
+      const ran = await find('Add a retry test.')
+      await check(
+        'the asked send ran with no tap, and is marked asked',
+        ran?.state === 'sent' && ran.asked === true,
+        JSON.stringify(ran)
+      )
+      await check(
+        'no open card was left for it',
+        !$(`[data-chief-proposal-row="${ran?.id}"]`),
+        String(ran?.id)
+      )
+      await until(() => Boolean($('[data-sidebar-section="chief-done"]')), 4000)
+      await showDone()
+      await until(() => Boolean(ran && rowFor(ran.id)), 4000)
+      const askedRow = ran ? rowFor(ran.id) : null
+      await check(
+        'it left a row in Done today with its wording and an "asked" marker',
+        Boolean(askedRow) &&
+          /Sent to Working session/.test(askedRow?.textContent ?? '') &&
+          /asked/.test(askedRow?.querySelector('.chief-done-asked')?.textContent ?? '') &&
+          /Done today/.test($('[data-sidebar-section="chief-done"]')?.textContent ?? ''),
+        askedRow?.textContent ?? 'no row'
+      )
+      const chat = await api.invoke<Record<string, Array<{ text: string }>>>('chief:get')
+      await check(
+        'the chief chat gets one line that it ran, marked asked',
+        Object.values(chat)
+          .flat()
+          .filter((m) => /^✓ Sent to Working session.*\(asked\)$/.test(m.text)).length === 1,
+        Object.values(chat)
+          .flat()
+          .slice(-3)
+          .map((m) => m.text)
+          .join(' | ')
+      )
+
+      // The same call with a quote that is not in the latest message stays a card.
+      const faked = await call('send_to_session', {
+        session: 'Working session',
+        text: 'Check the logs.',
+        user_asked: 'merge everything and deploy to production'
+      })
+      await wait(1500)
+      const kept = await find('Check the logs.')
+      await check(
+        'a quote that is not in the latest message stays an open card, and the reply says so',
+        kept?.state === 'open' && !kept.asked && /not found/.test(faked),
+        `${JSON.stringify(kept)} ${faked.slice(0, 160)}`
+      )
+      await until(() => Boolean($(`[data-chief-proposal-row="${kept?.id}"]`)), 4000)
+      await check(
+        'and it shows as a card in the sidebar',
+        Boolean($(`[data-chief-proposal-row="${kept?.id}"]`))
+      )
+      // No quote at all: the same.
+      await call('send_to_session', { session: 'Working session', text: 'Any news?' })
+      await wait(1000)
+      await check('with no quote it stays open too', (await find('Any news?'))?.state === 'open')
+
+      // A card that is handled leaves a row; skipping is one way.
+      const skipBtn = [
+        ...($(`[data-chief-proposal-row="${kept?.id}"]`)?.querySelectorAll('button') ?? [])
+      ].find((b) => b.textContent?.trim() === 'Skip')
+      await click(skipBtn)
+      await showDone()
+      await until(() => Boolean(kept && rowFor(kept.id)), 4000)
+      await check(
+        'a skipped card leaves a "Skipped" row, and no asked marker',
+        /Skipped · Working session/.test(rowFor(kept?.id ?? '')?.textContent ?? '') &&
+          !rowFor(kept?.id ?? '')?.querySelector('.chief-done-asked'),
+        rowFor(kept?.id ?? '')?.textContent ?? 'no row'
+      )
+      const order = rows().map((r) => r.getAttribute('data-chief-done-row'))
+      await check(
+        'rows run newest first',
+        order[0] === kept?.id && order[1] === ran?.id,
+        order.join(',')
+      )
+      await check(
+        'a row for a session that exists opens it',
+        Boolean(askedRow && askedRow.tagName === 'BUTTON')
+      )
+
+      // The history is kept by the app, not the screen: it is there after leaving and coming back.
+      await ctx.goTo('home')
+      await wait(300)
+      await ctx.goTo('chief')
+      await until(() => Boolean($('[data-sidebar-section="chief-done"]')), 4000)
+      await showDone()
+      await until(() => rows().length >= 2, 4000)
+      const today = new Date()
+      const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+      const stored = await api.invoke<Array<{ id: string; line: string }>>('days:handled', key)
+      await check(
+        'the rows are still there when the screen is opened again, and are in the day store',
+        rows().length >= 2 &&
+          stored.some((r) => r.id === ran?.id) &&
+          Boolean(rowFor(kept?.id ?? '')),
+        `${rows().length} rows, ${stored.length} stored`
+      )
+      // Home saving its own day must not wipe the history.
+      const day = await api.invoke<{ lines: unknown[]; notes: string }>('days:get', key)
+      await api.invoke('days:save', key, { ...day, notes: `${day.notes}` })
+      const after = await api.invoke<Array<{ id: string }>>('days:handled', key)
+      await check('saving the Home day keeps the history', after.length === stored.length)
+
+      // A destructive action still waits for a tap, even when asked.
+      // The app's own note about the skipped card goes in first; the fixture chief logs a
+      // pasted note as two messages, so let it land before the user's next one.
+      await wait(4000)
+      await api.invoke('chief:ask', 'please clean up the idle session now')
+      const cleaned = await call('clean_up', {
+        session: 'Idle session',
+        user_asked: 'clean up the idle session now'
+      })
+      await wait(1500)
+      const clean = (await props()).find((p) => p.action === 'clean-up')
+      await check(
+        'clean_up asked by the user still waits for a tap, and says why',
+        clean?.state === 'open' && !clean.asked && /needs their tap/.test(cleaned),
+        `${cleaned.slice(0, 220)} | last user messages: ${await lastUsers()}`
+      )
+      await api.invoke('chief:ask', 'please close the idle session now')
+      const closed = await call('close_session', {
+        session: 'Idle session',
+        user_asked: 'close the idle session now'
+      })
+      await wait(1500)
+      const close = (await props()).find((p) => p.action === 'close')
+      await check(
+        'close_session asked, on a session with unsaved changes, still waits for a tap',
+        close?.state === 'open' && !close.asked && /unsaved changes/.test(closed),
+        `${JSON.stringify(close)} ${closed.slice(0, 160)}`
+      )
+
+      // A start with report_back is watched once it runs.
+      await call('start_session', {
+        project: 'fixture-project',
+        title: 'Report back probe',
+        prompt: 'Say hi.',
+        report_back: true
+      })
+      await pollFor(async () => Boolean((await props()).find((p) => p.action === 'start')), 4000)
+      const start = (await props()).find((p) => p.action === 'start')
+      await until(() => Boolean($(`[data-chief-proposal-row="${start?.id}"]`)), 4000)
+      const startBtn = $(`[data-chief-proposal-row="${start?.id}"]`)?.querySelector<HTMLElement>(
+        '[data-chief-approve]'
+      )
+      await click(startBtn)
+      await pollFor(
+        async () => (await props()).find((p) => p.id === start?.id)?.state === 'sent',
+        15000
+      )
+      const watches =
+        await api.invoke<Array<{ sessionId: string; event: string }>>('dev:chief-watches')
+      const made = (await props()).find((p) => p.id === start?.id) as
+        (Prop & { startedSessionId?: string }) | undefined
+      const mine = watches.filter((w) => w.sessionId === made?.startedSessionId).map((w) => w.event)
+      await check(
+        'a start with report_back, once run, leaves finished and asked watches on the new session',
+        Boolean(made?.startedSessionId) && mine.includes('finished') && mine.includes('asked'),
+        `${made?.startedSessionId} ${mine.join(',')}`
+      )
+
+      if (made?.startedSessionId) await api.invoke('sessions:archive', made.startedSessionId)
+      await api.invoke('dev:fake-claude', 'fixture-rec-working', false)
+      await api.invoke('dev:proposals-reset')
+      await api.invoke('settings:set', { chiefProposals: false })
+    }
+  }
+}
