@@ -12,8 +12,11 @@ import {
   stashList,
   stashPop,
   stashPut,
+  heldPath,
+  planSwitch,
   switchableBranches,
-  switchBranch
+  switchBranch,
+  type SessionFolder
 } from './exec/gitActions'
 
 // The branch view's actions: discard, put aside, a branch's own commits, one
@@ -55,14 +58,33 @@ export function registerGitIpc(resolveFilesRoot: Resolve): void {
   )
 
   // The project's own folder only: a session folder is its branch.
+  const sessionFolders = (projectId: string): SessionFolder[] =>
+    getState()
+      .sessions.filter((s) => s.projectId === projectId && !s.deletedAt && !s.investigation)
+      .map((s) => ({ id: s.id, title: s.title, path: s.worktreePath }))
   ipcMain.handle('git:switchableBranches', async (_evt, projectId: string) => {
     const root = rootOf(projectId)
-    return root ? switchableBranches(root) : []
+    return root ? switchableBranches(root, sessionFolders(projectId)) : []
   })
-  ipcMain.handle('git:switchBranch', async (_evt, projectId: string, branch: string) => {
+  ipcMain.handle('git:switchPlan', async (_evt, projectId: string, branch: string) => {
     const root = rootOf(projectId)
-    if (!root) return { ok: false, error: 'unknown checkout' }
-    return switchBranch(root, String(branch))
+    return root ? planSwitch(root, String(branch), sessionFolders(projectId)) : { kind: 'unknown' }
+  })
+  ipcMain.handle(
+    'git:switchBranch',
+    async (_evt, projectId: string, branch: string, free?: boolean) => {
+      const root = rootOf(projectId)
+      if (!root) return { ok: false, error: 'Failed: unknown checkout' }
+      return switchBranch(root, String(branch), sessionFolders(projectId), free === true)
+    }
+  )
+  // "Open in editor" on the folder that holds a branch.
+  ipcMain.handle('git:openHolder', async (_evt, projectId: string, branch: string) => {
+    const root = rootOf(projectId)
+    const path = root ? await heldPath(root, String(branch)) : null
+    if (!path) return { ok: false, error: 'Failed: no folder' }
+    const { openInEditor } = await import('./exec/editor')
+    return openInEditor({ folder: path })
   })
 
   ipcMain.handle('git:stashList', async (_evt, projectId: string, sessionId?: string) => {

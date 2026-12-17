@@ -10,6 +10,8 @@ import {
   getSessionPullRequest,
   getStashes,
   getSwitchableBranches,
+  getSwitchPlan,
+  openBranchHolder,
   switchProjectBranch,
   putAside,
   readFile,
@@ -32,8 +34,9 @@ import type { ReviewGroup } from '../../state/useReviewQueue'
 import { pushSessionBranch } from '../../api-sessions'
 import { openProjectInIde } from '../../api-projects'
 import { splitPatchByFile } from '../../lib/patch'
-import { Button, Icon, IconButton, Popover, useConfirm } from '../../components/primitives'
-import { MenuItems, type MenuItem } from '../../components/MenuItems'
+import { Button, Icon, IconButton, useConfirm } from '../../components/primitives'
+import { Picker, type PickerOption } from '../backlog/Picker'
+import { heldLabel, orderBranches } from '../../lib/branchPicker'
 import CodeEditor from '../../components/CodeEditor'
 import { isSecretPath } from '../../../../main/exec/reviewFilter'
 import GitDiffView from './GitDiffView'
@@ -156,7 +159,10 @@ export default function GitTab({
   const commitBox = useRef<HTMLTextAreaElement>(null)
   // Switch branch (the project's own folder only).
   const switchRef = useRef<HTMLSpanElement>(null)
-  const [switchItems, setSwitchItems] = useState<MenuItem[] | null>(null)
+  const [switchPicker, setSwitchPicker] = useState<{
+    anchor: HTMLElement
+    options: PickerOption[]
+  } | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
   const [logHasMore, setLogHasMore] = useState(false)
   const [logLoading, setLogLoading] = useState(true)
@@ -497,7 +503,7 @@ export default function GitTab({
       setStashBusy(false)
     }
   }
-  const switchTo = async (name: string): Promise<void> => {
+  const switchTo = async (name: string, free = false): Promise<void> => {
     if (changed.length > 0) {
       const ok = await confirm({
         title: `Switch to ${name}?`,
@@ -512,24 +518,75 @@ export default function GitTab({
       if (!ok) return
       const a = await putAside(projectId, `${status?.branch ?? 'detached'} · before switching`)
       if (!a.ok) {
-        pushToast?.(a.error ?? 'Could not put the changes aside.', { tone: 'error' })
+        pushToast?.(a.error ?? 'Failed: put aside', { tone: 'error' })
         return
       }
     }
-    const r = await switchProjectBranch(projectId, name)
-    if (!r.ok) pushToast?.(r.error ?? 'Could not switch branch.', { tone: 'error' })
+    const r = await switchProjectBranch(projectId, name, free)
+    if (!r.ok) pushToast?.(r.error ?? 'Failed: switch', { tone: 'error' })
     await afterChange()
+    if (r.ok && name === defaultName) {
+      // Offer a pull when the default branch is behind origin.
+      const st = await getGitStatus(projectId).catch(() => null)
+      if (st?.upstream && st.behind > 0)
+        pushToast?.(`${name} is ${st.behind} behind`, {
+          action: { label: 'Pull', onClick: () => void sync('pull') }
+        })
+    }
+  }
+  /** A picked branch: switch, or free the clean worktree holding it, or say why not. */
+  const pickBranch = async (name: string): Promise<void> => {
+    const plan = await getSwitchPlan(projectId, name).catch(() => null)
+    if (!plan || plan.kind === 'unknown') {
+      pushToast?.('Failed: unknown branch', { tone: 'error' })
+      return
+    }
+    if (plan.kind === 'free') return switchTo(name)
+    if (plan.kind === 'clean') {
+      const ok = await confirm({
+        title: `Switch to ${name}?`,
+        confirmLabel: 'Free it and switch',
+        body: (
+          <p>
+            {name} is checked out in {plan.folder}. Free it and switch? Nothing in {plan.folder} is
+            lost: it is left on no branch.
+          </p>
+        )
+      })
+      if (ok) await switchTo(name, true)
+      return
+    }
+    if (plan.reason === 'session') {
+      pushToast?.(`Busy: used by ${plan.sessionTitle ?? plan.folder}`, {
+        tone: 'error',
+        action:
+          onOpenSession && plan.sessionId
+            ? { label: 'Open session', onClick: () => onOpenSession(plan.sessionId as string) }
+            : undefined
+      })
+    } else {
+      pushToast?.(`Busy: changes in ${plan.folder}`, {
+        tone: 'error',
+        action: { label: 'Open in editor', onClick: () => void openBranchHolder(projectId, name) }
+      })
+    }
   }
   const openSwitch = async (): Promise<void> => {
     const list = await getSwitchableBranches(projectId).catch(() => [])
-    const others = list.filter((b) => !b.current)
-    // The default branch first, then the rest as git lists them.
-    others.sort((a, b) => Number(b.name === defaultName) - Number(a.name === defaultName))
-    if (others.length === 0) {
-      pushToast?.('There is no other local branch to switch to.')
+    const ordered = orderBranches(list, defaultName)
+    if (ordered.length === 0) {
+      pushToast?.('No other branch')
       return
     }
-    setSwitchItems(others.map((b) => ({ label: b.name, onClick: () => void switchTo(b.name) })))
+    if (!switchRef.current) return
+    setSwitchPicker({
+      anchor: switchRef.current,
+      options: ordered.map((b) => ({
+        value: b.name,
+        label: b.name,
+        note: heldLabel(b) ?? undefined
+      }))
+    })
   }
   const handleBringBack = async (s: StashEntry): Promise<void> => {
     setStashBusy(true)
@@ -800,15 +857,17 @@ export default function GitTab({
             )}
           </div>
         </header>
-        <Popover
-          open={switchItems !== null}
-          onClose={() => setSwitchItems(null)}
-          anchorRef={switchRef}
-          placement="bottom-end"
-          aria-label="Switch branch"
-        >
-          {switchItems && <MenuItems items={switchItems} onPicked={() => setSwitchItems(null)} />}
-        </Popover>
+        {switchPicker && (
+          <Picker
+            anchor={switchPicker.anchor}
+            title="Switch branch"
+            placeholder="Find a branch…"
+            options={switchPicker.options}
+            placement="bottom-start"
+            onClose={() => setSwitchPicker(null)}
+            onPick={(name) => void pickBranch(name)}
+          />
+        )}
         {!sessionId && !gone && status && status.branch !== defaultName && (
           <p className="git-tab-muted git-checkout-pad" data-git-main-note>
             To look at {defaultName} without switching, use Main › Open clean main.

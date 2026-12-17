@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, IconButton, StatusDot } from '../components/primitives'
+import { IconButton, StatusDot } from '../components/primitives'
 import { SidebarPortal } from '../components/SidebarSlot'
 import type { ReviewQueue } from '../state/useReviewQueue'
 import type { ChiefMessage } from '../../../main/engine/chiefLogic'
@@ -14,6 +14,9 @@ import ChiefQuote from './ChiefQuote'
 import ChiefActions, { type ChiefAction } from './ChiefActions'
 import { ProposalMessage } from './ChiefProposals'
 import ReviewList from './ReviewScreen'
+import ChiefSessionCard from './ChiefSessionCard'
+import ThreadReplyBox from './ThreadReplyBox'
+import type { ReviewGroup } from '../state/useReviewQueue'
 
 /** A thread whose session is gone: one quiet row. Nothing to reply to or open. */
 function DeadThread({ m }: { m: ChiefMessage }): React.JSX.Element | null {
@@ -97,38 +100,13 @@ function ThreadCard({ m }: { m: ChiefMessage }): React.JSX.Element | null {
     >
       <ChiefQuote text={d.state === 'replied' && d.reply ? d.reply : m.text} />
       {replying ? (
-        <>
-          <textarea
-            className="chief-quote-edit"
-            data-chief-thread-input
-            aria-label={`Reply to ${title}`}
-            placeholder={`Reply to ${title}`}
-            autoFocus
-            rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                send()
-              }
-            }}
-          />
-          <div className="chief-item-actions">
-            <Button
-              variant="filled"
-              size="compact"
-              data-chief-thread-send
-              disabled={!draft.trim()}
-              onClick={send}
-            >
-              Send
-            </Button>
-            <Button variant="ghost" size="compact" onClick={() => setReplying(false)}>
-              Cancel
-            </Button>
-          </div>
-        </>
+        <ThreadReplyBox
+          title={title}
+          draft={draft}
+          setDraft={setDraft}
+          send={send}
+          cancel={() => setReplying(false)}
+        />
       ) : (
         <ChiefActions actions={actions} menuLabel={`More for ${title}`} />
       )}
@@ -160,7 +138,55 @@ export default function ChiefSidebar({
   viewing: string | null
   onView: (claudeSessionId: string | null) => void
 }): React.JSX.Element {
-  const nothing = proposals.length === 0 && threads.length === 0 && review.groups.length === 0
+  // A session with a thread reply and finished work is one card, whatever else it has.
+  const groupOf = new Map(review.groups.map((g) => [g.sessionId, g]))
+  const merged = new Map<string, { thread: ChiefMessage; group: ReviewGroup; props: Proposal[] }>()
+  for (const m of threads) {
+    const d = m.delivery
+    const group = d && groupOf.get(d.sessionId)
+    if (d && group && d.state !== 'failed')
+      merged.set(d.sessionId, {
+        thread: m,
+        group,
+        props: proposals.filter((p) => p.sessionId === d.sessionId)
+      })
+  }
+  const card = (id: string): React.JSX.Element => {
+    const x = merged.get(id)!
+    return (
+      <ChiefSessionCard key={`s-${id}`} thread={x.thread} group={x.group} proposals={x.props} />
+    )
+  }
+  const seen = new Set<string>()
+  const waiting = proposals.flatMap((p) => {
+    const sid = p.sessionId
+    if (!sid || !merged.has(sid))
+      return [{ key: p.id, node: <ProposalMessage key={p.id} p={p} side /> }]
+    if (seen.has(sid)) return []
+    seen.add(sid)
+    return [{ key: `s-${sid}`, node: card(sid) }]
+  })
+  const threadItems = threads.flatMap((m) => {
+    const sid = m.delivery?.sessionId
+    if (sid && merged.has(sid)) {
+      if (seen.has(sid)) return []
+      seen.add(sid)
+      return [{ key: `s-${sid}`, node: card(sid) }]
+    }
+    return [
+      {
+        key: m.id,
+        node:
+          m.delivery && isGone(m.delivery) ? (
+            <DeadThread key={m.id} m={m} />
+          ) : (
+            <ThreadCard key={m.id} m={m} />
+          )
+      }
+    ]
+  })
+  const toReview = { ...review, groups: review.groups.filter((g) => !merged.has(g.sessionId)) }
+  const nothing = waiting.length === 0 && threadItems.length === 0 && toReview.groups.length === 0
   return (
     <SidebarPortal>
       <nav className="projects-rail chief-sidebar" aria-label="Chief sidebar">
@@ -170,46 +196,33 @@ export default function ChiefSidebar({
               Nothing waiting
             </p>
           )}
-          {proposals.length > 0 && (
-            <SidebarSection
-              id="chief-waiting"
-              title="Waiting on you"
-              count={proposals.length}
-              first
-            >
+          {waiting.length > 0 && (
+            <SidebarSection id="chief-waiting" title="Waiting on you" count={waiting.length} first>
               <div className="chief-side-cards" role="list">
-                {proposals.map((p) => (
-                  <ProposalMessage key={p.id} p={p} side />
-                ))}
+                {waiting.map((x) => x.node)}
               </div>
             </SidebarSection>
           )}
-          {threads.length > 0 && (
+          {threadItems.length > 0 && (
             <SidebarSection
               id="chief-threads"
               title="Threads"
-              count={threads.length}
-              first={proposals.length === 0}
+              count={threadItems.length}
+              first={waiting.length === 0}
             >
               <div className="chief-side-cards" role="list">
-                {threads.map((m) =>
-                  m.delivery && isGone(m.delivery) ? (
-                    <DeadThread key={m.id} m={m} />
-                  ) : (
-                    <ThreadCard key={m.id} m={m} />
-                  )
-                )}
+                {threadItems.map((x) => x.node)}
               </div>
             </SidebarSection>
           )}
-          {review.groups.length > 0 && (
+          {toReview.groups.length > 0 && (
             <SidebarSection
               id="chief-review"
               title="To review"
-              count={review.groups.length}
-              first={proposals.length === 0 && threads.length === 0}
+              count={toReview.groups.length}
+              first={waiting.length === 0 && threadItems.length === 0}
             >
-              <ReviewList queue={review} onOpenBranch={onOpenBranch} />
+              <ReviewList queue={toReview} onOpenBranch={onOpenBranch} />
             </SidebarSection>
           )}
           {previous.length > 0 && (

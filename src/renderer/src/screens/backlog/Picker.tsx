@@ -6,6 +6,8 @@ export interface PickerOption {
   label: string
   icon?: React.ReactNode
   checked?: boolean
+  /** Muted text after the label, such as where a branch is checked out. */
+  note?: string
   /** Left out of the list until you type — found by a search. */
   searchOnly?: boolean
 }
@@ -116,6 +118,7 @@ export function Picker({
             <span className="backlog-menu-item-label">
               {o.icon}
               {o.label}
+              {o.note && <span className="backlog-picker-note">{o.note}</span>}
             </span>
             {o.checked && <Icon name="Check" size={14} />}
           </button>

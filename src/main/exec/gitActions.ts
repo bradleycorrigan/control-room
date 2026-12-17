@@ -1,5 +1,5 @@
 import { lstat, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { run } from './run'
 import { branchOfWorktree, gitStatus } from './git'
 import { isSecretPath } from './reviewFilter'
@@ -316,40 +316,122 @@ export interface SwitchableBranch {
   name: string
   /** The branch the folder is on now. */
   current: boolean
+  /** Last commit, epoch seconds. */
+  date: number
+  /** Folder name of another worktree that has this branch checked out. */
+  heldIn: string | null
+  /** The Control Room session that owns that worktree, if one does. */
+  heldBy: { id: string; title: string } | null
 }
 
-/**
- * Local branches the project's own folder can switch to: not one another
- * worktree has checked out (git refuses those), with the current one marked.
- */
-export async function switchableBranches(root: string): Promise<SwitchableBranch[]> {
+/** A worktree some session owns: its path, and what to call it. */
+export interface SessionFolder {
+  id: string
+  title: string
+  path: string
+}
+
+interface BranchRow {
+  name: string
+  current: boolean
+  date: number
+  worktree: string | null
+}
+
+async function branchRows(root: string): Promise<BranchRow[]> {
   const res = await run('git', [
     '-C',
     root,
     'for-each-ref',
-    '--format=%(refname:short)%09%(worktreepath)%09%(HEAD)',
+    '--format=%(refname:short)%09%(worktreepath)%09%(HEAD)%09%(committerdate:unix)',
     'refs/heads'
   ])
   if (res.code !== 0) return []
-  const out: SwitchableBranch[] = []
+  const out: BranchRow[] = []
   for (const line of res.stdout.split('\n')) {
-    const [name, wt, head] = line.split('\t')
+    const [name, wt, head, date] = line.split('\t')
     if (!name) continue
-    const current = head === '*'
-    if (wt && !current) continue
-    out.push({ name, current })
+    out.push({
+      name,
+      current: head === '*',
+      date: Number(date) || 0,
+      worktree: wt && head !== '*' ? wt : null
+    })
   }
   return out
 }
 
-/** `git switch <branch>` in the project's own folder. The name must be a local branch. */
+/**
+ * Every local branch the project's own folder could be on. A branch another
+ * worktree holds is listed with that folder's name (or its session's title).
+ */
+export async function switchableBranches(
+  root: string,
+  sessions: SessionFolder[] = []
+): Promise<SwitchableBranch[]> {
+  return (await branchRows(root)).map((r) => {
+    const owner = r.worktree ? sessions.find((s) => s.path === r.worktree) : undefined
+    return {
+      name: r.name,
+      current: r.current,
+      date: r.date,
+      heldIn: r.worktree ? basename(r.worktree) : null,
+      heldBy: owner ? { id: owner.id, title: owner.title } : null
+    }
+  })
+}
+
+export type SwitchPlan =
+  | { kind: 'free' }
+  | { kind: 'clean'; folder: string }
+  | { kind: 'busy'; folder: string; reason: 'changes' | 'session'; sessionId?: string; sessionTitle?: string }
+  | { kind: 'unknown' }
+
+/** What picking this branch needs: nothing, freeing a clean worktree, or it is busy. */
+export async function planSwitch(
+  root: string,
+  branch: string,
+  sessions: SessionFolder[]
+): Promise<SwitchPlan> {
+  const row = (await branchRows(root)).find((r) => r.name === branch)
+  if (!row) return { kind: 'unknown' }
+  if (!row.worktree) return { kind: 'free' }
+  const folder = basename(row.worktree)
+  const owner = sessions.find((s) => s.path === row.worktree)
+  if (owner) return { kind: 'busy', folder, reason: 'session', sessionId: owner.id, sessionTitle: owner.title }
+  const st = await run('git', ['-C', row.worktree, 'status', '--porcelain'])
+  if (st.code !== 0 || st.stdout.trim()) return { kind: 'busy', folder, reason: 'changes' }
+  return { kind: 'clean', folder }
+}
+
+/** The folder path holding a branch, for "Open in editor" on a busy one. */
+export async function heldPath(root: string, branch: string): Promise<string | null> {
+  return (await branchRows(root)).find((r) => r.name === branch)?.worktree ?? null
+}
+
+/**
+ * `git switch <branch>` in the project's own folder. With `free`, a clean
+ * worktree that holds the branch is detached first. Nothing is ever discarded:
+ * a dirty or session-owned worktree is refused.
+ */
 export async function switchBranch(
   root: string,
-  branch: string
+  branch: string,
+  sessions: SessionFolder[] = [],
+  free = false
 ): Promise<{ ok: boolean; error?: string }> {
-  const known = (await switchableBranches(root)).some((b) => b.name === branch)
-  if (!known) return { ok: false, error: 'That branch is not available to switch to.' }
+  const plan = await planSwitch(root, branch, sessions)
+  if (plan.kind === 'unknown') return { ok: false, error: 'Unknown branch' }
+  if (plan.kind === 'busy') return { ok: false, error: `Busy: ${plan.folder}` }
+  if (plan.kind === 'clean') {
+    if (!free) return { ok: false, error: `Held by ${plan.folder}` }
+    const wt = await heldPath(root, branch)
+    if (!wt) return { ok: false, error: 'Unknown branch' }
+    const d = await run('git', ['-C', wt, 'checkout', '--detach'])
+    if (d.code !== 0) return { ok: false, error: `Failed: ${d.stderr.trim().split('\n')[0] || 'detach'}` }
+  }
   const res = await run('git', ['-C', root, 'switch', branch])
-  if (res.code !== 0) return { ok: false, error: res.stderr.trim() || 'git switch failed' }
+  if (res.code !== 0)
+    return { ok: false, error: `Failed: ${res.stderr.trim().split('\n')[0] || 'switch'}` }
   return { ok: true }
 }

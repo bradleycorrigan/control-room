@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createHash } from 'crypto'
-import { mkdir, writeFile } from 'fs/promises'
+import { mkdir, writeFile, unlink } from 'fs/promises'
 import { join } from 'path'
 import { log } from '../log'
 
@@ -250,6 +250,47 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
       process.env.CR_SHIP_FIXTURE = '1'
     }
     return true
+  })
+  // The Branch switcher check's setup: the project folder steps off main (detached,
+  // changes kept) and a stray worktree named "main" holds it, as in a real repo.
+  ipcMain.handle('dev:main-stray', async (_evt, action: string) => {
+    const { getState } = await import('../store/store')
+    const { run } = await import('../exec/run')
+    const repo = getState().projects.find((p) => p.id === 'fixture-project')?.repoPath
+    if (!repo) return 'no project'
+    const stray = `${repo}.worktrees/main`
+    const g = async (cwd: string, ...args: string[]): Promise<string> => {
+      const r = await run('git', ['-C', cwd, ...args])
+      return r.code === 0 ? '' : r.stderr.trim()
+    }
+    if (action === 'on') {
+      // The app reads this repo in the background, so a git lock can make one try fail.
+      let err = ''
+      for (let i = 0; i < 4; i++) {
+        err =
+          (await g(repo, 'switch', '--detach')) || (await g(repo, 'worktree', 'add', stray, 'main'))
+        if (!err) return ''
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      return err
+    }
+    if (action === 'dirty') {
+      await writeFile(join(stray, 'STRAY.txt'), 'unsaved\n').catch(() => undefined)
+      return ''
+    }
+    if (action === 'clean') {
+      await unlink(join(stray, 'STRAY.txt')).catch(() => undefined)
+      return ''
+    }
+    if (action === 'branch')
+      return (await run('git', ['-C', stray, 'branch', '--show-current'])).stdout.trim()
+    if (action === 'off') {
+      const out = await g(repo, 'worktree', 'remove', '--force', stray)
+      void out
+      await g(repo, 'worktree', 'prune')
+      return g(repo, 'switch', 'main')
+    }
+    return 'unknown action'
   })
   ipcMain.handle('dev:ipc-log', () => invokeLog)
   ipcMain.handle('dev:ipc-log-clear', () => {

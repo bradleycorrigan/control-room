@@ -809,18 +809,50 @@ export function putAside(
   return window.api.invoke('git:stashPut', projectId, sessionId, label)
 }
 
-/** Local branches the project's own folder can switch to. */
-export function getSwitchableBranches(
-  projectId: string
-): Promise<{ name: string; current: boolean }[]> {
+export interface SwitchableBranchInfo {
+  name: string
+  current: boolean
+  /** Last commit, epoch seconds. */
+  date: number
+  /** Folder name of another worktree holding this branch. */
+  heldIn: string | null
+  heldBy: { id: string; title: string } | null
+}
+
+/** Local branches for the project's own folder, held ones included. */
+export function getSwitchableBranches(projectId: string): Promise<SwitchableBranchInfo[]> {
   return window.api.invoke('git:switchableBranches', projectId)
+}
+
+export type SwitchPlan =
+  | { kind: 'free' }
+  | { kind: 'clean'; folder: string }
+  | {
+      kind: 'busy'
+      folder: string
+      reason: 'changes' | 'session'
+      sessionId?: string
+      sessionTitle?: string
+    }
+  | { kind: 'unknown' }
+
+export function getSwitchPlan(projectId: string, branch: string): Promise<SwitchPlan> {
+  return window.api.invoke('git:switchPlan', projectId, branch)
+}
+
+export function openBranchHolder(
+  projectId: string,
+  branch: string
+): Promise<{ ok: boolean; error?: string }> {
+  return window.api.invoke('git:openHolder', projectId, branch)
 }
 
 export function switchProjectBranch(
   projectId: string,
-  branch: string
+  branch: string,
+  free = false
 ): Promise<{ ok: boolean; error?: string }> {
-  return window.api.invoke('git:switchBranch', projectId, branch)
+  return window.api.invoke('git:switchBranch', projectId, branch, free)
 }
 
 export function bringBack(

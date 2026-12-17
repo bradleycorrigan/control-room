@@ -20,9 +20,11 @@ import {
 } from './pages/helpers'
 import { artifactPinning, artifacts } from './pages/artifacts'
 import { backlog } from './pages/backlog'
+import { branchSwitcher } from './pages/branchSwitcher'
 import { chatView, messageSearch, savedMessages } from './pages/chat'
 import { titleBarLayout } from './pages/titleBarLayout'
 import { chiefReplies } from './pages/chiefReplies'
+import { chiefOneCard } from './pages/chiefOneCard'
 import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
 import { reviewSheet } from './pages/reviewSheet'
 import { chief, chiefProposals, sessionCoordinator } from './pages/chief'
@@ -138,6 +140,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     gitTab(h),
     gitTabCleanUp(h),
     gitTabActions(h),
+    branchSwitcher(h),
     projectSidebar(h),
     reviewQueue(h),
     sessionCoordinator(h),
@@ -167,6 +170,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     chiefProposals(h),
     chiefSidebar(h),
     reviewSheet(h),
+    chiefOneCard(h),
     chiefFreshStart(h),
     chiefReplies(h),
     completingCycle(h),

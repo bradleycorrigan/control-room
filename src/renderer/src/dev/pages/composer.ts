@@ -313,9 +313,10 @@ export function composerTabGroup(h: Harness): Section {
         const prev = strip?.style.maxWidth ?? ''
         if (strip) strip.style.maxWidth = '320px'
         await wait(100)
-        const parts = $$<HTMLElement>('.cr-tabs .cr-tab, .cr-tabs .cr-tab-group-label').map((el) =>
-          el.getBoundingClientRect()
-        )
+        const els = $$<HTMLElement>('.cr-tabs .cr-tab, .cr-tabs .cr-tab-group-label')
+        const parts = els.map((el) => el.getBoundingClientRect())
+        const nameOf = (i: number): string =>
+          `${(els[i].textContent ?? '').trim().slice(0, 16)}@${Math.round(parts[i].left)}-${Math.round(parts[i].right)}`
         // Spilling out of its group's box is what lets the next one draw on
         // top: count both.
         const spills = $$<HTMLElement>('.cr-tabs .cr-tab-group').filter((g) => {
@@ -333,7 +334,7 @@ export function composerTabGroup(h: Harness): Section {
         await check(
           'a narrow tab strip scrolls instead of drawing tabs and group names on top of each other',
           parts.length >= 2 && overlaps === 0,
-          `${parts.length} parts, ${overlaps} overlapping`
+          `${parts.length} parts, ${overlaps} overlapping (${spills} spilling): ${parts.map((_, i) => nameOf(i)).join(', ')}`
         )
       }
       const label = stripTab()

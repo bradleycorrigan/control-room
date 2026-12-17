@@ -36,7 +36,8 @@ const WINDOWS = [
   'feature-waiting',
   'feature-ready',
   'feature-done',
-  'feature-errored'
+  'feature-errored',
+  'feature-idle'
 ]
 
 function tmux(args: string[]): ReturnType<typeof spawnSync> {

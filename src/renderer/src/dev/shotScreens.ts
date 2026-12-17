@@ -530,6 +530,8 @@ export function registerShotScreens(deps: ShotDeps): void {
   })
   // The project's own checkout with its Switch branch list open.
   registerShotScreen('project-switch-branch', async () => {
+    // As in a real repo: the folder is off main and a stray worktree holds it.
+    await window.api.invoke('dev:main-stray', 'on')
     await landOnProjectDetail('git')
     for (let i = 0; i < 60 && !document.querySelector('[data-project-checkout]'); i++) {
       await new Promise((resolve) => setTimeout(resolve, 100))
@@ -1100,6 +1102,32 @@ export function registerShotScreens(deps: ShotDeps): void {
       .querySelector<HTMLElement>('.sidebar-resize-handle')
       ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await new Promise((r) => setTimeout(r, 1500))
+  })
+  // The Chief tab with one session that replied, has work to review and a drafted ship: one card.
+  registerShotScreen('chief-one-card', async () => {
+    setPaletteOpen(false)
+    await window.api.invoke('settings:set', { chiefProposals: true })
+    await window.api.invoke('dev:proposals-reset')
+    for (const id of [
+      'fixture-rec-working',
+      'fixture-rec-waiting',
+      'fixture-rec-errored',
+      'fixture-rec-done',
+      'fixture-rec-stopped',
+      'fixture-rec-idle',
+      'deleted-session'
+    ])
+      await window.api.invoke('delivery:dismissThread', id)
+    await window.api.invoke('dev:fake-claude', 'fixture-rec-idle', true)
+    await window.api.invoke('delivery:send', 'fixture-rec-idle', 'Say hello')
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
+    await window.api.invoke('dev:chief-mcp', 'tools/call', {
+      name: 'ship',
+      arguments: { session: 'Idle session' }
+    })
+    await new Promise((r) => setTimeout(r, 7000))
   })
   // The chief's chat with a reply holding every part: chips, rows, a file link and choices.
   registerShotScreen('chief-rich', async () => {

@@ -1948,6 +1948,12 @@
   white-space: nowrap;
 }
 
+.backlog-picker-note {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .backlog-pr--closed {
   color: var(--text-muted);
 }
