@@ -39,12 +39,22 @@ export const isShortcutMod = (e: KeyboardEvent | React.KeyboardEvent): boolean =
 
 /** Where a shortcut works. The help list groups by this, in this order. */
 export type KeyboardScope =
-  'Anywhere' | 'Home' | 'Sessions' | 'Inbox' | 'Tabs' | 'Terminal' | 'Chat' | 'Tickets' | 'Files'
+  | 'Anywhere'
+  | 'Home'
+  | 'Sessions'
+  | 'Queue'
+  | 'Inbox'
+  | 'Tabs'
+  | 'Terminal'
+  | 'Chat'
+  | 'Tickets'
+  | 'Files'
 
 export const KEYBOARD_SCOPES: KeyboardScope[] = [
   'Anywhere',
   'Home',
   'Sessions',
+  'Queue',
   'Inbox',
   'Tabs',
   'Terminal',
@@ -103,6 +113,17 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
     description: 'Open the selected session',
     scope: 'Sessions'
   },
+  { id: 'queue-move', combo: 'J / K', description: 'Move down or up the queue', scope: 'Queue' },
+  { id: 'queue-open', combo: 'Enter', description: 'Open the selected row', scope: 'Queue' },
+  {
+    id: 'queue-run',
+    combo: '⌘⏎',
+    description: "Run the selected row's drafted action",
+    scope: 'Queue'
+  },
+  { id: 'queue-done', combo: 'E', description: 'Mark done (skip a card)', scope: 'Queue' },
+  { id: 'queue-snooze', combo: 'S', description: 'Snooze for an hour', scope: 'Queue' },
+  { id: 'queue-undo', combo: 'Z', description: 'Undo the last done or snooze', scope: 'Queue' },
   { id: 'inbox-clear', combo: 'E', description: 'Clear the focused row', scope: 'Inbox' },
   { id: 'inbox-move', combo: 'J / K', description: 'Move down or up the rows', scope: 'Inbox' },
   { id: 'inbox-open', combo: 'Enter', description: 'Open the focused row', scope: 'Inbox' },

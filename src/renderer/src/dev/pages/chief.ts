@@ -893,8 +893,11 @@ export function chief(h: Harness): Section {
         )
       }
       await check(
-        '“need you” counts at least the 4 sessions, 4 pull requests and yesterday’s',
-        await until(() => titleCount() >= 9, 3000),
+        // One row per session (the queue's rule), so a session that asked twice counts
+        // once. The Queue view section checks the title bar equals the queue's rows;
+        // here: the session that asks, the one that failed and the finished one count.
+        '“need you” counts the sessions that ask, fail or finish, each once',
+        await until(() => titleCount() >= 3, 3000),
         `count ${titleCount()}`
       )
       await check(
@@ -1538,8 +1541,10 @@ export function chiefProposals(h: Harness): Section {
         lines().join(' | ')
       )
       await check(
-        'the count drops by one',
-        await until(() => titleCount() === expected - 1, 3000),
+        // The Idle session still has work to review, so its row stays: skipping one
+        // of its cards doesn't change what needs you.
+        'skipping one card of a session that still needs review keeps its row, and the count',
+        await until(() => titleCount() === expected, 3000),
         `${titleCount()}`
       )
       await click($('[data-chief-undo]'))

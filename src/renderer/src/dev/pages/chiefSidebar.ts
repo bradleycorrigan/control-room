@@ -117,7 +117,8 @@ export function chiefSidebar(h: Harness): Section {
         ) &&
           !/session's terminal/.test($('[data-chief-screen]')?.textContent ?? '') &&
           chips.length === 3,
-        $('.cr-chat-empty')?.textContent ?? 'no empty state'
+        $('.cr-chat-empty')?.textContent ??
+          `no empty state; view ${$('[data-chief-view]')?.getAttribute('data-chief-view') ?? 'none'}, ${$$('.cr-chat-message, [data-chat-entry]').length} messages, chat ${Boolean($('.cr-chat-scroll'))}`
       )
       if (chips[0]) {
         await click(chips[0])

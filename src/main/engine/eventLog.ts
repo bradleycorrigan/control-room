@@ -27,6 +27,8 @@ export type EventType =
   | 'proposal.reopened'
   | 'chief.note'
   | 'you.asked_chief'
+  | 'you.snoozed'
+  | 'you.unsnoozed'
 
 export type EventActor = 'you' | 'chief' | 'app' | 'session'
 

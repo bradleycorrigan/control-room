@@ -3,6 +3,7 @@
 // Outside a shot run App never calls this, so none of it touches normal use.
 
 import type { Dispatch, SetStateAction } from 'react'
+import { setChiefView } from '../state/chiefView'
 import type { AppView } from '../components/AppShell'
 import type { PrPanelTarget } from '../components/prPanelTarget'
 import type { LiveSession, Project } from '../../../main/store/types'
@@ -431,6 +432,7 @@ export function registerShotScreens(deps: ShotDeps): void {
   // The Chief tab with its sidebar folded away.
   registerShotScreen('chief-sidebar-collapsed', async () => {
     setPaletteOpen(false)
+    setChiefView('chat')
     setView('chief')
     await window.api.invoke('chief:start')
     await new Promise((r) => setTimeout(r, 2500))
@@ -1057,6 +1059,7 @@ export function registerShotScreens(deps: ShotDeps): void {
     setPaletteOpen(false)
     await window.api.invoke('settings:set', { chiefProposals: true })
     await window.api.invoke('dev:proposals-reset')
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
@@ -1097,11 +1100,34 @@ export function registerShotScreens(deps: ShotDeps): void {
     await window.api.invoke('delivery:send', 'deleted-session', 'Are you still there?')
     await new Promise((r) => setTimeout(r, 4500))
   })
+  // The Chief page's queue: a few drafted cards and a thread, then the list.
+  registerShotScreen('queue', async () => {
+    setPaletteOpen(false)
+    await window.api.invoke('settings:set', { chiefProposals: true })
+    await window.api.invoke('dev:proposals-reset')
+    setChiefView('queue')
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    await window.api.invoke('chief:start')
+    const call = (name: string, args: object): Promise<unknown> =>
+      window.api.invoke('dev:chief-mcp', 'tools/call', { name, arguments: args })
+    await call('answer_question', {
+      session: 'Waiting session',
+      answer: 'orders_clean',
+      reason: 'The newer table, per your notes.'
+    })
+    await call('ship', { session: 'Idle session', reason: 'Finished with changes, no PR.' })
+    await call('send_to_session', { session: 'Working session', text: 'Add a test for the retry.' })
+    await window.api.invoke('dev:fake-claude', 'fixture-rec-done', true)
+    await window.api.invoke('delivery:send', 'fixture-rec-done', 'Say hello')
+    await new Promise((r) => setTimeout(r, 4500))
+  })
   // The Chief tab with a few open cards and the day's history under them.
   registerShotScreen('chief-history', async () => {
     setPaletteOpen(false)
     await window.api.invoke('settings:set', { chiefProposals: true })
     await window.api.invoke('dev:proposals-reset')
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
@@ -1160,6 +1186,7 @@ export function registerShotScreens(deps: ShotDeps): void {
     ])
       await window.api.invoke('delivery:dismissThread', id)
     await window.api.invoke('delivery:send', 'deleted-session', 'Are you still there?')
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
@@ -1186,6 +1213,7 @@ export function registerShotScreens(deps: ShotDeps): void {
       await window.api.invoke('delivery:dismissThread', id)
     await window.api.invoke('dev:fake-claude', 'fixture-rec-idle', true)
     await window.api.invoke('delivery:send', 'fixture-rec-idle', 'Say hello')
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
@@ -1198,6 +1226,7 @@ export function registerShotScreens(deps: ShotDeps): void {
   // The chief's chat with a reply holding every part: chips, rows, a file link and choices.
   registerShotScreen('chief-rich', async () => {
     setPaletteOpen(false)
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     await window.api.invoke('chief:start')
@@ -1207,6 +1236,7 @@ export function registerShotScreens(deps: ShotDeps): void {
   // The review sheet over the Chief tab, on the Idle session (finished, with changes).
   registerShotScreen('chief-review-sheet', async () => {
     setPaletteOpen(false)
+    setChiefView('chat')
     setView('chief')
     await new Promise((r) => setTimeout(r, 800))
     const live = (await window.api.invoke('sessions:list')) as Array<{
@@ -1406,7 +1436,9 @@ export function registerShotScreens(deps: ShotDeps): void {
         ;(document.activeElement as HTMLElement | null)?.blur()
         setOpenSessionKey(null)
         setGridView(false)
-        setView(target === 'composer' ? 'home' : target)
+        if (target === 'chief') setChiefView('chat')
+        if (target === 'queue') setChiefView('queue')
+        setView(target === 'composer' ? 'home' : target === 'queue' ? 'chief' : target)
         // 'composer' is Home with the New session sheet open over it.
         if (target === 'composer') setShowNewSessionForm(true)
         await new Promise((r) => setTimeout(r, 150))

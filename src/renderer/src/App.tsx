@@ -11,6 +11,7 @@ import ToastStack from './components/ToastStack'
 import InboxTray from './screens/InboxPanel'
 import { useInbox } from './state/useInbox'
 import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
+import { QueueContext, useQueueState } from './state/useQueue'
 import ChiefPanel from './screens/ChiefPanel'
 import { ChiefDockContext } from './components/chiefDockContext'
 import SessionSheet from './screens/SessionSheet'
@@ -434,6 +435,8 @@ function App(): React.JSX.Element {
   const reviewQueue = useReviewQueue(projects, sessions)
   const seeChangesRef = useRef<(id: string) => void>(() => undefined)
   const chiefFeed = useChief(inbox, sessions, reviewQueue, (id) => seeChangesRef.current(id))
+  // One queue for the app: the Chief page lists it, the title bar counts it.
+  const queueState = useQueueState(chiefFeed, sessions, reviewQueue)
   const toastController = useToasts()
   const { push: pushToast } = toastController
   const theme = useThemeProvider()
@@ -1188,6 +1191,7 @@ function App(): React.JSX.Element {
   // prettier-ignore
   return (
     <ChiefContext.Provider value={chiefUiWithTickets}>
+    <QueueContext.Provider value={queueState}>
     <TabLayoutContext.Provider value={tabLayout.layout}>
       <div
         className="app-root"
@@ -1211,7 +1215,7 @@ function App(): React.JSX.Element {
           onNewSession={() => setShowNewSessionForm(true)}
           inboxOpen={inboxOpen}
           onToggleInbox={() => setInboxOpen((o) => !o)}
-          chiefWaiting={chiefFeed.waiting}
+          chiefWaiting={queueState.queue.needs.length}
           chiefOpen={chiefMode !== 'closed'}
           onToggleChief={() => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed'))}
           chiefDockAvailable={view === 'home' && chiefDockDocked}
@@ -1664,6 +1668,7 @@ function App(): React.JSX.Element {
         <ToastStack controller={toastController} />
       </div>
     </TabLayoutContext.Provider>
+    </QueueContext.Provider>
     </ChiefContext.Provider>
   )
 }

@@ -150,7 +150,7 @@ export type Section = { name: string; run: () => Promise<void> }
 
 export interface PagesCheckContext {
   goTo: (
-    view: 'home' | 'composer' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'chief'
+    view: 'home' | 'composer' | 'sessions' | 'backlog' | 'settings' | 'artifacts' | 'chief' | 'queue'
   ) => Promise<void>
   /** Opens the Inbox tray over the current screen. */
   openInbox: () => Promise<void>

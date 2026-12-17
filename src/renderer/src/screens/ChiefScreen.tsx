@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Button, EmptyState, PanelHeader } from '../components/primitives'
+import { Button, EmptyState, PanelHeader, SegmentedControl } from '../components/primitives'
 import ChatView from '../components/ChatView'
 import { useChiefUi } from '../state/useChief'
 import type { ReviewQueue } from '../state/useReviewQueue'
 import { OverflowMenu } from './SessionsScreen'
 import ChiefSidebar from './ChiefSidebar'
+import QueueView, { QueueHints } from './QueueView'
+import { useChiefView, type ChiefViewMode } from '../state/chiefView'
 import { useHandled } from '../state/useHandled'
 import { dayKey } from '../../../main/days'
 import { dayLabel } from '../lib/dayLabel'
@@ -68,6 +70,8 @@ export default function ChiefScreen({
   onOpenBranch: (sessionId: string) => boolean
 }): React.JSX.Element {
   const ui = useChiefUi()
+  const [view, setView] = useChiefView()
+  const [needCount, setNeedCount] = useState(0)
   const { status, restart } = useChiefAgent()
   const proposals = ui.chief.proposals.live
   // An earlier day's conversation on show, read only.
@@ -94,8 +98,38 @@ export default function ChiefScreen({
         ? 'Starting…'
         : 'Stopped'
 
+  const switcher = (
+    <SegmentedControl<ChiefViewMode>
+      aria-label="Chief view"
+      options={[
+        { value: 'queue', label: 'Queue' },
+        { value: 'chat', label: 'Chat' }
+      ]}
+      value={view}
+      onChange={setView}
+    />
+  )
+  if (view === 'queue')
+    return (
+      <div className="chief-screen" data-chief-screen data-chief-view="queue">
+        <section className="chief-screen-main" aria-label="Queue">
+          <PanelHeader
+            title="Queue"
+            sub={`${needCount} ${needCount === 1 ? 'needs' : 'need'} you`}
+            actions={
+              <>
+                <QueueHints />
+                {switcher}
+              </>
+            }
+          />
+          <QueueView review={review} onCount={setNeedCount} />
+        </section>
+      </div>
+    )
+
   return (
-    <div className="chief-screen" data-chief-screen>
+    <div className="chief-screen" data-chief-screen data-chief-view="chat">
       <section className="chief-screen-main" aria-label="Chief">
         <PanelHeader
           title="Chief"
@@ -111,7 +145,13 @@ export default function ChiefScreen({
                 Back to today
               </Button>
             ) : (
-              <OverflowMenu label="More" actions={[{ label: 'Restart chief', onClick: restart }]} />
+              <>
+                {switcher}
+                <OverflowMenu
+                  label="More"
+                  actions={[{ label: 'Restart chief', onClick: restart }]}
+                />
+              </>
             )
           }
         />

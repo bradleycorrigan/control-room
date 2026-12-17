@@ -356,6 +356,8 @@ export interface StateFile {
   proposals?: Proposal[]
   /** The chief's own Claude session and what it was asked to watch (src/main/engine/chiefAgent.ts). */
   chiefAgent?: ChiefAgentState
+  /** Queue rows put aside, by row key (a session id, a card id or a plan line id), until this time (epoch ms). */
+  snoozed?: Record<string, number>
 }
 
 export interface ChiefWatch {

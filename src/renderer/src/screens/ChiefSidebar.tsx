@@ -18,7 +18,7 @@ import ChiefSessionCard from './ChiefSessionCard'
 import ChiefDone from './ChiefDone'
 import type { HandledRecord } from '../../../main/days'
 import ThreadReplyBox from './ThreadReplyBox'
-import type { ReviewGroup } from '../state/useReviewQueue'
+import { mergeSessionCards } from '../lib/sessionCards'
 
 /** A thread whose session is gone: one quiet row. Nothing to reply to or open. */
 function DeadThread({ m }: { m: ChiefMessage }): React.JSX.Element | null {
@@ -145,19 +145,7 @@ export default function ChiefSidebar({
   done: HandledRecord[]
   doneTitle: string
 }): React.JSX.Element {
-  // A session with a thread reply and finished work is one card, whatever else it has.
-  const groupOf = new Map(review.groups.map((g) => [g.sessionId, g]))
-  const merged = new Map<string, { thread: ChiefMessage; group: ReviewGroup; props: Proposal[] }>()
-  for (const m of threads) {
-    const d = m.delivery
-    const group = d && groupOf.get(d.sessionId)
-    if (d && group && d.state !== 'failed')
-      merged.set(d.sessionId, {
-        thread: m,
-        group,
-        props: proposals.filter((p) => p.sessionId === d.sessionId)
-      })
-  }
+  const merged = mergeSessionCards(threads, proposals, review.groups)
   const card = (id: string): React.JSX.Element => {
     const x = merged.get(id)!
     return (
@@ -234,11 +222,7 @@ export default function ChiefSidebar({
               <ReviewList queue={toReview} onOpenBranch={onOpenBranch} />
             </SidebarSection>
           )}
-          <ChiefDone
-            rows={done}
-            title={doneTitle}
-            first={false}
-          />
+          <ChiefDone rows={done} title={doneTitle} first={false} />
           {previous.length > 0 && (
             <SidebarSection id="chief-previous" title="Previous days" defaultFolded>
               <div className="projects-rail-items chief-previous">

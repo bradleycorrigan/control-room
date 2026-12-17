@@ -328,7 +328,8 @@ const PAGE_SHARDS = [
     'Title bar layout',
     'Button scale screens',
     'Event log',
-    'Event log runner'
+    'Event log runner',
+    'Queue view'
   ],
   [
     'Session: header',
