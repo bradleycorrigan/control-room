@@ -319,6 +319,15 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     )
     return true
   })
+  // Empties a day's old handled record, so a check can see Done today read from the event log alone.
+  ipcMain.handle('dev:clear-handled', async (_evt, date: string) => {
+    const { mutate } = await import('../store/store')
+    mutate((d) => {
+      const day = d.days?.[date]
+      if (day) d.days = { ...(d.days ?? {}), [date]: { ...day, handled: [] } }
+    })
+    return true
+  })
   ipcMain.handle('dev:jira-filler', async (_evt, count: number) => {
     const { fixtureFiller } = await import('../exec/jira')
     return fixtureFiller(Number(count) || 0)

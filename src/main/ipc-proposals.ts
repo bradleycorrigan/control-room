@@ -10,6 +10,14 @@ import { lastAssistantMessage } from './exec/handoffNote'
 import { inboxView } from './engine/inbox'
 import { dayKey, withHandled, type DayLine } from './days'
 import { addWatches, noteChief } from './engine/chiefEvents'
+import {
+  appendEvent,
+  eventsSince,
+  handledForDay,
+  inboxItemsFromEvents,
+  readDay,
+  type EventType
+} from './engine/eventLog'
 import { isPlanKind, planKind, type PlanKind } from './engine/planKind'
 import { addMessage, feedFromInbox, type ChiefMessage } from './engine/chiefLogic'
 import {
@@ -63,10 +71,63 @@ function broadcast(): void {
 }
 
 function save(next: Proposal[]): void {
+  const known = new Set(list().map((p) => p.id))
   mutate((d) => {
     d.proposals = next
   })
+  for (const p of next) if (!known.has(p.id)) logMade(p)
   broadcast()
+}
+
+/** A new card goes in the event log once, when it first appears in the list. */
+function logMade(p: Proposal): void {
+  appendEvent({
+    type: 'proposal.made',
+    actor: p.byChief || p.drafted === 'model' ? 'chief' : p.manual ? 'you' : 'app',
+    proposalId: p.id,
+    ...(p.sessionId ? { sessionId: p.sessionId } : {}),
+    title: p.title,
+    detail: p.what,
+    data: { action: p.action, ...(p.asked ? { asked: true } : {}), reason: p.reason.slice(0, 200) }
+  })
+}
+
+/** What a change to a card means for the log: ran, failed, skipped, undone, or back to open. */
+function logHandledEvent(before: Proposal | undefined, after: Proposal | undefined): void {
+  if (!before || !after) return
+  let type: EventType | null = null
+  if (after.state === 'open') type = before.state !== 'open' ? 'proposal.reopened' : null
+  else {
+    const was = handledRecord(before)
+    const rec = handledRecord(after)
+    if (rec && (!was || was.state !== rec.state || was.line !== rec.line)) {
+      type =
+        after.state === 'failed'
+          ? 'proposal.failed'
+          : after.state === 'skipped'
+            ? 'proposal.skipped'
+            : after.undone
+              ? 'proposal.undone'
+              : 'proposal.ran'
+    }
+  }
+  if (!type) return
+  const rec = handledRecord(after)
+  const sessionId = after.startedSessionId ?? after.sessionId ?? after.prs?.[0]?.sessionId
+  appendEvent({
+    type,
+    actor: after.asked ? 'chief' : 'you',
+    proposalId: after.id,
+    ...(sessionId ? { sessionId } : {}),
+    title: after.title,
+    data: {
+      action: after.action,
+      line: rec?.line ?? '',
+      ...(after.asked ? { asked: true } : {}),
+      ...(after.result ? { result: after.result.slice(0, 200) } : {}),
+      ...(after.state === 'failed' ? { label: (rec?.line ?? '').slice(0, 120) } : {})
+    }
+  })
 }
 
 /** A candidate from the renderer, checked: known sessions only, text clipped. Null when it is not one. */
@@ -305,8 +366,11 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
   syncLineProposals(dayKey(new Date(now)))
   const view = inboxView()
   const since = view.awaySince ?? now - 16 * 3_600_000
+  // From the event log when today's has session or pull request events; else the Inbox rows.
+  const fromLog = inboxItemsFromEvents(eventsSince(since, now))
+  const useLog = inboxItemsFromEvents(readDay(dayKey(new Date(now)))).length > 0
   const feed = feedFromInbox(
-    view.items.filter((i) => i.at >= since),
+    useLog ? fromLog : view.items.filter((i) => i.at >= since),
     { changedFiles: {} },
     { questions: true, errors: true, ready: true, finished: true }
   )
@@ -573,6 +637,7 @@ export function registerProposalsIpc(): void {
     )
     const after = list().find((x) => x.id === id)
     logHandled(before, after)
+    logHandledEvent(before, after)
     if (before && after) followUp(before, after)
     return true
   })
@@ -582,12 +647,22 @@ export function registerProposalsIpc(): void {
     const p = typeof id === 'string' ? list().find((x) => x.id === id) : undefined
     if (!p || !p.asked || p.claimed || p.state !== 'open') return false
     save(list().map((x) => (x.id === p.id ? { ...x, claimed: true } : x)))
+    appendEvent({
+      type: 'proposal.claimed',
+      actor: 'app',
+      proposalId: p.id,
+      title: p.title,
+      data: { action: p.action }
+    })
     return true
   })
 
   // What was handled on a day, oldest first.
+  // Built from the event log; days before the log existed come from the old record.
   ipcMain.handle('days:handled', (_evt, date: unknown) =>
-    typeof date === 'string' ? (getState().days?.[date]?.handled ?? []) : []
+    typeof date === 'string'
+      ? handledForDay(readDay(date), getState().days?.[date]?.handled ?? [])
+      : []
   )
 
   ipcMain.handle('proposals:lineKind', (_evt, date: unknown, lineId: unknown, kind: unknown) =>

@@ -326,7 +326,8 @@ const PAGE_SHARDS = [
     'Resume from the New session box',
     'Session coordinator',
     'Title bar layout',
-    'Button scale screens'
+    'Button scale screens',
+    'Event log'
   ],
   [
     'Session: header',

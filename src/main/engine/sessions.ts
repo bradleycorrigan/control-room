@@ -48,6 +48,7 @@ import { findSessionTranscriptPath } from '../exec/transcripts'
 import { cutTranscript, removeCut } from '../exec/forkTranscript'
 import { containerHookUrl } from './hooks-server'
 import { getState, mutate } from '../store/store'
+import { appendEvent } from './eventLog'
 import { log } from '../log'
 import type { Project, SessionRecord } from '../store/types'
 
@@ -1013,6 +1014,17 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
   mutate((draft) => {
     draft.sessions.push(record)
   })
+  // A start the chief drafted and you approved counts as the chief's.
+  const byChief = (getState().proposals ?? []).some(
+    (p) => p.action === 'start' && p.byChief && p.state === 'open' && p.title === record.title
+  )
+  appendEvent({
+    type: 'session.started',
+    actor: byChief ? 'chief' : 'you',
+    sessionId: record.id,
+    title: record.title,
+    data: { projectId, kind: record.startKind ?? 'create', ...(fork ? { fork: true } : {}) }
+  })
 
   if (!launched.ok) {
     // The worktree, the window and the record all exist and are usable — the pane
@@ -1240,6 +1252,14 @@ export async function retireSessionsInWorktree(worktreePath: string): Promise<vo
       s.deletedAt = now
     }
   })
+  for (const r of records)
+    appendEvent({
+      type: 'session.closed',
+      actor: 'app',
+      sessionId: r.id,
+      title: r.title,
+      data: { how: 'worktree removed' }
+    })
 }
 
 export interface WorktreeRemoval {
@@ -1357,5 +1377,12 @@ export async function deleteSession(input: DeleteSessionInput): Promise<DeleteSe
     }
   })
 
+  appendEvent({
+    type: 'session.closed',
+    actor: 'you',
+    sessionId: id,
+    title: record.title,
+    data: { how: 'deleted', worktreeRemoved: Boolean(removeWorktree) }
+  })
   return { ok: true, warning }
 }

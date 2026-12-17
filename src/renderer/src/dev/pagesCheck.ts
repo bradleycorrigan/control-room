@@ -26,6 +26,7 @@ import { titleBarLayout } from './pages/titleBarLayout'
 import { buttonScaleScreens } from './pages/buttonScaleScreens'
 import { chiefReplies } from './pages/chiefReplies'
 import { chiefOneCard } from './pages/chiefOneCard'
+import { eventLog } from './pages/eventLog'
 import { chiefAsks } from './pages/chiefAsks'
 import { chiefPlanKinds } from './pages/chiefPlanKinds'
 import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
@@ -179,6 +180,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     reviewSheet(h),
     chiefOneCard(h),
     chiefAsks(h),
+    eventLog(h),
     chiefFreshStart(h),
     chiefReplies(h),
     chiefPlanKinds(h),

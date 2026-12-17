@@ -2,6 +2,7 @@ import { app, BrowserWindow, powerMonitor } from 'electron'
 import { basename } from 'node:path'
 import { readInboxFile, writeInboxFile } from '../store/store'
 import { log } from '../log'
+import { appendEvent, type EventType } from './eventLog'
 import { linkedPullRequests, pullRequestFor } from '../exec/pullRequests'
 import { listTranscriptPrLinks } from '../exec/transcripts'
 import { loadBoard, sessionTicketLinks } from '../exec/jira'
@@ -103,9 +104,40 @@ export function setInboxListener(fn: (items: InboxItem[]) => void): void {
   newRowsListener = fn
 }
 
+const EVENT_OF_KIND: Partial<Record<InboxItem['kind'], EventType>> = {
+  question: 'session.asked',
+  finished: 'session.finished',
+  failed: 'session.failed',
+  pr: 'pr.changed'
+}
+
+/** Puts a new Inbox row in the event log, once per row id. */
+function logRows(items: InboxItem[]): void {
+  for (const i of items) {
+    const type = EVENT_OF_KIND[i.kind]
+    if (!type) continue
+    appendEvent({
+      id: i.id,
+      at: i.at,
+      type,
+      actor: 'session',
+      ...(i.sessionId ? { sessionId: i.sessionId } : {}),
+      title: i.title,
+      detail: i.detail,
+      data: {
+        ...(i.prNumber ? { prNumber: i.prNumber } : {}),
+        ...(i.url ? { url: i.url } : {}),
+        ...(i.prChecks ? { checks: i.prChecks } : {}),
+        ...(i.prReview ? { review: i.prReview } : {})
+      }
+    })
+  }
+}
+
 export function addInboxItems(items: InboxItem[]): void {
   if (items.length === 0) return
   newRowsListener?.(items)
+  logRows(items)
   const d = data()
   const merged = mergeRows(d.items, items)
   if (merged.length === d.items.length && merged.every((r, i) => r === d.items[i])) return

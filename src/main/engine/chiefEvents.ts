@@ -9,6 +9,7 @@ import { log } from '../log'
 import { deliverPrompt } from '../exec/tmux'
 import { setInboxListener } from './inbox'
 import { chiefStatus } from './chiefAgent'
+import { appendEvent } from './eventLog'
 import type { InboxItem } from './inboxEvents'
 import type { ChiefWatch } from '../store/types'
 
@@ -116,6 +117,8 @@ export function addWatches(sessionId: string, title: string, events: ChiefWatch[
 
 /** Tells the chief something that happened to a card it made, in the next batched note. */
 export function noteChief(line: string): void {
-  pending.push(line.replace(/\s+/g, ' ').slice(0, 300))
+  const text = line.replace(/\s+/g, ' ').slice(0, 300)
+  pending.push(text)
+  appendEvent({ type: 'chief.note', actor: 'app', detail: text })
   schedule()
 }

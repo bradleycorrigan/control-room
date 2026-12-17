@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { getState, mutate } from './store/store'
+import { appendEvent } from './engine/eventLog'
 import { ensureChief, chiefStatus, restartChief, sendToChief } from './engine/chiefAgent'
 import {
   entryIds,
@@ -131,6 +132,7 @@ export function registerChiefIpc(): void {
   ipcMain.handle('chief:ask', async (_evt, question: unknown): Promise<ChiefMessage | null> => {
     if (typeof question !== 'string' || !question.trim()) return null
     append(makeMessage({ role: 'you', text: question.slice(0, MAX_TEXT) }))
+    appendEvent({ type: 'you.asked_chief', actor: 'you', detail: question.trim() })
     return ask(question.trim().slice(0, MAX_TEXT))
   })
 

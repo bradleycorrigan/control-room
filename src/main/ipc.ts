@@ -190,6 +190,8 @@ import { registerDaysIpc } from './ipc-days'
 import { registerSearchIpc } from './ipc-search'
 import { registerChiefIpc } from './ipc-chief'
 import { registerProposalsIpc } from './ipc-proposals'
+import { registerEventsIpc } from './ipc-events'
+import { appendEvent } from './engine/eventLog'
 import { registerGitIpc } from './ipc-git'
 import { log } from './log'
 
@@ -333,6 +335,7 @@ export function registerIpcHandlers(): void {
   registerSavedIpc()
   registerDaysIpc()
   registerSearchIpc()
+  registerEventsIpc()
   registerChiefIpc()
   registerProposalsIpc()
   registerGitIpc(resolveFilesRoot)
@@ -1786,6 +1789,13 @@ export function registerIpcHandlers(): void {
     mutate((draft) => {
       const target = draft.sessions.find((s) => s.id === id)
       if (target) target.archivedAt = Date.now()
+    })
+    appendEvent({
+      type: 'session.closed',
+      actor: 'you',
+      sessionId: id,
+      title: record.title,
+      data: { how: 'archived' }
     })
     return { ok: true }
   })
