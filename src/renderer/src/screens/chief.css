@@ -849,7 +849,7 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 0 var(--space-12) var(--space-12);
+  padding: 0 0 var(--space-12);
 }
 .chief-screen-cards {
   display: flex;
@@ -858,106 +858,167 @@
 }
 .chief-side-empty {
   margin: 0;
+  padding: var(--space-8) var(--space-12) var(--space-4) 20px;
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-line);
-  color: var(--text-muted);
+  color: var(--text-faint);
 }
 
-/* Sidebar rows: the shared list row, two lines. The primary action and the
-   ⋯ menu sit over the end of the title line and show on hover or focus. */
-.chief-srows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.chief-srow {
-  position: relative;
-  display: block;
+/* ---- cards: a bordered box per item, in the feed and the Chief tab's sidebar ---- */
+.chief-card--box {
+  gap: var(--space-8);
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
   min-width: 0;
-  padding: var(--space-4) var(--space-8);
 }
-.chief-srow-main {
+.chief-card--box:hover {
+  background: var(--surface);
+}
+.chief-card--box .chief-card-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  row-gap: 0;
+  column-gap: var(--space-8);
+}
+.chief-card--box .chief-card-head > :first-child {
+  margin-top: 5px;
+  flex: none;
+}
+.chief-card--box .chief-card-title,
+.chief-card--box .chief-card-title--link {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+}
+.chief-card--box .chief-card-head .chief-message-time {
+  /* Under the name, level with it, so the name stays the strongest line. */
+  flex: 1 0 100%;
+  padding-left: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+.chief-card--box .chief-reason {
+  font-size: 11.5px;
+  line-height: var(--text-meta-line);
+  color: var(--text-meta-color);
+}
+.chief-card--box .chief-item-actions {
+  margin-top: 0;
+}
+.chief-card--box .chief-quote {
+  font-size: var(--text-label-size);
+  line-height: 1.5;
+}
+.chief-quote-wrap {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0;
-  width: 100%;
   min-width: 0;
+}
+.chief-quote-wrap .chief-quote {
+  align-self: stretch;
+  min-width: 0;
+}
+.chief-quote-text {
+  display: block;
+}
+.chief-quote-text--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.chief-quote-link {
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.chief-quote-link:hover {
+  text-decoration: underline;
+}
+.chief-quote-more {
+  margin: 0 0 0 calc(var(--space-12) + 2px);
   padding: 0;
   border: none;
-  background: transparent;
-  color: inherit;
+  background: none;
   font: inherit;
-  text-align: left;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
   cursor: pointer;
 }
-.chief-srow-main:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
+.chief-quote-more:hover {
+  color: var(--text);
+  text-decoration: underline;
 }
-.chief-srow-line {
+.chief-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.chief-actions .cr-button {
+  flex: none;
+  white-space: nowrap;
+}
+.chief-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.chief-side-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* 20px on the left: the same edge as the section caption above it. */
+  padding: 0 var(--space-12) 0 20px;
+}
+/* In the feed the buttons may wrap rather than fold into a ⋯. */
+.chief-actions--wrap {
+  flex-wrap: wrap;
+}
+
+/* A thread whose session is gone: one dimmed row, the × shows on hover. */
+.chief-dead {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
+  padding: var(--space-4) 0;
+  color: var(--text-muted);
 }
-.chief-srow-title,
-.chief-srow-sub {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chief-srow-title {
+.chief-dead-text {
+  display: flex;
+  flex-wrap: wrap;
   flex: 1;
+  min-width: 0;
+  column-gap: var(--space-8);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
 }
-.chief-srow-sub {
-  padding-left: calc(8px + var(--space-8));
+.chief-dead-name {
+  overflow-wrap: anywhere;
 }
-.chief-srow-tag {
+.chief-dead-why {
+  color: var(--text-faint);
+}
+.chief-dead-x {
   flex: none;
-  --tag-tone: var(--status-done);
-}
-.chief-srow-actions .cr-button {
-  max-width: 112px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chief-srow-actions {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-4);
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding-left: var(--space-8);
-  background: linear-gradient(to right, transparent, var(--surface) var(--space-8));
   opacity: 0;
-  pointer-events: none;
 }
-.chief-srow:hover .chief-srow-actions,
-.chief-srow:focus-within .chief-srow-actions,
-.chief-srow-actions:has([aria-expanded='true']) {
+.chief-dead:hover .chief-dead-x,
+.chief-dead:focus-within .chief-dead-x {
   opacity: 1;
-  pointer-events: auto;
 }
-.chief-srow--selected .chief-srow-actions {
-  background: linear-gradient(to right, transparent, var(--surface-raised) var(--space-8));
-}
-
-/* The full card of a sidebar row, above the chat. */
-.chief-detail {
-  flex: 0 1 auto;
-  max-height: 45%;
-  overflow-y: auto;
-  padding: var(--space-8) var(--space-16);
-  border-bottom: 1px solid var(--border);
-}
-.chief-detail-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-4);
+.chief-previous .projects-rail-label {
+  color: var(--text-muted);
 }

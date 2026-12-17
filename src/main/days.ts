@@ -28,8 +28,6 @@ export interface DayDoc {
   carryHandled?: string[]
 }
 
-export const MAX_DAYS = 120
-
 export function emptyDay(): DayDoc {
   return { lines: [], notes: '' }
 }
@@ -56,13 +54,36 @@ export function isDayKey(v: unknown): v is string {
   return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 }
 
-/** Drops the oldest days past MAX_DAYS. */
+/** Every day is kept: a day is a few lines of text, so nothing is dropped for age. */
 export function pruned(days: Record<string, DayDoc>): Record<string, DayDoc> {
-  const keys = Object.keys(days).sort()
-  if (keys.length <= MAX_DAYS) return days
-  const out: Record<string, DayDoc> = {}
-  for (const k of keys.slice(keys.length - MAX_DAYS)) out[k] = days[k]
-  return out
+  return days
+}
+
+/** Dates that have something written on them, oldest first. */
+export function writtenDays(days: Record<string, DayDoc>): string[] {
+  return Object.keys(days)
+    .filter((k) => days[k].lines.some((l) => l.text.trim()) || days[k].notes.trim())
+    .sort()
+}
+
+/**
+ * The next date to show when stepping from `from`: the nearest written day
+ * before it (back), or after it up to `today` (forward), where today always
+ * counts. Null when there is nowhere to go.
+ */
+export function stepDay(
+  written: string[],
+  from: string,
+  dir: 'back' | 'forward',
+  today: string
+): string | null {
+  if (dir === 'back') {
+    const before = written.filter((k) => k < from)
+    return before.length ? before[before.length - 1] : null
+  }
+  if (from >= today) return null
+  const after = written.filter((k) => k > from && k < today)
+  return after.length ? after[0] : today
 }
 
 /** The most recent day before `date` that has a document, or null. */

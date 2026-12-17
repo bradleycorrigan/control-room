@@ -1153,32 +1153,34 @@ function ArtifactCard({
 /** Its folder and tags, as chips that take you there. */
 function Filing({ a }: { a: Artifact }): React.JSX.Element | null {
   const lib = useArtifactLibrary()
-  if (!a.folder && a.tags.length === 0) return null
+  // Inside a folder every card is in it, so its chip says nothing there.
+  const folder = lib.place.type === 'folder' && lib.place.id === a.folder ? undefined : a.folder
+  if (!folder && a.tags.length === 0) return null
   const go = (e: React.MouseEvent, p: Parameters<typeof lib.setPlace>[0]): void => {
     e.stopPropagation()
     lib.setPlace(p)
   }
   return (
     <span className="artifacts-filing">
-      {a.folder && (
+      {folder && (
         <button
           type="button"
-          className="sessions-ticket-pill artifacts-chip"
-          title={`Open ${lib.pathOf(a.folder)}`}
-          onClick={(e) => go(e, { type: 'folder', id: a.folder! })}
+          className="cr-tag artifacts-chip"
+          title={`Open ${lib.pathOf(folder)}`}
+          onClick={(e) => go(e, { type: 'folder', id: folder })}
           onKeyDown={(e) => e.stopPropagation()}
         >
           <Icon name="Folder" size={11} />
           {/* The folder's own name, cut with "…" if it still doesn't fit: the
               full path was clipped mid-word on a card. The path is in the tooltip. */}
-          <span className="artifacts-chip-text">{lib.pathOf(a.folder).split(' / ').pop()}</span>
+          <span className="artifacts-chip-text">{lib.pathOf(folder).split(' / ').pop()}</span>
         </button>
       )}
       {a.tags.map((t) => (
         <button
           key={t}
           type="button"
-          className="sessions-ticket-pill artifacts-chip"
+          className="cr-tag artifacts-chip"
           data-artifact-chip-tag={t}
           title={`Everything tagged ${t}`}
           onClick={(e) => go(e, { type: 'tag', tag: t })}

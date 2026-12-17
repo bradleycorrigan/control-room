@@ -17,23 +17,28 @@ import {
 } from '../../../main/engine/proposals'
 import type { SessionStatus } from '../../../main/store/types'
 import ChiefSays from './ChiefSays'
+import ChiefQuote from './ChiefQuote'
+import ChiefActions, { type ChiefAction } from './ChiefActions'
 import { PrHeaderChip } from '../components/PrChip'
 
 const clock = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** One drafted action: who, what happened, the words in a quote, why, and the three ways on. */
+/**
+ * One drafted action as a card: who and what happened, the words in a quote,
+ * why, and one row of buttons. Edit opens the words in a box in place. In the
+ * Chief tab's sidebar (`side`) it carries row attributes and drops the time.
+ */
 export function ProposalMessage({
   p,
-  startEditing = false
+  side = false
 }: {
   p: Proposal
-  /** Opens with the text already in its edit box (from the sidebar's Edit). */
-  startEditing?: boolean
+  side?: boolean
 }): React.JSX.Element {
   const ui = useChiefUi()
   const pr = ui.chief.proposals
-  const [editing, setEditing] = useState(startEditing)
+  const [editing, setEditing] = useState(false)
   const [text, setText] = useState(p.payload)
   const busy = pr.busy.has(p.id)
   const failed = p.state === 'failed'
@@ -43,16 +48,79 @@ export function ProposalMessage({
   const open = (id: string | null): void => {
     if (id) ui.openSessionKey(`record:${id}`)
   }
+  const actions: ChiefAction[] = [
+    {
+      label: busy ? 'Working…' : failed ? 'Try again' : primaryLabel(p),
+      primary: true,
+      outlined: p.action === 'nudge',
+      disabled: busy,
+      onClick: () => void pr.approve(p),
+      attrs: { 'data-chief-approve': true }
+    }
+  ]
+  if (isEditable(p))
+    actions.push({
+      label: 'Edit',
+      disabled: busy,
+      onClick: () => {
+        setText(p.payload)
+        setEditing(true)
+      },
+      attrs: { 'data-chief-proposal-edit-open': true }
+    })
+  actions.push({
+    label: 'Skip',
+    disabled: busy,
+    onClick: () => void pr.skip(p),
+    attrs: { 'data-chief-skip': true }
+  })
+  if (p.action === 'ship' && sid)
+    actions.push({
+      label: 'Review first',
+      extra: true,
+      onClick: () => seeChanges(sid),
+      attrs: { 'data-chief-review-first': true, 'data-chief-see-changes': true }
+    })
+  if (p.action === 'merge' && p.prs?.[0])
+    actions.push({
+      label: 'See changes',
+      extra: true,
+      onClick: () => seeChanges(p.prs![0].sessionId),
+      attrs: { 'data-chief-see-changes': true }
+    })
+  if (p.action === 'nudge' && sid)
+    actions.push({
+      label: 'Close session',
+      extra: true,
+      disabled: busy,
+      onClick: () => {
+        void archiveSession(sid).then((r) => {
+          if (r.ok) void pr.skip(p)
+        })
+      },
+      attrs: { 'data-chief-close-session': true }
+    })
+  if (openId)
+    actions.push({
+      label: 'Open session',
+      extra: true,
+      onClick: () => open(openId),
+      attrs: { 'data-chief-open-session': true }
+    })
+  const rowAttrs = side
+    ? { 'data-chief-proposal-row': p.id, 'data-chief-action': p.action }
+    : { 'data-chief-proposal': p.id, 'data-chief-action': p.action }
   return (
     <ChiefSays
       at={p.createdAt}
       dot={p.dot as SessionStatus}
       title={p.title}
       what={p.what}
+      time={!side}
+      boxed
       onOpenTitle={openId ? () => open(openId) : undefined}
       role="listitem"
-      data-chief-proposal={p.id}
-      data-chief-action={p.action}
+      {...rowAttrs}
     >
       {editing ? (
         <textarea
@@ -65,9 +133,7 @@ export function ProposalMessage({
           onChange={(e) => setText(e.target.value)}
         />
       ) : (
-        <blockquote className="chief-quote" data-chief-proposal-text>
-          {p.payload}
-        </blockquote>
+        <ChiefQuote text={p.payload} data-chief-proposal-text="" />
       )}
       {p.action === 'merge' && p.prs && p.prs.length > 0 && (
         <p className="chief-pr-states">
@@ -90,113 +156,33 @@ export function ProposalMessage({
           {p.result}
         </p>
       )}
-      <div className="chief-item-actions">
-        {editing ? (
-          <>
-            <Button
-              variant="filled"
-              size="compact"
-              data-chief-proposal-save
-              disabled={!text.trim()}
-              onClick={() => {
-                void pr.edit(p, text).then(() => setEditing(false))
-              }}
-            >
-              Save
-            </Button>
-            <Button
-              variant="ghost"
-              size="compact"
-              onClick={() => {
-                setText(p.payload)
-                setEditing(false)
-              }}
-            >
-              Cancel
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              variant="filled"
-              size="compact"
-              data-chief-approve
-              disabled={busy}
-              onClick={() => void pr.approve(p)}
-            >
-              {busy ? 'Working…' : failed ? 'Try again' : primaryLabel(p)}
-            </Button>
-            {isEditable(p) && (
-              <Button
-                variant="ghost"
-                size="compact"
-                data-chief-proposal-edit-open
-                disabled={busy}
-                onClick={() => {
-                  setText(p.payload)
-                  setEditing(true)
-                }}
-              >
-                Edit
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="compact"
-              data-chief-skip
-              disabled={busy}
-              onClick={() => void pr.skip(p)}
-            >
-              Skip
-            </Button>
-            {p.action === 'ship' && sid && (
-              <Button
-                variant="ghost"
-                size="compact"
-                data-chief-review-first
-                onClick={() => seeChanges(sid)}
-              >
-                Review first
-              </Button>
-            )}
-            {p.action === 'merge' && p.prs?.[0] && (
-              <Button
-                variant="ghost"
-                size="compact"
-                data-chief-see-changes
-                onClick={() => seeChanges(p.prs![0].sessionId)}
-              >
-                See changes
-              </Button>
-            )}
-            {p.action === 'nudge' && sid && (
-              <Button
-                variant="ghost"
-                size="compact"
-                data-chief-close-session
-                disabled={busy}
-                onClick={() => {
-                  void archiveSession(sid).then((r) => {
-                    if (r.ok) void pr.skip(p)
-                  })
-                }}
-              >
-                Close session
-              </Button>
-            )}
-            {openId && (
-              <Button
-                variant="ghost"
-                size="compact"
-                data-chief-open-session
-                onClick={() => open(openId)}
-              >
-                Open session
-              </Button>
-            )}
-          </>
-        )}
-      </div>
+      {editing ? (
+        <div className="chief-item-actions">
+          <Button
+            variant="filled"
+            size="compact"
+            data-chief-proposal-save
+            disabled={!text.trim()}
+            onClick={() => {
+              void pr.edit(p, text).then(() => setEditing(false))
+            }}
+          >
+            Save
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            onClick={() => {
+              setText(p.payload)
+              setEditing(false)
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <ChiefActions actions={actions} menuLabel={`More for ${p.title}`} fold={side} />
+      )}
     </ChiefSays>
   )
 }

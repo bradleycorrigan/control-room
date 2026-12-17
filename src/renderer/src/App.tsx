@@ -57,6 +57,11 @@ import { SetupDialog } from './components/SetupDialog'
 const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 420
 const SIDEBAR_DEFAULT = 260
+// The Chief tab's sidebar holds cards, not a list of names, so it starts wider
+// and keeps its own dragged width.
+const CHIEF_SIDEBAR_MIN = 280
+const CHIEF_SIDEBAR_MAX = 520
+const CHIEF_SIDEBAR_DEFAULT = 320
 
 // The ticket column on the right. Below TICKET_DOCK_MIN_WINDOW the window is
 // too narrow to share, so the panel floats over the page instead.
@@ -118,6 +123,19 @@ function App(): React.JSX.Element {
       return SIDEBAR_DEFAULT
     }
   })
+
+  const [chiefSidebarWidth, setChiefSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('cr:sidebar-width:chief'))
+      return Number.isFinite(saved) && saved >= CHIEF_SIDEBAR_MIN && saved <= CHIEF_SIDEBAR_MAX
+        ? saved
+        : CHIEF_SIDEBAR_DEFAULT
+    } catch {
+      return CHIEF_SIDEBAR_DEFAULT
+    }
+  })
+  const onChief = view === 'chief'
+  const shownSidebarWidth = onChief ? chiefSidebarWidth : sidebarWidth
 
   // Tickets and Settings draw their own sidebar into the shared column (see
   // SidebarSlot). `sidebarClaims` counts the screens that have content for it.
@@ -324,36 +342,54 @@ function App(): React.JSX.Element {
 
   // Drag the divider. Pointer capture rather than window listeners so the drag
   // survives the cursor leaving the 4px handle, which it does immediately.
-  const startSidebarResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
-    const startX = event.clientX
-    const startWidth = handle.parentElement?.getBoundingClientRect().width ?? SIDEBAR_DEFAULT
-    // The sidebar slides when it hides; while you drag it, it follows the pointer.
-    document.documentElement.dataset.sidebarResizing = '1'
+  const startSidebarResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      const handle = event.currentTarget
+      handle.setPointerCapture(event.pointerId)
+      const startX = event.clientX
+      const { min, max, fallback, setWidth, key } = onChief
+        ? {
+            min: CHIEF_SIDEBAR_MIN,
+            max: CHIEF_SIDEBAR_MAX,
+            fallback: CHIEF_SIDEBAR_DEFAULT,
+            setWidth: setChiefSidebarWidth,
+            key: 'cr:sidebar-width:chief'
+          }
+        : {
+            min: SIDEBAR_MIN,
+            max: SIDEBAR_MAX,
+            fallback: SIDEBAR_DEFAULT,
+            setWidth: setSidebarWidth,
+            key: 'cr:sidebar-width'
+          }
+      const startWidth = handle.parentElement?.getBoundingClientRect().width ?? fallback
+      // The sidebar slides when it hides; while you drag it, it follows the pointer.
+      document.documentElement.dataset.sidebarResizing = '1'
 
-    const onMove = (move: PointerEvent): void => {
-      const next = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, startWidth + move.clientX - startX))
-      setSidebarWidth(next)
-    }
-    const onUp = (): void => {
-      delete document.documentElement.dataset.sidebarResizing
-      handle.releasePointerCapture(event.pointerId)
-      handle.removeEventListener('pointermove', onMove)
-      handle.removeEventListener('pointerup', onUp)
-      setSidebarWidth((width) => {
-        try {
-          localStorage.setItem('cr:sidebar-width', String(width))
-        } catch {
-          /* see above */
-        }
-        return width
-      })
-    }
-    handle.addEventListener('pointermove', onMove)
-    handle.addEventListener('pointerup', onUp)
-  }, [])
+      const onMove = (move: PointerEvent): void => {
+        const next = Math.min(max, Math.max(min, startWidth + move.clientX - startX))
+        setWidth(next)
+      }
+      const onUp = (): void => {
+        delete document.documentElement.dataset.sidebarResizing
+        handle.releasePointerCapture(event.pointerId)
+        handle.removeEventListener('pointermove', onMove)
+        handle.removeEventListener('pointerup', onUp)
+        setWidth((width) => {
+          try {
+            localStorage.setItem(key, String(width))
+          } catch {
+            /* see above */
+          }
+          return width
+        })
+      }
+      handle.addEventListener('pointermove', onMove)
+      handle.addEventListener('pointerup', onUp)
+    },
+    [onChief]
+  )
   // Which project a "+ New session" button was pressed from — set when a
   // project container in the sessions list opens the form, so it lands
   // preselected on that project rather than always defaulting to the first
@@ -1179,12 +1215,12 @@ function App(): React.JSX.Element {
                     className={
                       sidebarHidden ? 'sidebar-column sidebar-column--hidden' : 'sidebar-column'
                     }
-                    style={{ flexBasis: sidebarHidden ? 0 : `${sidebarWidth}px` }}
+                    style={{ flexBasis: sidebarHidden ? 0 : `${shownSidebarWidth}px` }}
                     inert={sidebarHidden || undefined}
                     aria-hidden={sidebarHidden || undefined}
                     data-sidebar
                   >
-                    <div className="sidebar-column-inner" style={{ width: `${sidebarWidth}px` }}>
+                    <div className="sidebar-column-inner" style={{ width: `${shownSidebarWidth}px` }}>
                       {view === 'backlog' ||
                       view === 'settings' ||
                       view === 'projects' ||
@@ -1219,7 +1255,11 @@ function App(): React.JSX.Element {
                       <div
                         className="sidebar-resize-handle"
                         onPointerDown={startSidebarResize}
-                        onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+                        onDoubleClick={() =>
+                          onChief
+                            ? setChiefSidebarWidth(CHIEF_SIDEBAR_DEFAULT)
+                            : setSidebarWidth(SIDEBAR_DEFAULT)
+                        }
                         role="separator"
                         aria-orientation="vertical"
                         aria-label="Resize sidebar"
@@ -1256,7 +1296,7 @@ function App(): React.JSX.Element {
                       openPeek={openPeek}
                       jiraSetupPreview={jiraSetupPreview}
                       sidebarHidden={sidebarHidden}
-                      sidebarWidth={sidebarWidth}
+                      sidebarWidth={shownSidebarWidth}
                       openSessionByKey={openSessionByKey}
                       openTicket={openTicket}
                       clearOpenTicket={clearOpenTicket}

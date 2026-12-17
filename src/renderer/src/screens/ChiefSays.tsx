@@ -9,6 +9,8 @@ export default function ChiefSays({
   title,
   what,
   onOpenTitle,
+  boxed,
+  time = true,
   children,
   ...rest
 }: {
@@ -18,10 +20,17 @@ export default function ChiefSays({
   what: string
   /** Makes the title a link to its session. */
   onOpenTitle?: () => void
+  /** Drawn as a bordered card with the dot and name wrapping rather than cut. */
+  boxed?: boolean
+  /** Adds how long ago after `what`. */
+  time?: boolean
   children: React.ReactNode
 } & React.HTMLAttributes<HTMLDivElement>): React.JSX.Element {
   return (
-    <div className="chief-message chief-card cr-list-row" {...rest}>
+    <div
+      className={`chief-message chief-card cr-list-row${boxed ? ' chief-card--box' : ''}`}
+      {...rest}
+    >
       <span className="chief-card-head">
         <StatusDot status={dot} size={8} aria-label={what} />
         {onOpenTitle ? (
@@ -36,9 +45,7 @@ export default function ChiefSays({
         ) : (
           <b className="chief-card-title">{title}</b>
         )}
-        <span className="chief-message-time">
-          {what} · {relativeTime(at)}
-        </span>
+        <span className="chief-message-time">{time ? `${what} · ${relativeTime(at)}` : what}</span>
       </span>
       {children}
     </div>

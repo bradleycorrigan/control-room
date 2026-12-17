@@ -149,6 +149,16 @@ export function registerChiefIpc(): void {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || !text.trim()) return null
     return sendToSession(sessionId, text.trim().slice(0, MAX_TEXT))
   })
+  // Removes a session's thread from the conversation (for a session that no longer exists).
+  ipcMain.handle('delivery:dismissThread', (_evt, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return false
+    mutate((d) => {
+      for (const day of Object.keys(d.chief ?? {}))
+        d.chief![day] = d.chief![day].filter((m) => m.delivery?.sessionId !== sessionId)
+    })
+    broadcast()
+    return true
+  })
   ipcMain.handle('delivery:retry', (_evt, messageId: unknown) =>
     typeof messageId === 'string' ? retryDelivery(messageId) : null
   )

@@ -1,18 +1,6 @@
 // Page checks: chief.
 
-import {
-  api,
-  input,
-  wait,
-  click,
-  key,
-  typeText,
-  until,
-  byText,
-  $,
-  $$,
-  type Section
-} from './helpers'
+import { api, wait, click, key, typeText, until, byText, $, $$, type Section } from './helpers'
 import type { Harness } from './harness'
 
 export function sessionCoordinator(h: Harness): Section {
@@ -208,7 +196,8 @@ export function sessionCoordinator(h: Harness): Section {
       const closed = await call('close_session', { session: 'Errored session' })
       const started = await call('start_session', {
         project: 'fixture-project',
-        prompt: 'Look at the retry',
+        prompt:
+          'Investigate this alert from Slack: https://example.slack.com/archives/C000/p1234567890123456 . It says the retry job flakes about once an hour. Read the last three runs, find the common cause, and tell me whether the fix is in the job or in the test. Keep it to a short summary.',
         title: 'Retry look'
       })
       const ticket = await call('make_ticket', {
@@ -255,128 +244,201 @@ export function sessionCoordinator(h: Harness): Section {
         )
       )
 
-      // The sidebar's rows: compact, one line of title and one muted line.
+      // The sidebar's cards: the name in full, the draft in a quote, one row of buttons.
       await ctx.goTo('chief')
       await until(() => $$('[data-chief-proposal-row]').length >= 8, 6000)
-      const rows = $$<HTMLElement>('[data-chief-proposal-row]')
-      const lineOf = (el: Element | null): number => {
-        if (!el) return 999
-        const lh = parseFloat(getComputedStyle(el).lineHeight) || 16
-        return Math.round(el.getBoundingClientRect().height / lh)
-      }
-      const heights = (): string =>
-        $$<HTMLElement>('[data-chief-srow]')
-          .map((r) => `${Math.round(r.getBoundingClientRect().height)}`)
-          .join(',')
+      const cards = $$<HTMLElement>('[data-chief-proposal-row]')
+      const rect = (el: Element | null): DOMRect => (el ?? document.body).getBoundingClientRect()
+      const overlaps = (a: DOMRect, b: DOMRect): boolean =>
+        a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1
+      const sideW = rect($('.chief-sidebar')).width
       await check(
-        'every sidebar row is compact: at most 56px tall, a one-line title and a one-line muted line',
-        $$<HTMLElement>('[data-chief-srow]').length >= 8 &&
-          $$<HTMLElement>('[data-chief-srow]').every(
-            (r) =>
-              r.getBoundingClientRect().height <= 56 &&
-              lineOf(r.querySelector('.chief-srow-title')) <= 1 &&
-              lineOf(r.querySelector('.chief-srow-sub')) <= 1
-          ) &&
-          !$('.chief-sidebar .chief-card') &&
-          !$('.chief-sidebar .chief-quote'),
-        heights()
+        'the Chief sidebar opens wide enough for cards: about 320px',
+        sideW >= 300 && sideW <= 340,
+        `${Math.round(sideW)}px`
       )
-      await check(
-        'each proposal row has its primary button and a ⋯ menu',
-        rows.every(
-          (r) =>
-            Boolean(r.querySelector('[data-chief-srow-primary]')) &&
-            Boolean(r.querySelector('.overflow-menu-button'))
-        ),
-        rows.map((r) => r.querySelector('[data-chief-srow-primary]')?.textContent).join(',')
-      )
-      // The row itself is a focusable button; the primary button is the next Tab stop.
-      const firstRow = rows[0]
-      firstRow.querySelector<HTMLElement>('.chief-srow-main')?.focus()
-      await key('Tab')
-      await check(
-        'keyboard: the row is focusable and Tab reaches its primary action',
-        document.activeElement?.hasAttribute('data-chief-srow-primary') === true &&
-          firstRow.contains(document.activeElement),
-        document.activeElement?.outerHTML.slice(0, 120) ?? 'nothing focused'
-      )
-      // A person clicks a row on its name, left of the hover buttons.
-      const clickRowEnd = async (r: HTMLElement): Promise<void> => {
-        r.scrollIntoView({ block: 'center' })
-        await wait(100)
-        const b = r.getBoundingClientRect()
-        const x = Math.round(b.left + 40)
-        const y = Math.round(b.top + b.height / 2)
-        await input({ type: 'mouseMove', x, y })
-        await input({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
-        await input({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
-      }
-      // Clicking a row shows its full card above the chat; each card keeps Open session and the name link.
-      let allCards = true
-      const missing: string[] = []
-      for (const r of rows.filter((x) => x.getAttribute('data-chief-action') !== 'start')) {
-        const id = r.getAttribute('data-chief-proposal-row')
-        await clickRowEnd(r)
-        await until(() => Boolean($(`[data-chief-detail] [data-chief-proposal="${id}"]`)), 2000)
-        const card = $(`[data-chief-detail] [data-chief-proposal="${id}"]`)
-        const ok =
-          Boolean(card?.querySelector('[data-chief-open-session]')) &&
-          Boolean(card?.querySelector('[data-chief-title-link]')) &&
-          Boolean(card?.querySelector('[data-chief-approve]')) &&
-          Boolean(card?.querySelector('[data-chief-skip]'))
-        if (!ok) {
-          allCards = false
-          missing.push(
-            `${r.getAttribute('data-chief-action')}[${card ? [...card.querySelectorAll('button')].map((b) => b.textContent).join('/') : 'no card: ' + ($('[data-chief-detail]')?.textContent ?? 'no panel').slice(0, 60)}]`
+      const badTitle: string[] = []
+      for (const c of cards) {
+        const t = c.querySelector<HTMLElement>('.chief-card-title')
+        const tr = rect(t)
+        const clipped =
+          !t || t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1
+        const covered = [...c.querySelectorAll('button')].some(
+          (b) => !b.classList.contains('chief-card-title') && overlaps(rect(b), tr)
+        )
+        if (clipped || covered || getComputedStyle(t as Element).textOverflow === 'ellipsis')
+          badTitle.push(
+            `${t?.textContent ?? 'no title'}${clipped ? ' clipped' : ''}${covered ? ' covered' : ''}`
           )
-        }
       }
       await check(
-        'clicking a row opens its full card above the chat, with Open session, the name link, the primary button and Skip',
-        allCards,
-        `missing: ${missing.join(',')}`
+        'every card shows its session name in full, with no button over it',
+        badTitle.length === 0,
+        badTitle.join(' | ')
       )
-      await click($('[data-chief-detail-close]'))
-      await until(() => !$('[data-chief-detail]'), 2000)
-      await check('the card panel closes', !$('[data-chief-detail]'))
-      // The ⋯ menu: Edit, Skip, See changes, Open session (a ship proposal has all four).
-      const shipRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="ship"]')
-      await click(shipRow?.querySelector('.overflow-menu-button'))
-      await until(() => Boolean(byText('.overflow-menu-item', 'Open session')), 1500)
-      const menuItems = $$<HTMLElement>('.overflow-menu-item').map((b) => b.textContent?.trim())
+      {
+        const headEl = $('[data-sidebar-section="chief-waiting"] .projects-rail-title')
+        const headLeft = rect(headEl).left
+        const lefts = cards.map((c) => rect(c).left)
+        const ctxBelow = cards.every((c) => {
+          const t = c.querySelector('.chief-card-title')
+          const x = c.querySelector('.chief-message-time')
+          return !x || rect(x).top >= rect(t).bottom - 1
+        })
+        await check(
+          'section caption and cards share one left edge (within 1px), and the context sits under the name',
+          Boolean(headEl) &&
+            cards.length > 0 &&
+            lefts.every((l) => Math.abs(l - headLeft) <= 1) &&
+            ctxBelow,
+          `caption ${headLeft}, cards ${lefts.join(',')}, context below ${ctxBelow}`
+        )
+        const c0 = cards[0]
+        const fs = (el: Element | null): string => {
+          const cs = getComputedStyle(el ?? document.body)
+          return `${cs.fontSize}/${cs.fontWeight}`
+        }
+        const lv = [
+          fs(c0.querySelector('.chief-card-title')),
+          fs(c0.querySelector('.chief-message-time')),
+          fs(c0.querySelector('.chief-quote'))
+        ]
+        await check(
+          'three text levels in a card: name 13px/600, context 12px, quote 13px regular',
+          lv[0] === '13px/600' && lv[1].startsWith('12px/') && lv[2] === '13px/400',
+          lv.join(' ')
+        )
+      }
       await check(
-        'the ⋯ menu on a row has Edit, Skip, See changes and Open session',
-        ['Edit', 'Skip', 'See changes', 'Open session'].every((l) => menuItems.includes(l)),
-        menuItems.join(',')
+        'every card has its words in a quote block, in a bordered box',
+        cards.every(
+          (c) =>
+            Boolean(c.querySelector('.chief-quote')) &&
+            getComputedStyle(c).borderTopWidth === '1px' &&
+            parseFloat(getComputedStyle(c).borderRadius) >= 9
+        ),
+        cards.map((c) => (c.querySelector('.chief-quote') ? 'q' : 'none')).join(',')
       )
-      // Edit from the menu opens the card with its text box.
-      await click(byText('.overflow-menu-item', 'Edit'))
-      await until(() => Boolean($('[data-chief-detail] [data-chief-proposal-edit]')), 2000)
+      const badRow: string[] = []
+      for (const c of cards) {
+        const btns = [...c.querySelectorAll<HTMLElement>('.chief-actions .cr-button')]
+        const tops = btns.map((b) => Math.round(rect(b).top))
+        const textBottom = Math.max(
+          ...[...c.querySelectorAll('.chief-quote, .chief-reason, .chief-quote-more')].map(
+            (e) => rect(e).bottom
+          )
+        )
+        const oneRow = btns.length >= 3 && tops.every((x) => Math.abs(x - tops[0]) <= 1)
+        const below = btns.every((b) => rect(b).top >= textBottom - 1)
+        const inside = btns.every((b) => rect(b).right <= rect(c).right - 8)
+        if (!oneRow || !below || !inside)
+          badRow.push(
+            `${c.getAttribute('data-chief-action')}[${tops.join('/')} ${oneRow} ${below} ${inside}]`
+          )
+      }
       await check(
-        'Edit in the menu opens the card with the text ready to change',
-        Boolean($('[data-chief-detail] [data-chief-proposal-edit]')) &&
-          Boolean($('[data-chief-detail] [data-chief-proposal-save]'))
+        'each card has one row of buttons below its text, inside the card',
+        badRow.length === 0,
+        badRow.join(' | ')
       )
-      await click(byText('[data-chief-detail] button', 'Cancel'))
-      await click($('[data-chief-detail-close]'))
-      // Skip from the menu on a row removes it.
-      const skipRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="clean-up"]')
-      const skipId = skipRow?.getAttribute('data-chief-proposal-row')
-      await click(skipRow?.querySelector('.overflow-menu-button'))
-      await until(() => Boolean(byText('.overflow-menu-item', 'Skip')), 1500)
-      await click(byText('.overflow-menu-item', 'Skip'))
+      const wide = cards.filter((c) => {
+        const cr = rect(c)
+        return (
+          c.scrollWidth > c.clientWidth + 1 ||
+          [...c.querySelectorAll('*')].some((e) => rect(e).right > cr.right + 1)
+        )
+      })
       await check(
-        'Skip in the menu removes the row',
+        'no card overflows sideways, whatever the draft holds',
+        wide.length === 0,
+        wide.map((c) => c.getAttribute('data-chief-action')).join(',')
+      )
+      const startCard = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="start"]')
+      const quoteText = startCard?.querySelector('.chief-quote')?.textContent ?? ''
+      await check(
+        'a web address in a draft is short link text, not the raw run of characters',
+        Boolean(startCard?.querySelector('[data-chief-quote-link]')) &&
+          !/https?:\/\//.test(quoteText) &&
+          /slack\.com/.test(quoteText),
+        quoteText.slice(0, 100)
+      )
+      const more = startCard?.querySelector<HTMLElement>('[data-chief-quote-more]') ?? null
+      const qh = rect(startCard?.querySelector('.chief-quote') ?? null).height
+      await check(
+        'a long draft stops at four lines with a …more that opens it',
+        Boolean(more) && qh <= 4 * 21 + 8,
+        `${Math.round(qh)}px, more ${Boolean(more)}`
+      )
+      await click(more)
+      await check(
+        '…more shows the whole draft',
+        await until(
+          () => rect(startCard?.querySelector('.chief-quote') ?? null).height > qh + 10,
+          1500
+        )
+      )
+      await click(startCard?.querySelector('[data-chief-quote-more]') ?? null)
+      // Every action is on the card: in the row, or in the ⋯ at its end.
+      const reach = async (c: HTMLElement, label: string): Promise<boolean> => {
+        const inRow = [...c.querySelectorAll('button')].some((b) => b.textContent?.trim() === label)
+        if (inRow) return true
+        const menu = c.querySelector('.overflow-menu-button')
+        if (!menu) return false
+        await click(menu)
+        await until(() => Boolean(byText('.overflow-menu-item', label)), 1000)
+        const found = Boolean(byText('.overflow-menu-item', label))
+        await key('Escape')
+        return found
+      }
+      const shipCard = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="ship"]')
+      const reachable: string[] = []
+      for (const l of ['Ship', 'Edit', 'Skip', 'Review first', 'Open session'])
+        if (shipCard && !(await reach(shipCard, l))) reachable.push(l)
+      await check(
+        'a ship card has Ship, Edit, Skip, See changes and Open session on it',
+        reachable.length === 0 && Boolean(shipCard),
+        `missing: ${reachable.join(',')}`
+      )
+      const nudgeCard = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="nudge"]')
+      await check(
+        'a nudge card has Close session and Open session on it',
+        Boolean(nudgeCard) &&
+          (await reach(nudgeCard as HTMLElement, 'Close session')) &&
+          (await reach(nudgeCard as HTMLElement, 'Open session'))
+      )
+      await check(
+        'every card with a session has its name as a link that opens it',
+        cards
+          .filter((c) => c.getAttribute('data-chief-action') !== 'start')
+          .every((c) => Boolean(c.querySelector('[data-chief-title-link]')))
+      )
+      // Edit opens the draft in the card itself.
+      await click(shipCard?.querySelector('[data-chief-proposal-edit-open]') ?? null)
+      await until(() => Boolean(shipCard?.querySelector('[data-chief-proposal-edit]')), 2000)
+      await check(
+        'Edit opens the draft in a box inside the card, with Save and Cancel',
+        Boolean(shipCard?.querySelector('[data-chief-proposal-edit]')) &&
+          Boolean(shipCard?.querySelector('[data-chief-proposal-save]')) &&
+          !$('[data-chief-detail]'),
+        shipCard?.textContent?.slice(0, 80) ?? 'no card'
+      )
+      await click(byText('[data-chief-proposal-row] button', 'Cancel'))
+      // Skip on a card removes it.
+      const skipCard = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="clean-up"]')
+      const skipId = skipCard?.getAttribute('data-chief-proposal-row')
+      await click(skipCard?.querySelector('[data-chief-skip]') ?? null)
+      await check(
+        'Skip on a card removes it',
         await until(() => !$(`[data-chief-proposal-row="${skipId}"]`), 3000),
         String(skipId)
       )
-      // The primary action works from the row: Send delivers to the session and the row goes.
-      const sendRow = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="send"]')
-      const sendId = sendRow?.getAttribute('data-chief-proposal-row')
+      // The primary action works from the card: Send delivers to the session and the card goes.
+      const sendCard = $<HTMLElement>('[data-chief-proposal-row][data-chief-action="send"]')
+      const sendId = sendCard?.getAttribute('data-chief-proposal-row')
       await api.invoke('dev:fake-claude', 'fixture-rec-working', true)
-      await click(sendRow?.querySelector('[data-chief-srow-primary]'))
+      await click(sendCard?.querySelector('[data-chief-approve]') ?? null)
       await check(
-        'the primary button on a row does the action: the row leaves',
+        'the primary button on a card does the action: the card leaves',
         await until(() => !$(`[data-chief-proposal-row="${sendId}"]`), 6000),
         `${sendId}: ${$(`[data-chief-proposal-row="${sendId}"]`)?.textContent ?? 'gone'}`
       )
@@ -431,7 +493,7 @@ export function sessionCoordinator(h: Harness): Section {
       await check(
         'a send to a stopped session says it could not deliver, why, and offers Resume',
         stopped.state === 'failed' &&
-          /not running/.test(stopped.reason ?? '') &&
+          /session stopped/.test(stopped.reason ?? '') &&
           stopped.canResume === true,
         JSON.stringify(stopped)
       )
@@ -442,35 +504,67 @@ export function sessionCoordinator(h: Harness): Section {
         sent.state === 'delivered' || sent.state === 'replied',
         JSON.stringify(sent)
       )
-      const thread = (): HTMLElement | null => $('[data-chief-delivery="fixture-rec-done"]')
       await ctx.goTo('chief')
-      // The sidebar row opens the thread in the main area.
+      // The sidebar card shows the reply in its quote, with Reply and Open session.
       await until(() => Boolean($('[data-chief-thread-row="fixture-rec-done"]')), 20000)
-      await click($('[data-chief-thread-row="fixture-rec-done"] .chief-srow-main'))
-      await until(() => /Fixture heard: say hello/.test(thread()?.textContent ?? ''), 20000)
-      await check(
-        'its reply comes back inside the thread, folded, with Open session',
-        /Fixture heard: say hello/.test(thread()?.textContent ?? '') &&
-          Boolean(thread()?.querySelector('[data-chief-reply] [data-chief-open-session]')) &&
-          Boolean(thread()?.querySelector('[data-chief-thread-input]')),
-        thread()?.textContent?.slice(0, 200) ?? 'no thread'
+      const threadCard = (id: string): HTMLElement | null => $(`[data-chief-thread-row="${id}"]`)
+      await until(
+        () => /Fixture heard: say hello/.test(threadCard('fixture-rec-done')?.textContent ?? ''),
+        20000
       )
-      // Thread rows: a failed send offers Resume and send on the row; ⋯ has Open session.
-      const stoppedRow = $<HTMLElement>('[data-chief-thread-row="fixture-rec-stopped"]')
       await check(
-        'a failed thread row has Resume and send as its primary button',
-        /Resume and send/.test(
-          stoppedRow?.querySelector('[data-chief-srow-primary]')?.textContent ?? ''
-        ),
-        stoppedRow?.textContent ?? 'no row'
+        'its reply comes back on the thread card, with Reply and Open session',
+        /Fixture heard: say hello/.test(threadCard('fixture-rec-done')?.textContent ?? '') &&
+          Boolean(threadCard('fixture-rec-done')?.querySelector('[data-chief-thread-reply]')) &&
+          Boolean(threadCard('fixture-rec-done')?.querySelector('.chief-quote')),
+        threadCard('fixture-rec-done')?.textContent?.slice(0, 200) ?? 'no card'
       )
-      await click(stoppedRow?.querySelector('.overflow-menu-button'))
-      await until(() => Boolean(byText('.overflow-menu-item', 'Open session')), 1500)
+      await click(
+        threadCard('fixture-rec-done')?.querySelector('[data-chief-thread-reply]') ?? null
+      )
+      await until(() => Boolean($('[data-chief-thread-input]')), 1500)
       await check(
-        'a thread row ⋯ menu has Open session',
-        Boolean(byText('.overflow-menu-item', 'Open session'))
+        'Reply opens a box inside the thread card',
+        Boolean(threadCard('fixture-rec-done')?.querySelector('[data-chief-thread-input]'))
       )
-      await key('Escape')
+      await click(byText('[data-chief-thread-row] button', 'Cancel'))
+      const stoppedRow = threadCard('fixture-rec-stopped')
+      await check(
+        'a failed thread card has Resume and send as its primary button',
+        /Resume and send/.test(stoppedRow?.querySelector('.cr-button--filled')?.textContent ?? ''),
+        stoppedRow?.textContent ?? 'no card'
+      )
+      await check(
+        'a thread card has Open session',
+        (Boolean(stoppedRow) &&
+          [...stoppedRow!.querySelectorAll('button')].some(
+            (b) => b.textContent?.trim() === 'Open session'
+          )) ||
+          Boolean(stoppedRow?.querySelector('.overflow-menu-button'))
+      )
+      // A thread whose session no longer exists is one quiet row with a Dismiss ×.
+      await api.invoke('delivery:send', 'no-such-session', 'hello?')
+      await until(() => threadCard('no-such-session')?.hasAttribute('data-dead') === true, 6000)
+      const goneRow = threadCard('no-such-session')
+      const goneButtons = [...(goneRow?.querySelectorAll('button') ?? [])].map(
+        (x) => x.getAttribute('aria-label') ?? x.textContent?.trim() ?? ''
+      )
+      await check(
+        'a thread with a deleted session is one dimmed row: "Undeliverable: session deleted", no quote, only Dismiss',
+        Boolean(goneRow) &&
+          /Deleted session/.test(goneRow?.textContent ?? '') &&
+          /Undeliverable: session deleted/.test(goneRow?.textContent ?? '') &&
+          !goneRow?.querySelector('.chief-quote') &&
+          goneButtons.length === 1 &&
+          goneButtons[0] === 'Dismiss' &&
+          rect(goneRow).height < 60,
+        `${goneRow?.textContent ?? 'no row'} | ${goneButtons.join(',')}`
+      )
+      await click(goneRow?.querySelector('[data-chief-thread-dismiss]') ?? null)
+      await check(
+        'Dismiss removes that thread',
+        await until(() => !threadCard('no-such-session'), 3000)
+      )
       await api.invoke('dev:fake-claude', 'fixture-rec-done', false)
 
       // One chief everywhere: the docked/⌘K ask goes to the same session.

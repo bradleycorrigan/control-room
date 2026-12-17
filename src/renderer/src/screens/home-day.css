@@ -36,6 +36,16 @@
   min-width: 0;
 }
 
+.day-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.day-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
 .day-title {
   margin: 0;
   font-family: var(--font-headline);
@@ -239,9 +249,11 @@
   background: none;
 }
 /* The add row shares the rows' grid: same icon column, text start and height.
-   Focus is a row highlight and a caret, with no box of its own. */
+   Focus is just the caret: no fill, so it never merges with a highlighted row
+   above it into one block. */
+.day-line--new:hover,
 .day-line--new:focus-within {
-  background: var(--surface);
+  background: none;
 }
 .day-line .day-input,
 .day-line .day-input:focus,
@@ -469,12 +481,11 @@
   color: var(--text-muted);
 }
 .day-notes-edit-hint {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-8);
+  display: block;
+  margin-top: var(--space-8);
   font-size: var(--text-caption-size);
   color: var(--text-muted);
-  opacity: 0;
+  opacity: 0.55;
   pointer-events: none;
 }
 .day-notes-read:hover .day-notes-edit-hint,

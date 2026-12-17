@@ -10,6 +10,7 @@ import { useChiefUi } from '../state/useChief'
 import { promptAnswers } from './chiefPrompts'
 import type { PendingPrompt } from '../../../main/engine/prompts'
 import HomeNotes from './HomeNotes'
+import { keysFree } from '../lib/keysFree'
 import './home-terminal.css'
 
 /** One line of today's list with what the terminal draws from it. */
@@ -28,16 +29,6 @@ export interface TermActions {
   /** Opens the ticket, or makes one. */
   ticket: (row: TermRow) => void
   copy: (anchor: HTMLElement) => void
-}
-
-/** Keys are for Home, not for a text box, a menu or a dialog. */
-function keysFree(e: KeyboardEvent): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return false
-  const t = e.target as HTMLElement | null
-  if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return false
-  return !document.querySelector(
-    '[role="dialog"]:not([data-chief-panel="docked"]), [role="menu"], [role="listbox"]'
-  )
 }
 
 /** One window key listener that always calls the newest handler. */
@@ -103,6 +94,8 @@ interface TermDayProps {
   onActivate: () => void
   /** Hands the keys to the chief side; absent when there is no chief beside the day. */
   onGoChief?: () => void
+  /** Day stepping controls, drawn in the header row. */
+  nav?: React.ReactNode
 }
 
 /**
@@ -194,6 +187,7 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
         <span className="term-rule" data-term-header>
           {termHeader(date, cols).replace('[c] copy for standup', '')}
         </span>
+        {props.nav}
         <button
           type="button"
           className="term-key-button"

@@ -26,8 +26,7 @@ import {
   usePullRequest
 } from '../state/usePullRequest'
 import type { PushToast } from '../state/useToasts'
-import { GitHubGlyph } from '../screens/backlogGlyphs'
-import { MenuItems, type MenuItem } from './MenuItems'
+import { MenuItems } from './MenuItems'
 import MarkdownText from './MarkdownText'
 import { Button, Icon, IconButton, Popover, Skeleton, useConfirm } from './primitives'
 import './pr-card.css'
@@ -102,6 +101,17 @@ function useCardTicket(
   return { key, issue, reviewStatus }
 }
 
+/** A step's number, which gives way to a tick once the step is done. */
+function StepBadge({ n, done }: { n: number; done: boolean }): React.JSX.Element {
+  return done ? (
+    <span className="pr-card-step-badge pr-card-step-badge--done" role="img" aria-label="Done">
+      <Icon name="Check" size={11} strokeWidth={2.25} />
+    </span>
+  ) : (
+    <span className="pr-card-step-badge">{n}</span>
+  )
+}
+
 const MERGE_WORDS: Record<MergeMethod, string> = {
   squash: 'Squash and merge',
   merge: 'Merge',
@@ -155,9 +165,10 @@ export default function PrCard({
   const checks = snap.details?.checks ?? []
   const reviewers = snap.details?.reviewers ?? []
   const failedChecks = checks.filter((c) => c.state === 'failed')
-  const [checksOpen, setChecksOpen] = useState<boolean | null>(null)
+  // Failed and running checks always show as rows; the passed ones fold into the summary.
+  const [passedOpen, setPassedOpen] = useState(false)
   const [reviewersOpen, setReviewersOpen] = useState(false)
-  const showChecks = checksOpen ?? failedChecks.length > 0
+  const shownChecks = checks.filter((c) => passedOpen || c.state !== 'passed')
   const [logs, setLogs] = useState<Record<string, { log?: string; error?: string }>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -174,6 +185,7 @@ export default function PrCard({
   const [bodyOpen, setBodyOpen] = useState(false)
   const ticket = useCardTicket(sessionId, pr.title, givenTicket, true)
   const [ticketBusy, setTicketBusy] = useState(false)
+  const [movedTo, setMovedTo] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
 
   const loadLog = async (check: PrCheck): Promise<string | null> => {
@@ -267,6 +279,7 @@ export default function PrCard({
     const r = await moveJiraIssue(ticket.key, ticket.reviewStatus)
     setTicketBusy(false)
     if (!r.ok) return setError(`Jira: ${r.error}`)
+    setMovedTo(ticket.reviewStatus)
     pushToast?.(`Moved ${ticket.key} to ${ticket.reviewStatus}.`)
   }
   const sendNote = async (): Promise<void> => {
@@ -280,27 +293,6 @@ export default function PrCard({
     setNote(null)
     pushToast?.(`Added a note to ${ticket.key}.`)
   }
-  const ticketItems: MenuItem[] = !ticket.key
-    ? []
-    : [
-        ...(ticket.reviewStatus && ticket.issue?.status !== ticket.reviewStatus
-          ? [
-              {
-                label: `Move ticket to ${ticket.reviewStatus}`,
-                icon: 'ArrowRight' as const,
-                group: 'ticket',
-                onClick: () => void moveTicket()
-              }
-            ]
-          : []),
-        {
-          label: 'Add a Jira note',
-          icon: 'StickyNote' as const,
-          group: 'ticket',
-          onClick: () => setNote(`PR ready for review: ${pr.url}`)
-        }
-      ]
-
   const copySlack = async (): Promise<void> => {
     try {
       // The way review requests go out in Slack: the title, then the changes link.
@@ -325,14 +317,15 @@ export default function PrCard({
   const waitingLine = !open
     ? null
     : isDraft
-      ? 'This is a draft.'
+      ? 'Draft'
       : chips && chips.failed === 0 && chips.checks.some((c) => /running/.test(c.label))
-        ? 'Waiting on checks to finish.'
+        ? 'Waiting: checks'
         : snap.status?.blocked && !failedChecks.length
           ? snap.status.blocked
           : waitingOn.length > 0
-            ? `Waiting on a review from ${waitingOn.map((r) => person(r.login)).join(' and ')}.`
-            : 'Waiting on a review.'
+            ? `Waiting: review from ${waitingOn.map((r) => person(r.login)).join(' and ')}`
+            : 'Waiting: review'
+  const hasMain = open && (isDraft || failedChecks.length > 0 || canMerge)
   const mainButton = ((): React.ReactNode => {
     if (!open) return null
     if (isDraft)
@@ -340,6 +333,7 @@ export default function PrCard({
         <Button
           variant="filled"
           size="compact"
+          data-popover-initial
           disabled={busy !== null}
           onClick={() => void finish('ready')}
         >
@@ -351,6 +345,7 @@ export default function PrCard({
         <Button
           variant="filled"
           size="compact"
+          data-popover-initial
           data-pr-main="fix"
           disabled={busy !== null}
           onClick={() => void askFix()}
@@ -364,6 +359,7 @@ export default function PrCard({
         <Button
           variant="filled"
           size="compact"
+          data-popover-initial
           data-pr-main="merge"
           disabled={busy !== null}
           onClick={() => void doMerge()}
@@ -392,6 +388,36 @@ export default function PrCard({
           ? 'draft'
           : 'open'
 
+  const commits = snap.details?.commits ?? null
+  const additions = snap.details?.additions ?? null
+  const deletions = snap.details?.deletions ?? null
+  const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+  const changeLine = [
+    commits !== null ? plural(commits, 'commit') : null,
+    files !== null
+      ? `${plural(files, 'file')}${additions !== null && deletions !== null ? `, +${additions} \u2212${deletions}` : ''}`
+      : null
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  // A step is done when there is nothing left to do in it.
+  const isMerged = stateWord === 'merged'
+  const prDone = isMerged || (open && !isDraft && approved && green)
+  const ticketStatus = movedTo ?? ticket.issue?.status ?? null
+  const ticketInReview = Boolean(ticketStatus && /review|done/i.test(ticketStatus))
+  const canMove = Boolean(ticket.key && ticket.reviewStatus && ticketStatus !== ticket.reviewStatus)
+  // The filled button belongs to the step that is next.
+  const ticketPrimary = canMove && !hasMain && open
+  const statusTone =
+    chips && chips.failed > 0
+      ? 'bad'
+      : chips?.checks.some((c) => /running/.test(c.label))
+        ? 'pending'
+        : chips?.checks.length
+          ? 'ok'
+          : 'neutral'
+
   return (
     <section
       className={`pr-card${bare ? ' pr-card--bare' : ''}`}
@@ -400,20 +426,23 @@ export default function PrCard({
     >
       {confirmNode}
       <header className="pr-card-head">
-        <Icon name="GitPullRequest" size={16} className="pr-card-icon" />
         <a
           className="pr-card-title"
-          href={pr.url}
+          role="link"
+          tabIndex={-1}
           onClick={(e) => {
             e.preventDefault()
             void openExternal(pr.url)
           }}
         >
-          <span className="pr-card-number">{name}</span> {pr.title ?? ''}
+          <span className="pr-card-number">#{pr.number}</span> {pr.title ?? ''}
         </a>
-        <span className="pr-card-state cr-tag" data-pr-state={stateWord}>
-          {stateWord}
-        </span>
+        <div className="pr-card-sub">
+          <span className="pr-card-state" data-pr-state={stateWord}>
+            {stateWord}
+          </span>
+          {repoName && <span className="pr-card-repo">{repoName}</span>}
+        </div>
       </header>
 
       {body && (
@@ -435,296 +464,356 @@ export default function PrCard({
         </div>
       )}
 
-      {(files !== null || ticket.key) && (
-        <div className="pr-card-meta" data-pr-meta>
-          {files !== null && (
-            <span className="pr-card-files" data-pr-files>
-              {files} file{files === 1 ? '' : 's'} changed
-            </span>
-          )}
-          {files !== null && onSeeChanges && (
-            <Button variant="ghost" size="compact" data-pr-see-changes onClick={onSeeChanges}>
-              See changes
-            </Button>
-          )}
-          {ticket.key &&
-            (ticket.issue ? (
-              <button
-                type="button"
-                className="pr-card-ticket"
-                data-pr-ticket={ticket.key}
-                title={ticket.issue.summary}
-                onClick={() => void openExternal(ticket.issue!.url)}
-              >
-                {ticket.key}
-                <span className="pr-card-ticket-status">{ticket.issue.status.toLowerCase()}</span>
-              </button>
-            ) : (
-              <span className="pr-card-ticket" data-pr-ticket={ticket.key}>
-                {ticket.key}
-              </span>
-            ))}
-        </div>
-      )}
+      <ol className="pr-card-steps">
+        {changeLine && (
+          <li className="pr-card-step" data-pr-step="commits">
+            <StepBadge n={1} done />
+            <div className="pr-card-step-main">
+              <h3 className="pr-card-step-title">Commits</h3>
+              <div className="pr-card-step-row">
+                <span className="pr-card-fact" data-pr-files>
+                  {changeLine}
+                </span>
+                {onSeeChanges && (
+                  <Button variant="ghost" size="compact" data-pr-see-changes onClick={onSeeChanges}>
+                    See changes
+                  </Button>
+                )}
+              </div>
+            </div>
+          </li>
+        )}
 
-      {open && (
-        <div className="pr-card-status" data-pr-status>
-          {!snap.loaded && !chips && <Skeleton shape="row" height={18} width={220} />}
-          {snap.loaded && !chips && snap.error && (
-            <span className="pr-card-muted" data-pr-error>
-              {snap.error}
-            </span>
-          )}
-          {chips && (
-            <>
-              {chips.checks.length > 0 && (
-                <button
-                  type="button"
-                  className="pr-card-part"
-                  data-pr-part="checks"
-                  aria-expanded={showChecks}
-                  onClick={() => setChecksOpen(!showChecks)}
-                >
-                  {chips.checks.map((c, i) => (
-                    <span key={c.label} className={`pr-card-part-word pr-card-tone--${c.tone}`}>
-                      {i > 0 && <span className="pr-card-sep">·</span>}
-                      {c.label.replace(/^(\d+) (failed|passed|running)$/, (_m, n, w) =>
-                        w === 'failed' ? `${n} check${n === '1' ? '' : 's'} failed` : `${n} ${w}`
-                      )}
-                    </span>
-                  ))}
-                </button>
-              )}
-              {chips.review && (
-                <>
-                  <span className="pr-card-sep">·</span>
-                  <button
-                    type="button"
-                    className={`pr-card-part pr-card-tone--${chips.review.tone}`}
-                    data-pr-part="review"
-                    aria-expanded={reviewersOpen}
-                    onClick={() => setReviewersOpen((v) => !v)}
-                  >
-                    {chips.review.label.toLowerCase()}
-                  </button>
-                </>
-              )}
-              {reviewers.length > 0 && (
-                <>
-                  <span className="pr-card-sep">·</span>
-                  {reviewers.map((r, i) => (
-                    <button
-                      key={r.login}
-                      type="button"
-                      className="pr-card-part"
-                      data-pr-part="person"
-                      title={`${person(r.login)} ${REVIEWER_WORDS[r.state]}`}
-                      onClick={() => void openExternal(`https://github.com/${r.login}`)}
-                    >
-                      {person(r.login)}
-                      {i < reviewers.length - 1 ? ',' : ''}
-                    </button>
-                  ))}
-                </>
-              )}
-              {chips.merge && chips.merge.tone === 'bad' && (
-                <>
-                  <span className="pr-card-sep">·</span>
-                  <span className="pr-card-tone--bad">{chips.merge.label.toLowerCase()}</span>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {open && showChecks && checks.length > 0 && (
-        <ul className="pr-card-checks" data-pr-checks aria-label="Checks">
-          {[...checks]
-            .sort((a, b) => Number(b.state === 'failed') - Number(a.state === 'failed'))
-            .map((c) => {
-              const l = logs[c.name]
-              return (
-                <li key={c.name} className="pr-card-check" data-pr-check={c.state}>
-                  <button
-                    type="button"
-                    className="pr-card-check-row cr-list-row"
-                    disabled={c.state !== 'failed'}
-                    aria-expanded={c.state === 'failed' ? Boolean(l) : undefined}
-                    onClick={() => toggleCheck(c)}
-                  >
-                    <span className={`pr-card-dot pr-card-dot--${c.state}`} aria-hidden="true" />
-                    <span className="pr-card-check-name cr-list-row__title">{c.name}</span>
-                    <span className="pr-card-check-word">
-                      {c.state === 'passed'
-                        ? 'passed'
-                        : c.state === 'failed'
-                          ? 'failed'
-                          : 'running'}
-                    </span>
-                    <span className="pr-card-check-time cr-list-row__fact">
-                      {duration(c.durationMs)}
-                    </span>
-                  </button>
-                  {c.state === 'failed' && l && (
-                    <div className="pr-card-log" data-pr-log>
-                      {l.error ? (
-                        <p className="pr-card-muted">{l.error}</p>
-                      ) : (
-                        <pre className="pr-card-log-text">{l.log}</pre>
-                      )}
-                      {c.url && (
-                        <Button
-                          variant="ghost"
-                          size="compact"
-                          onClick={() => void openExternal(c.url!)}
+        <li className="pr-card-step" data-pr-step="pr">
+          <StepBadge n={changeLine ? 2 : 1} done={prDone} />
+          <div className="pr-card-step-main">
+            <h3 className="pr-card-step-title">Pull request</h3>
+            {open && (
+              <div className="pr-card-status" data-pr-status>
+                {!snap.loaded && !chips && <Skeleton shape="row" height={18} width={220} />}
+                {snap.loaded && !chips && snap.error && (
+                  <span className="pr-card-muted" data-pr-error>
+                    {snap.error}
+                  </span>
+                )}
+                {chips && (
+                  <>
+                    {chips.checks.length > 0 && (
+                      <span
+                        className={`pr-card-dot pr-card-dot--${statusTone === 'ok' ? 'passed' : statusTone === 'bad' ? 'failed' : 'running'}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {chips.checks.length > 0 && (
+                      <button
+                        type="button"
+                        className="pr-card-part"
+                        data-pr-part="checks"
+                        aria-expanded={passedOpen}
+                        onClick={() => setPassedOpen((v) => !v)}
+                      >
+                        {chips.checks.map((c, i) => (
+                          <span
+                            key={c.label}
+                            className={`pr-card-part-word pr-card-tone--${c.tone}`}
+                          >
+                            {i > 0 && <span className="pr-card-sep">·</span>}
+                            {c.label.replace(/^(\d+) (failed|passed|running)$/, (_m, n, w) =>
+                              w === 'failed'
+                                ? `${n} check${n === '1' ? '' : 's'} failed`
+                                : `${n} ${w}`
+                            )}
+                          </span>
+                        ))}
+                      </button>
+                    )}
+                    {chips.review && (
+                      <>
+                        {chips.checks.length > 0 && <span className="pr-card-sep">·</span>}
+                        <button
+                          type="button"
+                          className={`pr-card-part pr-card-tone--${chips.review.tone}`}
+                          data-pr-part="review"
+                          aria-expanded={reviewersOpen}
+                          onClick={() => setReviewersOpen((v) => !v)}
                         >
-                          Open the run on GitHub
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-        </ul>
-      )}
+                          {chips.review.label.toLowerCase()}
+                        </button>
+                      </>
+                    )}
+                    {reviewers.length > 0 && (
+                      <>
+                        <span className="pr-card-sep">·</span>
+                        {reviewers.map((r, i) => (
+                          <button
+                            key={r.login}
+                            type="button"
+                            className="pr-card-part"
+                            data-pr-part="person"
+                            title={`${person(r.login)} ${REVIEWER_WORDS[r.state]}`}
+                            onClick={() => void openExternal(`https://github.com/${r.login}`)}
+                          >
+                            {person(r.login)}
+                            {i < reviewers.length - 1 ? ',' : ''}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    {chips.merge && chips.merge.tone === 'bad' && (
+                      <>
+                        <span className="pr-card-sep">·</span>
+                        <span className="pr-card-tone--bad">{chips.merge.label.toLowerCase()}</span>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
-      {open && reviewersOpen && (
-        <ul className="pr-card-reviewers" data-pr-reviewers aria-label="Reviewers">
-          {reviewers.length === 0 && (
-            <li className="pr-card-muted">Nobody has been asked to review yet.</li>
-          )}
-          {reviewers.map((r) => (
-            <li key={r.login} className="pr-card-reviewer">
-              <span className="cr-list-row__title">{person(r.login)}</span>
-              <span className="pr-card-check-word">{REVIEWER_WORDS[r.state]}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+            {open && shownChecks.length > 0 && (
+              <ul className="pr-card-checks" data-pr-checks aria-label="Checks">
+                {[...shownChecks]
+                  .sort((a, b) => Number(b.state === 'failed') - Number(a.state === 'failed'))
+                  .map((c) => {
+                    const l = logs[c.name]
+                    return (
+                      <li key={c.name} className="pr-card-check" data-pr-check={c.state}>
+                        <button
+                          type="button"
+                          className="pr-card-check-row cr-list-row"
+                          disabled={c.state !== 'failed'}
+                          aria-expanded={c.state === 'failed' ? Boolean(l) : undefined}
+                          onClick={() => toggleCheck(c)}
+                        >
+                          <span
+                            className={`pr-card-dot pr-card-dot--${c.state}`}
+                            aria-hidden="true"
+                          />
+                          <span className="pr-card-check-name cr-list-row__title">{c.name}</span>
+                          <span className="pr-card-check-word">
+                            {c.state === 'passed'
+                              ? 'passed'
+                              : c.state === 'failed'
+                                ? 'failed'
+                                : 'running'}
+                          </span>
+                          <span className="pr-card-check-time cr-list-row__fact">
+                            {duration(c.durationMs)}
+                          </span>
+                        </button>
+                        {c.state === 'failed' && l && (
+                          <div className="pr-card-log" data-pr-log>
+                            {l.error ? (
+                              <p className="pr-card-muted">{l.error}</p>
+                            ) : (
+                              <pre className="pr-card-log-text">{l.log}</pre>
+                            )}
+                            {c.url && (
+                              <Button
+                                variant="ghost"
+                                size="compact"
+                                onClick={() => void openExternal(c.url!)}
+                              >
+                                Open the run on GitHub
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
+              </ul>
+            )}
 
-      <div className="pr-card-actions">
-        {mainButton}
-        {merged && onCleanUp && (
-          <Button
-            variant="filled"
-            size="compact"
-            data-pr-cleanup
-            onClick={() => onCleanUp(sessionId)}
-          >
-            Clean up
-          </Button>
-        )}
-        <span className="pr-card-spacer" />
-        <Button variant="outlined" size="compact" onClick={() => void openExternal(pr.url)}>
-          <GitHubGlyph size={13} />
-          Open on GitHub
-        </Button>
-        <Button variant="outlined" size="compact" data-pr-slack onClick={() => void copySlack()}>
-          <Icon name="Copy" size={13} />
-          Copy Slack message
-        </Button>
-        {open && (
-          <div ref={moreRef} className="pr-card-more">
-            <IconButton
-              icon="MoreHorizontal"
-              label="More pull request actions"
-              size={28}
-              variant="ghost"
-              onClick={() => setMoreOpen((v) => !v)}
-            />
-            <Popover
-              open={moreOpen}
-              onClose={() => setMoreOpen(false)}
-              anchorRef={moreRef}
-              placement="bottom-end"
-              aria-label="Pull request actions"
-            >
-              <MenuItems
-                onPicked={() => setMoreOpen(false)}
-                items={[
-                  ...ticketItems,
-                  ...(isDraft
-                    ? []
-                    : [
+            {open && reviewersOpen && (
+              <ul className="pr-card-reviewers" data-pr-reviewers aria-label="Reviewers">
+                {reviewers.length === 0 && (
+                  <li className="pr-card-muted">Nobody has been asked to review yet.</li>
+                )}
+                {reviewers.map((r) => (
+                  <li key={r.login} className="pr-card-reviewer">
+                    <span className="cr-list-row__title">{person(r.login)}</span>
+                    <span className="pr-card-check-word">{REVIEWER_WORDS[r.state]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="pr-card-actions">
+              {mainButton}
+              {merged && onCleanUp && (
+                <Button
+                  variant="filled"
+                  size="compact"
+                  data-pr-cleanup
+                  onClick={() => onCleanUp(sessionId)}
+                >
+                  Clean up
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="compact"
+                data-popover-initial={hasMain ? undefined : true}
+                onClick={() => void openExternal(pr.url)}
+              >
+                Open on GitHub
+              </Button>
+              <Button variant="ghost" size="compact" data-pr-slack onClick={() => void copySlack()}>
+                Copy Slack message
+              </Button>
+              {open && (
+                <div ref={moreRef} className="pr-card-more">
+                  <IconButton
+                    icon="MoreHorizontal"
+                    label="More pull request actions"
+                    size={28}
+                    variant="ghost"
+                    onClick={() => setMoreOpen((v) => !v)}
+                  />
+                  <Popover
+                    open={moreOpen}
+                    onClose={() => setMoreOpen(false)}
+                    anchorRef={moreRef}
+                    placement="bottom-end"
+                    aria-label="Pull request actions"
+                  >
+                    <MenuItems
+                      onPicked={() => setMoreOpen(false)}
+                      items={[
+                        ...(isDraft
+                          ? []
+                          : [
+                              {
+                                label: 'Convert to draft',
+                                icon: 'FilePen' as const,
+                                onClick: () => void finish('draft')
+                              }
+                            ]),
                         {
-                          label: 'Convert to draft',
-                          icon: 'FilePen' as const,
-                          onClick: () => void finish('draft')
+                          label: 'Close pull request',
+                          icon: 'CircleX' as const,
+                          danger: true,
+                          group: 'end',
+                          onClick: () => void finish('close')
                         }
-                      ]),
-                  {
-                    label: 'Close pull request',
-                    icon: 'CircleX' as const,
-                    danger: true,
-                    group: 'end',
-                    onClick: () => void finish('close')
-                  }
-                ]}
-              />
-            </Popover>
+                      ]}
+                    />
+                  </Popover>
+                </div>
+              )}
+            </div>
+            {draft !== null && (
+              <div className="pr-card-draft" data-pr-draft>
+                <textarea
+                  className="pr-card-draft-text"
+                  aria-label="Message to Claude"
+                  rows={6}
+                  autoFocus
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <div className="pr-card-draft-actions">
+                  <Button variant="ghost" size="compact" onClick={() => setDraft(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="filled"
+                    size="compact"
+                    data-pr-send
+                    disabled={busy !== null || !draft.trim()}
+                    onClick={() => void sendFix()}
+                  >
+                    {busy === 'send' ? 'Sending…' : 'Send to Claude'}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {merged && (
+              <p className="pr-card-muted" data-pr-merged>
+                {onCleanUp ? 'Clean up removes this session’s folder and branch.' : 'Merged.'}
+                {ticked ? ` Ticked “${ticked}” on today’s list.` : ''}
+              </p>
+            )}
           </div>
+        </li>
+
+        {ticket.key && (
+          <li className="pr-card-step" data-pr-step="ticket">
+            <StepBadge n={changeLine ? 3 : 2} done={ticketInReview} />
+            <div className="pr-card-step-main">
+              <h3 className="pr-card-step-title">Ticket</h3>
+              <div className="pr-card-step-row">
+                {ticket.issue ? (
+                  <button
+                    type="button"
+                    className="pr-card-ticket"
+                    data-pr-ticket={ticket.key}
+                    title={ticket.issue.summary}
+                    onClick={() => void openExternal(ticket.issue!.url)}
+                  >
+                    {ticket.key}
+                    <span className="pr-card-ticket-status">
+                      {(movedTo ?? ticket.issue.status).toLowerCase()}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="pr-card-ticket" data-pr-ticket={ticket.key}>
+                    {ticket.key}
+                  </span>
+                )}
+                {canMove && (
+                  <Button
+                    variant={ticketPrimary ? 'filled' : 'ghost'}
+                    size="compact"
+                    data-pr-ticket-move
+                    disabled={ticketBusy}
+                    onClick={() => void moveTicket()}
+                  >
+                    {`Move to ${ticket.reviewStatus}`}
+                  </Button>
+                )}
+                {open && (
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    data-pr-ticket-note
+                    onClick={() => setNote(`PR ready for review: ${pr.url}`)}
+                  >
+                    Add a Jira note
+                  </Button>
+                )}
+              </div>
+              {note !== null && (
+                <div className="pr-card-draft" data-pr-note>
+                  <textarea
+                    className="pr-card-draft-text"
+                    aria-label={`Note for ${ticket.key ?? 'the ticket'}`}
+                    rows={3}
+                    autoFocus
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <div className="pr-card-draft-actions">
+                    <Button variant="ghost" size="compact" onClick={() => setNote(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="filled"
+                      size="compact"
+                      data-pr-note-send
+                      disabled={ticketBusy || !note.trim()}
+                      onClick={() => void sendNote()}
+                    >
+                      {ticketBusy ? 'Adding…' : `Add note to ${ticket.key}`}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </li>
         )}
-      </div>
-      {draft !== null && (
-        <div className="pr-card-draft" data-pr-draft>
-          <textarea
-            className="pr-card-draft-text"
-            aria-label="Message to Claude"
-            rows={6}
-            autoFocus
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <div className="pr-card-draft-actions">
-            <Button variant="ghost" size="compact" onClick={() => setDraft(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="filled"
-              size="compact"
-              data-pr-send
-              disabled={busy !== null || !draft.trim()}
-              onClick={() => void sendFix()}
-            >
-              {busy === 'send' ? 'Sending…' : 'Send to Claude'}
-            </Button>
-          </div>
-        </div>
-      )}
-      {note !== null && (
-        <div className="pr-card-draft" data-pr-note>
-          <textarea
-            className="pr-card-draft-text"
-            aria-label={`Note for ${ticket.key ?? 'the ticket'}`}
-            rows={3}
-            autoFocus
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-          <div className="pr-card-draft-actions">
-            <Button variant="ghost" size="compact" onClick={() => setNote(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="filled"
-              size="compact"
-              data-pr-note-send
-              disabled={ticketBusy || !note.trim()}
-              onClick={() => void sendNote()}
-            >
-              {ticketBusy ? 'Adding…' : `Add note to ${ticket.key}`}
-            </Button>
-          </div>
-        </div>
-      )}
-      {merged && (
-        <p className="pr-card-muted" data-pr-merged>
-          {onCleanUp ? 'Clean up removes this session’s folder and branch.' : 'Merged.'}
-          {ticked ? ` Ticked “${ticked}” on today’s list.` : ''}
-        </p>
-      )}
+      </ol>
       {error && <p className="pr-card-error">{error}</p>}
     </section>
   )

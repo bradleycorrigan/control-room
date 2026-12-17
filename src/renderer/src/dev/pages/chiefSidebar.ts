@@ -34,17 +34,27 @@ export function chiefSidebar(h: Harness): Section {
       await api.invoke('dev:chief-reset')
       await ctx.goTo('chief')
       await until(() => Boolean($('[data-chief-screen]')), 4000)
-      await until(() => Boolean($('[data-sidebar-section="chief-waiting"]')), 4000)
+      await until(() => Boolean($('[data-sidebar] .chief-sidebar')), 4000)
       const column = $('[data-sidebar]')
+      const sections = column
+        ? [...column.querySelectorAll<HTMLElement>('[data-sidebar-section]')]
+        : []
       await check(
-        'the Chief tab draws its sections in the frame sidebar column, as Sessions does',
+        'the Chief tab draws its sidebar in the frame column, as Sessions does, with the resize handle',
         Boolean(column) &&
-          Boolean(column?.querySelector('[data-sidebar-section="chief-waiting"]')) &&
-          Boolean(column?.querySelector('[data-sidebar-section="chief-threads"]')) &&
-          Boolean(column?.querySelector('[data-sidebar-section="chief-review"]')) &&
+          Boolean(column?.querySelector('.chief-sidebar')) &&
           !$('.chief-screen-side') &&
           Boolean(column?.querySelector('.sidebar-resize-handle')),
         column?.textContent?.slice(0, 120) ?? 'no sidebar column'
+      )
+      await check(
+        'empty sections are left out: no section shows a 0, and "Nothing waiting" shows only when all are empty',
+        sections.every((x) => x.getAttribute('data-count') !== '0') &&
+          Boolean(column?.querySelector('[data-chief-side-empty]')) ===
+            !sections.some((x) => x.getAttribute('data-sidebar-section') !== 'chief-previous'),
+        sections
+          .map((x) => `${x.getAttribute('data-sidebar-section')}=${x.getAttribute('data-count')}`)
+          .join(',')
       )
       await check(
         'it is on the left of the chat',
@@ -72,7 +82,7 @@ export function chiefSidebar(h: Harness): Section {
       await ctx.goTo('sessions')
       await wait(300)
       await ctx.goTo('chief')
-      await until(() => Boolean($('[data-sidebar-section="chief-waiting"]')), 3000)
+      await until(() => Boolean($('[data-sidebar] .chief-sidebar')), 3000)
       await wait(400)
       await check(
         'the width is kept after switching tabs',
@@ -90,6 +100,12 @@ export function chiefSidebar(h: Harness): Section {
 
       // Put the width back for the sections after this one.
       await drag([-20, -40, -60, -80])
+      await wait(300)
+      for (let i = 0; i < 3 && Math.abs(width() - before) > 2; i++) {
+        const d = Math.round(before - width())
+        await drag([Math.round(d / 4), Math.round(d / 2), Math.round((3 * d) / 4), d])
+        await wait(300)
+      }
 
       // The empty chat says what the chief can do, and its examples send.
       await until(() => Boolean($('[data-chat-examples]')), 3000)
@@ -210,7 +226,16 @@ export function chiefFreshStart(h: Harness): Section {
       )
 
       // Previous days lists yesterday, and opens read only.
-      await until(() => Boolean($('[data-chief-previous]')), 4000)
+      await until(() => Boolean($('[data-sidebar-section="chief-previous"]')), 4000)
+      await check(
+        'Previous days starts folded',
+        !$('[data-chief-previous]') &&
+          $('[data-sidebar-section="chief-previous"] [aria-expanded]')?.getAttribute(
+            'aria-expanded'
+          ) === 'false'
+      )
+      await click($('[data-sidebar-section="chief-previous"] [aria-expanded]'))
+      await until(() => Boolean($('[data-chief-previous]')), 2000)
       const rows = $$('[data-chief-previous]')
       const y = new Date(Date.now() - 4 * 3_600_000)
       const yesterday = new Date(y.getFullYear(), y.getMonth(), y.getDate()).toLocaleDateString(

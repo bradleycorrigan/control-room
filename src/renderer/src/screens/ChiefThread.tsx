@@ -4,6 +4,7 @@ import { relativeTime } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
 import ChiefText from '../components/ChiefText'
 import { threadOf } from './chiefThreads'
+import { deliveryLine } from '../lib/deliveryLine'
 import type { ChiefMessage, Delivery } from '../../../main/engine/chiefLogic'
 import type { SessionStatus } from '../../../main/store/types'
 
@@ -14,19 +15,6 @@ function readSeen(): Record<string, string> {
     return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, string>
   } catch {
     return {}
-  }
-}
-
-function stateLine(d: Delivery): string {
-  switch (d.state) {
-    case 'sending':
-      return 'Sending…'
-    case 'delivered':
-      return 'Delivered, waiting for a reply'
-    case 'replied':
-      return 'Replied'
-    case 'failed':
-      return `Couldn't deliver: ${d.reason ?? 'no reason given'}`
   }
 }
 
@@ -132,7 +120,7 @@ export function DeliveryThread({ message }: { message: ChiefMessage }): React.JS
             >
               {x.state === 'replied' && i === 0 && replies > 0
                 ? `${replies} ${replies === 1 ? 'reply' : 'replies'}`
-                : stateLine(x)}
+                : deliveryLine(x)}
               {i === 0 && unseen && (
                 <span className="chief-new-reply" data-chief-new-reply>
                   new reply

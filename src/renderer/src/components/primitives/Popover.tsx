@@ -192,7 +192,8 @@ export default function Popover({
   useLayoutEffect(() => {
     if (!open || !placed) return
     returnFocusTo.current = document.activeElement as HTMLElement | null
-    items()[0]?.focus()
+    // A menu can name where focus starts; otherwise the first item.
+    ;(panelRef.current?.querySelector<HTMLElement>('[data-popover-initial]') ?? items()[0])?.focus()
     return () => {
       // Only take focus back if it is still inside the panel we are tearing
       // down — clicking straight onto something else should not be undone.

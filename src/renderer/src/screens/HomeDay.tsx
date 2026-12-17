@@ -11,6 +11,7 @@ import {
   parseDayKey,
   progress,
   standupText,
+  stepDay,
   ticketKeyIn,
   wrapUp,
   wrapUpDue,
@@ -26,6 +27,7 @@ import {
   getDayBefore,
   getJiraStatus,
   getSessionTicketLinks,
+  getWrittenDays,
   linkSessionToTicket,
   loadJiraBoard,
   onSettingsChanged,
@@ -56,6 +58,7 @@ import type { TabGroup } from '../lib/tabLayout'
 import { CreateTicket } from './backlog/CreateTicket'
 import HomeRecent from './HomeRecent'
 import HomeNotes from './HomeNotes'
+import { keysFree } from '../lib/keysFree'
 import { resolveNoteLink } from '../lib/noteLinks'
 import HomeGrid from './HomeGrid'
 import { getAllSessionPrNumbers } from '../api-sessions'
@@ -127,6 +130,11 @@ export default function HomeDay({
   const { projects } = useProjects()
   const [now, setNow] = useState(() => new Date())
   const today = dayKey(now)
+  // A past day being looked at; null is the real today.
+  const [viewed, setViewed] = useState<string | null>(null)
+  const shown = viewed && viewed < today ? viewed : today
+  const isPast = shown !== today
+  const [written, setWritten] = useState<string[]>([])
   const [day, setDay] = useState<DayDoc | null>(null)
   const [previous, setPrevious] = useState<{ date: string; day: DayDoc } | null>(null)
   const [settings, setSettings] = useState<Partial<AppSettings>>({})
@@ -153,7 +161,7 @@ export default function HomeDay({
 
   // The newest copy of the day, so a save never writes a stale one.
   const dayRef = useRef<DayDoc | null>(null)
-  const dateRef = useRef(today)
+  const dateRef = useRef(shown)
   const dirty = useRef(false)
   const timer = useRef<number | null>(null)
 
@@ -192,18 +200,21 @@ export default function HomeDay({
   useEffect(() => {
     let cancelled = false
     flush()
-    dateRef.current = today
-    void Promise.all([getDay(today), getDayBefore(today)]).then(([loaded, before]) => {
-      if (cancelled) return
-      dayRef.current = loaded
-      dirty.current = false
-      setDay(loaded)
-      setPrevious(before)
-    })
+    dateRef.current = shown
+    void Promise.all([getDay(shown), getDayBefore(shown), getWrittenDays()]).then(
+      ([loaded, before, keys]) => {
+        if (cancelled) return
+        setWritten(keys)
+        dayRef.current = loaded
+        dirty.current = false
+        setDay(loaded)
+        setPrevious(before)
+      }
+    )
     return () => {
       cancelled = true
     }
-  }, [today, flush])
+  }, [shown, flush])
   useEffect(() => flush, [flush])
   // The chief linked or ticked a line: take the saved copy, unless you are mid-edit.
   useEffect(
@@ -408,6 +419,22 @@ export default function HomeDay({
     setCopied(text)
   }
 
+  // [ and ] step through days when no text box has the keys.
+  useEffect(() => {
+    const on = (e: KeyboardEvent): void => {
+      if ((e.key !== '[' && e.key !== ']') || !keysFree(e)) return
+      const to =
+        e.key === '['
+          ? stepDay(written, shown, 'back', today)
+          : stepDay(written, shown, 'forward', today)
+      if (to === null) return
+      e.preventDefault()
+      setViewed(to === today ? null : to)
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [written, shown, today])
+
   const [recentOpen, setRecentOpen] = useStoredState<boolean>('home-day-recent-open', false)
 
   const layout = settings.homeLayout ?? 'document'
@@ -462,13 +489,13 @@ export default function HomeDay({
 
   if (!day) return <div ref={setRootEl} className="home-screen home-screen--day" />
 
-  const date = parseDayKey(today)
+  const date = parseDayKey(shown)
   const heading = `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`
-  const carry = carryCandidates(previous?.day ?? null, day)
+  const carry = isPast ? [] : carryCandidates(previous?.day ?? null, day)
   const carryDay = previous ? WEEKDAYS[parseDayKey(previous.date).getDay()] : ''
   const wrapEnabled = settings.homeWrapUp !== false
   const wrapTime = settings.homeWrapUpTime ?? DEFAULT_WRAP_TIME
-  const wrapDue = wrapUpDue(now, wrapTime, wrapEnabled, day)
+  const wrapDue = !isPast && wrapUpDue(now, wrapTime, wrapEnabled, day)
   const projectChoices = projects.map((p) => ({
     value: p.id,
     label: p.name,
@@ -476,13 +503,49 @@ export default function HomeDay({
   }))
 
   const saveWrapUp = async (carryIds: string[], wants: string[]): Promise<void> => {
-    const tomorrowKey = nextDayKey(today)
+    const tomorrowKey = nextDayKey(shown)
     const tomorrow = await getDay(tomorrowKey)
     const result = wrapUp(day, tomorrow, carryIds, wants, Date.now())
     await saveDay(tomorrowKey, result.tomorrow)
     commit(result.today)
     pushToast?.('Saved for tomorrow.')
   }
+
+  // ---- Browsing old days ----
+  const prevDay = stepDay(written, shown, 'back', today)
+  const nextDay = stepDay(written, shown, 'forward', today)
+  const goTo = (date: string | null): void => {
+    if (date === null) return
+    setViewed(date === today ? null : date)
+  }
+  const dayNav = (
+    <div className="day-nav" data-day-nav>
+      <IconButton
+        icon="ChevronLeft"
+        label="Previous day"
+        size={28}
+        variant="ghost"
+        disabled={prevDay === null}
+        data-day-prev
+        onClick={() => goTo(prevDay)}
+      />
+      {isPast && (
+        <IconButton
+          icon="ChevronRight"
+          label="Next day"
+          size={28}
+          variant="ghost"
+          data-day-next
+          onClick={() => goTo(nextDay)}
+        />
+      )}
+      {isPast && (
+        <button type="button" className="day-link" data-day-back-today onClick={() => goTo(today)}>
+          Back to today
+        </button>
+      )}
+    </div>
+  )
 
   // ---- The pieces, drawn once and placed by whichever layout is on ----
   const wrapCard = wrapDue && (
@@ -685,7 +748,10 @@ export default function HomeDay({
   const header = (
     <header className="day-header">
       <div className="day-heading">
-        <h1 className="day-title">{heading}</h1>
+        <div className="day-title-row">
+          <h1 className="day-title">{heading}</h1>
+          {dayNav}
+        </div>
         {subline && <p className="day-subline">{subline}</p>}
       </div>
       <div className="day-header-actions" ref={setActionsEl}>
@@ -793,6 +859,7 @@ export default function HomeDay({
           )
         }
         active={zone === 'list' || !showDock}
+        nav={dayNav}
         onActivate={() => setZone('list')}
         onGoChief={showDock && !dockFolded ? () => setZone('chief') : undefined}
       />
@@ -982,6 +1049,11 @@ function DayRow({
   onGroup: (anchor: HTMLElement) => void
 }): React.JSX.Element {
   const menuAnchor = useRef<HTMLDivElement>(null)
+  // Pickers opened from the More menu anchor to the whole line, not the More
+  // button: the hover actions hide once the menu closes, and a hidden anchor
+  // measures 0,0, which put the picker in the window's top-left corner.
+  const lineAnchor = (): HTMLElement =>
+    (menuAnchor.current?.closest<HTMLElement>('.day-line') ?? menuAnchor.current)!
   const [menuOpen, setMenuOpen] = useState(false)
   const unread = sessions.some((s) => s.unread)
   // Every linked session finished, or the ticket's pull request merged: offer
@@ -1104,7 +1176,7 @@ function DayRow({
                 data-day-start
                 onClick={() => {
                   setMenuOpen(false)
-                  onStart(menuAnchor.current!)
+                  onStart(lineAnchor())
                 }}
               >
                 Start session
@@ -1131,7 +1203,7 @@ function DayRow({
                   data-day-ticket
                   onClick={() => {
                     setMenuOpen(false)
-                    onTicket(menuAnchor.current!)
+                    onTicket(lineAnchor())
                   }}
                 >
                   Ticket…
@@ -1146,7 +1218,7 @@ function DayRow({
                 data-day-group-pick
                 onClick={() => {
                   setMenuOpen(false)
-                  onGroup(menuAnchor.current!)
+                  onGroup(lineAnchor())
                 }}
               >
                 Group…

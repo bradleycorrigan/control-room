@@ -7,14 +7,15 @@ import {
   keepCarried,
   latestBefore,
   lineStatus,
-  MAX_DAYS,
   nextDayKey,
   pruned,
   shorten,
+  stepDay,
   standupText,
   ticketKeyIn,
   wrapUp,
   wrapUpDue,
+  writtenDays,
   type DayDoc,
   type DayLine
 } from '../src/main/days'
@@ -45,11 +46,27 @@ check('nextDayKey crosses a month end', nextDayKey('2026-12-31') === '2027-01-01
 
 // History
 const many: Record<string, DayDoc> = {}
-for (let i = 0; i < MAX_DAYS + 5; i++) many[dayKey(new Date(2026, 0, 1 + i))] = doc([])
+for (let i = 0; i < 130; i++) many[dayKey(new Date(2026, 0, 1 + i))] = doc([])
 const kept = pruned(many)
 check(
-  'only the newest 120 days are kept',
-  Object.keys(kept).length === MAX_DAYS && !kept['2026-01-01'] && Boolean(kept['2026-05-05'])
+  'every day is kept, however old',
+  Object.keys(kept).length === 130 && Boolean(kept['2026-01-01']) && Boolean(kept['2026-05-10'])
+)
+const wr = writtenDays({
+  '2026-12-10': doc([line('a', 'x')]),
+  '2026-12-11': doc([line('b', '  ')]),
+  '2026-12-12': doc([], { notes: 'hi' }),
+  '2026-12-14': doc([line('c', 'y')])
+})
+check('written days skip empty ones', wr.join() === '2026-12-10,2026-12-12,2026-12-14')
+check(
+  'stepping goes to the nearest written day, forward ends on today',
+  stepDay(wr, '2026-12-17', 'back', '2026-12-17') === '2026-12-14' &&
+    stepDay(wr, '2026-12-12', 'back', '2026-12-17') === '2026-12-10' &&
+    stepDay(wr, '2026-12-10', 'back', '2026-12-17') === null &&
+    stepDay(wr, '2026-12-12', 'forward', '2026-12-17') === '2026-12-14' &&
+    stepDay(wr, '2026-12-14', 'forward', '2026-12-17') === '2026-12-17' &&
+    stepDay(wr, '2026-12-17', 'forward', '2026-12-17') === null
 )
 check(
   'latestBefore skips later days and gaps',

@@ -1040,6 +1040,10 @@ export function registerShotScreens(deps: ShotDeps): void {
     setView('chief')
     await new Promise((r) => setTimeout(r, 300))
     document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
+    // The shot profile may hold a dragged width; show the default.
+    document
+      .querySelector<HTMLElement>('.sidebar-resize-handle')
+      ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await window.api.invoke('chief:start')
     // A conversation, a few drafted cards, and a thread with a session that answered.
     await window.api.invoke(
@@ -1058,9 +1062,44 @@ export function registerShotScreens(deps: ShotDeps): void {
       session: 'Working session',
       text: 'Add a test for the retry.'
     })
+    await call('start_session', {
+      project: 'fixture-project',
+      title: 'Slack alert',
+      prompt:
+        'Investigate this alert from Slack: https://example.slack.com/archives/C000/p1234567890123456 . It says the retry job flakes about once an hour. Read the last three runs, find the common cause, and tell me whether the fix is in the job or in the test. Keep it to a short summary.'
+    })
+    await call('nudge', {
+      session: 'Working session',
+      text: 'Still on this? If you are done, write a two-line summary.'
+    })
     await window.api.invoke('dev:fake-claude', 'fixture-rec-done', true)
     await window.api.invoke('delivery:send', 'fixture-rec-done', 'Say hello')
+    await window.api.invoke('delivery:send', 'deleted-session', 'Are you still there?')
     await new Promise((r) => setTimeout(r, 4500))
+  })
+  // The Chief tab with nothing in it: empty sections.
+  registerShotScreen('chief-empty', async () => {
+    setPaletteOpen(false)
+    await window.api.invoke('settings:set', { chiefProposals: true })
+    await window.api.invoke('dev:proposals-reset')
+    for (const id of [
+      'fixture-rec-working',
+      'fixture-rec-waiting',
+      'fixture-rec-errored',
+      'fixture-rec-done',
+      'fixture-rec-stopped',
+      'deleted-session'
+    ])
+      await window.api.invoke('delivery:dismissThread', id)
+    await window.api.invoke('delivery:send', 'deleted-session', 'Are you still there?')
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
+    // The shot profile may hold a dragged width; show the default.
+    document
+      .querySelector<HTMLElement>('.sidebar-resize-handle')
+      ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 1500))
   })
   registerShotScreen('artifacts', async () => {
     localStorage.setItem('cr.artifacts.view', JSON.stringify('grid'))

@@ -1,6 +1,14 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { getState, mutate } from './store/store'
-import { emptyDay, isDayKey, latestBefore, pruned, type DayDoc, type DayLine } from './days'
+import {
+  emptyDay,
+  isDayKey,
+  latestBefore,
+  pruned,
+  writtenDays,
+  type DayDoc,
+  type DayLine
+} from './days'
 
 function clean(raw: unknown): DayDoc | null {
   const d = raw as Partial<DayDoc> | null
@@ -85,6 +93,7 @@ export function registerDaysIpc(): void {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('days:changed', date)
     return true
   })
+  ipcMain.handle('days:written', (): string[] => writtenDays(getState().days ?? {}))
   ipcMain.handle('days:latestBefore', (_evt, date: unknown) => {
     if (!isDayKey(date)) return null
     return latestBefore(getState().days ?? {}, date)

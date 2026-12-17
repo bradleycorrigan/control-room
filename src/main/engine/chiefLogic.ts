@@ -202,6 +202,8 @@ export interface Delivery {
   reason?: string
   /** Failed: starting the session's Claude again could fix it. */
   canResume?: boolean
+  /** Failed: the session no longer exists, so nothing can be sent to it. */
+  gone?: boolean
   /** Replied: what the session said back. */
   reply?: string
 }

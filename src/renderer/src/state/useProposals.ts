@@ -319,12 +319,12 @@ export function useProposals({
       const title = p.title
       const liveSession = sessions.find((s) => s.record?.id === sid)
       const projectId = p.projectId ?? liveSession?.record?.projectId
-      if (!sid || !projectId) return finish(p, { ok: false, result: 'No session to clean up.' })
+      if (!sid || !projectId) return finish(p, { ok: false, result: 'Failed: no session' })
       if (
         liveSession &&
         (liveSession.status === 'working' || liveSession.status === 'needs_attention')
       )
-        return finish(p, { ok: false, result: `Not cleaned up: ${title} is still working.` })
+        return finish(p, { ok: false, result: 'Not cleaned up: still working' })
       const r = await cleanUpSession(sid, projectId, askCleanup, {
         onSeeChanges: (id) => onSeeChangesRef.current?.(id)
       })
@@ -348,7 +348,7 @@ export function useProposals({
         case 'fix':
         case 'nudge':
         case 'send': {
-          if (!sid) return finish(p, { ok: false, result: 'No session to send to.' })
+          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
           const text = p.payload.trim()
           if (p.action === 'reply') {
             const prompt = prompts.find(
@@ -365,7 +365,7 @@ export function useProposals({
               )
               return finish(p, {
                 ok: r.ok,
-                result: r.ok ? `Answered ${title}: ${hit.label}` : (r.error ?? 'No answer.'),
+                result: r.ok ? `Answered ${title}: ${hit.label}` : (r.error ?? 'Failed: no answer'),
                 sentTo: title,
                 sentPayload: text
               })
@@ -380,19 +380,17 @@ export function useProposals({
           const ok = Boolean(d) && d!.state !== 'failed'
           return finish(p, {
             ok,
-            result: ok
-              ? `Sent to ${title}`
-              : `Could not reach ${title}: ${d?.reason ?? 'no answer'}`,
+            result: ok ? `Sent to ${title}` : `Undeliverable: ${d?.reason ?? 'no answer'}`,
             sentTo: title,
             sentPayload: text
           })
         }
         case 'close': {
-          if (!sid) return finish(p, { ok: false, result: 'No session to close.' })
+          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
           const r = await archiveSession(sid)
           return finish(p, {
             ok: r.ok,
-            result: r.ok ? `Closed ${title}` : (r.error ?? 'Could not close it.'),
+            result: r.ok ? `Closed ${title}` : (r.error ?? 'Failed: not closed'),
             sentTo: title
           })
         }
@@ -408,15 +406,15 @@ export function useProposals({
           })
         }
         case 'ship': {
-          if (!sid) return finish(p, { ok: false, result: 'No session to ship.' })
+          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
           const subject = /“([^”]+)”/.exec(p.payload)?.[1]?.trim() || title
           const files = p.files ?? []
-          if (files.length === 0) return finish(p, { ok: false, result: 'No files to commit.' })
+          if (files.length === 0) return finish(p, { ok: false, result: 'Failed: no files' })
           const committed = await commitAndPushSessionFiles(sid, files, subject)
           if (!committed.ok)
             return finish(p, {
               ok: false,
-              result: committed.error ?? 'The commit did not go through.'
+              result: committed.error ?? 'Failed: commit'
             })
           const opened = await openSessionPullRequest(
             sid,
@@ -427,7 +425,7 @@ export function useProposals({
           if (!opened.ok)
             return finish(p, {
               ok: false,
-              result: opened.error ?? 'The pull request was not opened.'
+              result: opened.error ?? 'Failed: no PR opened'
             })
           const n = opened.pr?.number
           return finish(p, {
@@ -468,7 +466,7 @@ export function useProposals({
         case 'clean-up':
           return runCleanUp(p)
         case 'start': {
-          if (!p.projectId) return finish(p, { ok: false, result: 'No project to start in.' })
+          if (!p.projectId) return finish(p, { ok: false, result: 'Failed: no project' })
           const r = await createSession({
             creationId: crypto.randomUUID(),
             projectId: p.projectId,
@@ -477,7 +475,7 @@ export function useProposals({
             prompt: p.payload
           })
           if (!r.ok || !r.record)
-            return finish(p, { ok: false, result: r.error ?? 'The session did not start.' })
+            return finish(p, { ok: false, result: r.error ?? 'Failed: not started' })
           if (p.lineId)
             await window.api.invoke('days:mark', today(), {
               link: { lineId: p.lineId, sessionId: r.record.id }

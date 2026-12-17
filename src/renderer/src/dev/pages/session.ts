@@ -1273,6 +1273,19 @@ export function sessionHeader(h: Harness): Section {
           'the header has See changes, and no diff overlay control',
           Boolean($('[aria-label="See changes"]')) && !$('[aria-label="View diff"]')
         )
+        const statusChips = $$<HTMLElement>(
+          '.session-detail-status-row .cr-tag, .session-detail-status-row .session-detail-ticket--create'
+        )
+        const chipSizes = statusChips.map((el) => ({
+          h: el.getBoundingClientRect().height,
+          f: getComputedStyle(el).fontSize
+        }))
+        await check(
+          'every chip in the header status row has the same height and font size',
+          chipSizes.length >= 2 &&
+            chipSizes.every((s) => Math.abs(s.h - chipSizes[0].h) <= 1 && s.f === chipSizes[0].f),
+          chipSizes.map((s) => `${s.h}px/${s.f}`).join(', ')
+        )
         await click(chip())
         await until(() => Boolean($('[data-pr-card="42"]')), 4000)
         await until(() => /1 check failed/.test($('[data-pr-status]')?.textContent ?? ''), 6000)
@@ -1294,14 +1307,73 @@ export function sessionHeader(h: Harness): Section {
             Boolean(byText('[data-pr-card] button', 'Copy Slack message')),
           $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
         )
+        const popBox = $<HTMLElement>('.session-pr-popover')?.getBoundingClientRect()
+        const chipBox = chip()?.getBoundingClientRect()
+        await check(
+          'the card is a fixed-width popover under the chip, not the width of the window',
+          Boolean(popBox && chipBox) &&
+            popBox!.width <= 560 &&
+            popBox!.width >= 400 &&
+            Math.abs(popBox!.left - chipBox!.left) <= 40 &&
+            popBox!.top >= chipBox!.bottom - 2,
+          `popover ${popBox?.width}px wide at ${popBox?.left}; chip at ${chipBox?.left}`
+        )
+        const steps = $$<HTMLElement>('[data-pr-step]')
+        await check(
+          'the card is numbered steps: commits, then pull request, each with a number or a tick',
+          steps[0]?.getAttribute('data-pr-step') === 'commits' &&
+            steps[1]?.getAttribute('data-pr-step') === 'pr' &&
+            /3 commits · 7 files/.test(steps[0]?.textContent ?? '') &&
+            steps.every((el) => Boolean(el.querySelector('.pr-card-step-badge'))) &&
+            Boolean(steps[1]?.querySelector('.pr-card-step-badge:not(.pr-card-step-badge--done)')),
+          steps.map((el) => el.textContent?.slice(0, 60)).join(' | ')
+        )
+        await check(
+          'each step holds its own actions: See changes in Commits; the main button, Open on GitHub and Copy Slack in Pull request',
+          Boolean(steps[0]?.querySelector('[data-pr-see-changes]')) &&
+            Boolean(steps[1]?.querySelector('[data-pr-main]')) &&
+            Boolean(byText('[data-pr-step="pr"] button', 'Open on GitHub')) &&
+            Boolean(steps[1]?.querySelector('[data-pr-slack]')),
+          steps.map((el) => el.textContent?.slice(0, 60)).join(' | ')
+        )
+        const bodyEl = $('[data-pr-body]')
+        await check(
+          'the description sits under the header, collapsed, with Show more',
+          Boolean(bodyEl) &&
+            !$('.pr-card-body-text--open') &&
+            Boolean($('[data-pr-body-toggle]')) &&
+            Boolean(
+              $('[data-pr-card] .pr-card-head')!.compareDocumentPosition(bodyEl!) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+            ),
+          bodyEl?.textContent?.slice(0, 80) ?? 'no body'
+        )
+        await check(
+          'the card has one filled button',
+          $$('[data-pr-card] .cr-button--filled').length === 1,
+          String($$('[data-pr-card] .cr-button--filled').length)
+        )
+        await check(
+          'opening the card puts focus on its main button, not on Show more',
+          document.activeElement === $('[data-pr-main]'),
+          document.activeElement?.textContent ?? 'nothing'
+        )
+        await until(() => $$('[data-pr-check]').length === 1, 3000)
+        await check(
+          'only the failed check shows as a row; the passed ones fold into the summary',
+          $$('[data-pr-check]').length === 1 &&
+            /e2e \(checkout\).*5m 18s/.test($('[data-pr-check="failed"]')?.textContent ?? ''),
+          $$('[data-pr-check]')
+            .map((c) => c.textContent)
+            .join(' | ')
+        )
+        await click($('[data-pr-part="checks"]'))
         await until(() => $$('[data-pr-check]').length === 4, 3000)
         const checkRows = $$('[data-pr-check]').map((c) => c.getAttribute('data-pr-check'))
         await check(
-          'the checks open on a failure: failed first, each with its name and time',
-          checkRows[0] === 'failed' &&
-            checkRows.length === 4 &&
-            /e2e \(checkout\).*5m 18s/.test($('[data-pr-check="failed"]')?.textContent ?? ''),
-          checkRows.join(',') + ' ' + ($('[data-pr-check="failed"]')?.textContent ?? '')
+          'clicking the summary shows every check, failed first',
+          checkRows[0] === 'failed' && checkRows.length === 4,
+          checkRows.join(',')
         )
         await click($('[data-pr-check="failed"] button'))
         await until(() => Boolean($('[data-pr-log]')), 4000)

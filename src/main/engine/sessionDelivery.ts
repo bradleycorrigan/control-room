@@ -106,32 +106,31 @@ export async function sendToSession(
         delivery: d
       })
     )
-  const fail = (reason: string, canResume = false): Delivery => {
-    d = { ...d, state: 'failed', reason, canResume }
+  const fail = (reason: string, canResume = false, gone = false): Delivery => {
+    d = { ...d, state: 'failed', reason, canResume, ...(gone ? { gone: true } : {}) }
     patch(message.id, d)
     log.warn('delivery: failed', { reason })
     return d
   }
   patch(message.id, d)
 
-  if (!record || record.deletedAt) return fail('That session was deleted.')
+  if (!record || record.deletedAt) return fail('session deleted', false, true)
   const live = liveSessionsSnapshot().find((l) => l.record?.id === sessionId)
   const status = live?.status ?? 'stopped'
-  if (status === 'external')
-    return fail('It runs in a terminal Control Room did not start, so there is nowhere to type.')
+  if (status === 'external') return fail('runs outside Control Room')
   if (!live || ['stopped', 'missing', 'shell', 'unknown'].includes(status) || !live.tmux)
-    return fail('Its Claude is not running.', true)
+    return fail('session stopped', true)
   // A question or permission box is open: typed words would land in it, not in the conversation.
   if (listPrompts().some((x) => x.claudeSessionId && x.claudeSessionId === live.claudeSessionId))
-    return fail('It has a question open. Answer that one (the card offers its choices).')
+    return fail('question open')
   const pane = (await listPanes()).find((p) => p.paneId === live.tmux?.paneId)
-  if (!pane) return fail('Its terminal window is gone.', true)
-  if (SHELLS.has(pane.paneCommand)) return fail('Claude has exited in its terminal.', true)
+  if (!pane) return fail('terminal gone', true)
+  if (SHELLS.has(pane.paneCommand)) return fail('Claude exited', true)
 
   const claudeId = live.claudeSessionId ?? record.claudeSessionId
   const known = entryIds(claudeId)
   const typed = await deliverPrompt(pane.paneId, text)
-  if (!typed.ok) return fail(typed.error ?? 'The terminal did not take it.')
+  if (!typed.ok) return fail(typed.error ?? 'terminal refused it')
 
   const until = Date.now() + SEEN_WITHIN_MS
   let found = findSent(claudeId, text, known)
@@ -140,11 +139,7 @@ export async function sendToSession(
     found = findSent(claudeId, text, known)
   }
   if (!found.entry && !found.queued)
-    return fail(
-      found.readable
-        ? 'It was typed into the terminal but never showed up in its conversation.'
-        : 'I could not read its conversation to confirm it arrived.'
-    )
+    return fail(found.readable ? 'not seen in its chat' : 'could not confirm')
   d = { ...d, state: 'delivered' }
   patch(message.id, d)
 

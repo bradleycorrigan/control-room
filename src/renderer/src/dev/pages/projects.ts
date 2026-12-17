@@ -1317,7 +1317,7 @@ export function reviewQueue(h: Harness): Section {
         $('[data-review-group]')?.textContent ?? 'no row'
       )
       // A row opens Projects › that branch, one click.
-      await click($('[data-review-group="fixture-rec-idle"]'))
+      await click($('[data-review-group="fixture-rec-idle"] [data-review-open]'))
       await until(() => Boolean($('[data-git-review-bar]')), 8000)
       await check(
         'a Review row opens the project on that branch, with its changes',

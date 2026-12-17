@@ -28,6 +28,10 @@ export interface PrDetails {
   body: string | null
   /** Files the pull request changes; null when GitHub did not say. */
   files: number | null
+  /** Commits on the branch and the lines added and removed; null when GitHub did not say. */
+  commits: number | null
+  additions: number | null
+  deletions: number | null
   /** GitHub's own word on draft, which wins over what a list last said. */
   isDraft: boolean | null
   checks: PrCheck[]
@@ -173,6 +177,9 @@ export async function pullRequestDetailsFull(
       value: {
         body: FIXTURE_BODY,
         files: 7,
+        commits: 3,
+        additions: 48,
+        deletions: 6,
         isDraft: null,
         checks: f.checks,
         reviewers: f.reviewers,
@@ -187,7 +194,7 @@ export async function pullRequestDetailsFull(
       'view',
       String(pr),
       '--json',
-      'statusCheckRollup,reviews,reviewRequests,reviewDecision,mergeable,mergeStateStatus,body,changedFiles,isDraft'
+      'statusCheckRollup,reviews,reviewRequests,reviewDecision,mergeable,mergeStateStatus,body,changedFiles,isDraft,commits,additions,deletions'
     ],
     { cwd, timeoutMs: 20_000 }
   )
@@ -202,6 +209,9 @@ export async function pullRequestDetailsFull(
       mergeStateStatus?: string
       body?: string
       changedFiles?: number
+      commits?: unknown[]
+      additions?: number
+      deletions?: number
       isDraft?: boolean
     }
     const checks = (Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : []).map(checkOf)
@@ -225,6 +235,9 @@ export async function pullRequestDetailsFull(
       value: {
         body: (j.body ?? '').trim().slice(0, 4000) || null,
         files: typeof j.changedFiles === 'number' ? j.changedFiles : null,
+        commits: Array.isArray(j.commits) ? j.commits.length : null,
+        additions: typeof j.additions === 'number' ? j.additions : null,
+        deletions: typeof j.deletions === 'number' ? j.deletions : null,
         isDraft: typeof j.isDraft === 'boolean' ? j.isDraft : null,
         checks,
         reviewers,

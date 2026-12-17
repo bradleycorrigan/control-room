@@ -1,6 +1,6 @@
 // Page checks: artifacts.
 
-import { api, click, key, typeText, until, byText, $, $$, type Section } from './helpers'
+import { api, click, key, typeText, until, wait, byText, $, $$, type Section } from './helpers'
 import type { Harness } from './harness'
 
 export function artifacts(h: Harness): Section {
@@ -290,7 +290,12 @@ export function artifacts(h: Harness): Section {
       }
       {
         // A card's folder chip names the folder and stays inside the card.
-        const chips = $$<HTMLElement>('.artifacts-card .artifacts-chip')
+        // Seen from All: inside the folder itself the chip is left off.
+        await click(rail('All artifacts'))
+        await until(() => $$('.artifacts-card .artifacts-chip').length > 0, 2000)
+        const chips = $$<HTMLElement>('.artifacts-card .artifacts-chip').filter(
+          (c) => c.querySelector('.artifacts-chip-text')?.textContent === 'Reports'
+        )
         const spill = chips.filter(
           (c) =>
             c.getBoundingClientRect().right >
@@ -298,10 +303,26 @@ export function artifacts(h: Harness): Section {
         )
         await check(
           'folder chips on cards name the folder and fit inside the card',
-          chips.length > 0 &&
-            spill.length === 0 &&
-            chips.every((c) => c.querySelector('.artifacts-chip-text')?.textContent === 'Reports'),
+          chips.length > 0 && spill.length === 0,
           `${chips.length} chips, ${spill.length} spill: ${chips.map((c) => c.textContent).join(' | ')}`
+        )
+        const st = chips[0] ? getComputedStyle(chips[0]) : null
+        await check(
+          'folder chips are the shared tag: no outline, not monospace',
+          Boolean(st) &&
+            st!.borderTopWidth === '0px' &&
+            !/mono/i.test(st!.fontFamily) &&
+            chips[0].classList.contains('cr-tag'),
+          `border ${st?.borderTopWidth}, font ${st?.fontFamily}`
+        )
+        await click(rail('Reports'))
+        await until(() => $$('.artifacts-card').length > 0, 2000)
+        await wait(200)
+        await check(
+          'inside a folder its cards drop the chip naming that same folder',
+          $$('.artifacts-card').length > 0 &&
+            !$$('.artifacts-card .artifacts-chip-text').some((c) => c.textContent === 'Reports'),
+          `${$$('.artifacts-card .artifacts-chip').length} chips in Reports`
         )
       }
 

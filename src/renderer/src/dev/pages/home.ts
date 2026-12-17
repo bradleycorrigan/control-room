@@ -239,6 +239,18 @@ export function home(h: Harness): Section {
         )
         $<HTMLInputElement>('[data-day-input="new"]')?.focus()
         await key('Enter')
+        {
+          // The add row stays focused after Enter. It must not fill, or it
+          // merges with a highlighted line above into one block.
+          const addRow = $('[data-day-input="new"]')?.closest<HTMLElement>('.day-line')
+          await until(() => addRow?.contains(document.activeElement) ?? false, 1000)
+          const bg = addRow ? getComputedStyle(addRow).backgroundColor : 'no add row'
+          await check(
+            'the focused add row has no fill of its own',
+            bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent',
+            `background: ${bg}; focused: ${addRow?.contains(document.activeElement)}`
+          )
+        }
         const linkedLine = lineWith('Answer the question')
         await check(
           'a line linked to a session that needs an answer shows that dot and word',
@@ -443,6 +455,21 @@ export function home(h: Harness): Section {
           await until(() => Boolean($('[role="menu"] [data-day-group-pick]')), 1500)
           await click($('[role="menu"] [data-day-group-pick]'))
           await until(() => Boolean($('.backlog-picker')), 2000)
+          {
+            // Move the pointer off the line so its hover actions hide, as when
+            // the user reaches for the picker. It must stay by the line.
+            document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 1, clientY: 1 }))
+            await wait(150)
+            const pick = $('.backlog-picker')?.getBoundingClientRect()
+            const row = lineWith('Keep the lights on')?.getBoundingClientRect()
+            await check(
+              'the group picker opens next to its line, not in the window corner',
+              Boolean(pick && row) &&
+                Math.abs(pick!.top - row!.bottom) < 120 &&
+                pick!.left >= row!.left - 40,
+              `picker ${Math.round(pick?.left ?? -1)},${Math.round(pick?.top ?? -1)}; line ${Math.round(row?.left ?? -1)},${Math.round(row?.bottom ?? -1)}`
+            )
+          }
           await click(
             $$('.backlog-picker [role="option"]').find((o) => /checks/.test(o.textContent ?? ''))
           )
@@ -558,6 +585,130 @@ export function home(h: Harness): Section {
             2000
           )
         )
+        // ---- Browsing old days ----
+        const yesterday = keyOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() - 1))
+        await api.invoke('settings:set', {
+          homeLook: 'standard',
+          homeLayout: 'document',
+          homeWrapUp: false,
+          homeChief: false
+        })
+        await saveDoc(yesterday, {
+          lines: [
+            mk('y1', 'Yesterday plan the cycle'),
+            mk('y2', 'Yesterday done thing', { done: true })
+          ],
+          notes: 'Yesterday note about the retry'
+        })
+        await saveDoc(today, { lines: [mk('t1', 'Today only line')], notes: '' })
+        await remount()
+        const todayHeading = $('.day-title')?.textContent ?? ''
+        await check(
+          'on today there is no Next day button and no Back to today',
+          Boolean($('[data-day-prev]')) && !$('[data-day-next]') && !$('[data-day-back-today]')
+        )
+        await click($('[data-day-prev]'))
+        await until(() => Boolean(lineWith('Yesterday plan the cycle')), 2000)
+        await check(
+          'going back one day shows the previous day’s lines and notes',
+          Boolean(lineWith('Yesterday plan the cycle')) &&
+            !lineWith('Today only line') &&
+            ($('.day-notes-read')?.textContent ?? '').includes('Yesterday note about the retry'),
+          lines()
+            .map((l) => l.textContent)
+            .join(' | ')
+        )
+        await check(
+          'a past day shows its date and a Back to today button',
+          ($('.day-title')?.textContent ?? '') !== todayHeading &&
+            Boolean($('[data-day-back-today]')) &&
+            Boolean($('[data-day-next]'))
+        )
+        await check(
+          'wrap-up and carry-over do not show on a past day',
+          !$('[data-day-wrap]') && !$('[data-day-carry]')
+        )
+        await api.invoke('dev:capture', 'days-past-light')
+        await click(lineWith('Yesterday plan the cycle')?.querySelector('.day-dot-button'))
+        await wait(900)
+        await check(
+          'ticking a line on a past day saves to that date',
+          (await readDoc(yesterday)).lines[0].done === true &&
+            (await readDoc(today)).lines.length === 1 &&
+            !(await readDoc(today)).lines[0].done
+        )
+        await click($('[data-day-next]'))
+        await until(() => !$('[data-day-back-today]'), 2000)
+        await check(
+          'Next day returns to today',
+          Boolean(lineWith('Today only line')) &&
+            ($('.day-title')?.textContent ?? '') === todayHeading
+        )
+        await key('[')
+        await until(() => Boolean(lineWith('Yesterday plan the cycle')), 2000)
+        await check('[ goes back a day', Boolean(lineWith('Yesterday plan the cycle')))
+        await key(']')
+        await until(() => Boolean(lineWith('Today only line')), 2000)
+        await check('] goes forward a day', Boolean(lineWith('Today only line')))
+        await click($('[data-day-prev]'))
+        await until(() => Boolean(lineWith('Yesterday plan the cycle')), 2000)
+        await click($('[data-day-back-today]'))
+        await until(() => Boolean(lineWith('Today only line')), 2000)
+        await check('Back to today returns to today', !$('[data-day-back-today]'))
+        // Keys stay with a text box
+        await click($('.day-line--new input, .day-line--new textarea') as HTMLElement | null)
+        await typeText('[')
+        await check(
+          '[ typed in a text box does not change the day',
+          Boolean(lineWith('Today only line')) && !$('[data-day-back-today]')
+        )
+        await key('Escape')
+        await saveDoc(yesterday, blank)
+
+        // ---- Notes spacing in the terminal look ----
+        await saveDoc(today, {
+          lines: [mk('t1', 'Today only line')],
+          notes: 'Some notes in the box'
+        })
+        await api.invoke('settings:set', { homeLook: 'terminal' })
+        await until(() => $('[data-home-day]')?.getAttribute('data-home-look') === 'terminal', 2000)
+        await remount()
+        const readEl = $('.home-screen--term .day-notes-read') as HTMLElement | null
+        const padLeft = readEl ? parseFloat(getComputedStyle(readEl).paddingLeft) : 0
+        const hintBox = readEl?.querySelector('.day-notes-edit-hint')?.getBoundingClientRect()
+        const textBox = readEl?.querySelector('.md-text')?.getBoundingClientRect()
+        await check(
+          'notes text has at least 8px of inner padding in the terminal look',
+          padLeft >= 8,
+          `${padLeft}px`
+        )
+        await check(
+          'the edit hint sits under the notes text, not in the corner',
+          Boolean(hintBox && textBox) && hintBox!.top >= textBox!.bottom - 1,
+          `${hintBox?.top} vs ${textBox?.bottom}`
+        )
+        await click(readEl)
+        await until(() => Boolean($('.home-screen--term .day-notes-input')), 1500)
+        const inputEl = $('.home-screen--term .day-notes-input') as HTMLElement | null
+        await check(
+          'the notes text box has the same padding while editing',
+          Boolean(inputEl) && parseFloat(getComputedStyle(inputEl!).paddingLeft) >= 8
+        )
+        await key('Escape')
+        await input({ type: 'mouseMove', x: 2, y: 2 })
+        const themeWas = document.documentElement.getAttribute('data-theme') ?? ''
+        for (const id of ['claude-code', 'github-light']) {
+          document.documentElement.setAttribute('data-theme', id)
+          await wait(600)
+          await api.invoke('dev:capture', `days-notes-terminal-${id}`)
+        }
+        await api.invoke('settings:set', { homeLook: 'standard' })
+        await wait(400)
+        await api.invoke('dev:capture', 'days-notes-standard-github-light')
+        await click($('[data-day-prev]'))
+        await wait(700)
+        await api.invoke('dev:capture', 'days-past-github-light')
+        document.documentElement.setAttribute('data-theme', themeWas)
       } finally {
         for (const id of startedIds)
           await api.invoke('sessions:delete', id, { removeWorktree: true, discardChanges: true })

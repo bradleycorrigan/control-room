@@ -219,7 +219,9 @@ export default function HomeNotes({
                     onToggleTask={(n) => edit(seg, toggleTask(text, n))}
                   />
                 )}
-                <span className="day-notes-edit-hint">Click or press E to edit</span>
+                {text.trim() !== '' && (
+                  <span className="day-notes-edit-hint">Click or press E to edit</span>
+                )}
               </div>
             )}
             {i === segments.length - 1 && hint && (

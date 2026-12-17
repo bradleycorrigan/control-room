@@ -219,6 +219,18 @@ export default function SessionDetail({
   type ShipTarget = PrPanelTarget
   const [shipTarget, setShipTarget] = useState<ShipTarget | null>(openPrPanel ?? null)
   const statusRowRef = useRef<HTMLDivElement>(null)
+  // The PR popover hangs under the chip that opened it, not the whole status row.
+  const prAnchorRef = useMemo<React.RefObject<HTMLElement | null>>(
+    () => ({
+      get current() {
+        return (
+          statusRowRef.current?.querySelector<HTMLElement>('[data-pr-header-chip]') ??
+          statusRowRef.current
+        )
+      }
+    }),
+    []
+  )
   // Asked for again while this session is already open: open it on render,
   // then tell App it's done so it doesn't open again.
   const [askedPrPanel, setAskedPrPanel] = useState(openPrPanel)
@@ -1182,7 +1194,7 @@ export default function SessionDetail({
             // Taking a PR out of draft or merging it changes its chip.
             setShipCheck((n) => n + 1)
           }}
-          anchorRef={statusRowRef}
+          anchorRef={prAnchorRef}
           placement="bottom-start"
           role="dialog"
           aria-label="Pull request"

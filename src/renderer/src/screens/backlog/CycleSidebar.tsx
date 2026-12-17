@@ -342,16 +342,19 @@ export function SidebarSection({
   title,
   first = false,
   count,
+  defaultFolded = false,
   children
 }: {
   id: string
   title: string
   first?: boolean
+  /** Starts folded until the person opens it. */
+  defaultFolded?: boolean
   /** A number after the label, as on the rows. */
   count?: number
   children: React.ReactNode
 }): React.JSX.Element {
-  const [folded, setFolded] = useStoredState<boolean>(`backlog-sidebar-fold-${id}`, false)
+  const [folded, setFolded] = useStoredState<boolean>(`backlog-sidebar-fold-${id}`, defaultFolded)
   return (
     <section
       className="backlog-sidebar-section"

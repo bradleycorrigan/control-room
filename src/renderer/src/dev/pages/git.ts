@@ -1042,9 +1042,9 @@ export function pullRequestCard(h: Harness): Section {
             Boolean(byText('[data-pr-card] button', 'Open on GitHub'))
         )
         await check(
-          'the card shows the description, the files changed count and a lowercase state',
+          'the card shows the description, the commits and files line and a lowercase state',
           (await until(() => Boolean($('[data-pr-body]')), 6000)) &&
-            /7 files changed/.test($('[data-pr-files]')?.textContent ?? '') &&
+            /3 commits · 7 files, \+48 −6/.test($('[data-pr-files]')?.textContent ?? '') &&
             $('[data-pr-state]')?.textContent === 'open',
           $('[data-pr-card]')?.textContent?.slice(0, 200) ?? 'no card'
         )

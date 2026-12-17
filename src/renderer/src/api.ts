@@ -1581,6 +1581,11 @@ export function saveDay(date: string, day: DayDoc): Promise<boolean> {
   return window.api.invoke<boolean>('days:save', date, day)
 }
 
+/** Dates with something written on them, oldest first. */
+export function getWrittenDays(): Promise<string[]> {
+  return window.api.invoke<string[]>('days:written')
+}
+
 /** The most recent earlier day that has a document, for carry-over and standup. */
 export function getDayBefore(date: string): Promise<{ date: string; day: DayDoc } | null> {
   return window.api.invoke<{ date: string; day: DayDoc } | null>('days:latestBefore', date)

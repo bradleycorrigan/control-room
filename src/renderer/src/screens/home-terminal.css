@@ -200,11 +200,14 @@
   font-family: var(--font-mono);
   font-size: var(--text-mono-size);
   color: var(--term-fg);
-  padding: 0;
+  /* Same inset as a Today row: the text starts under the row's text, past the [ ] marker. */
+  padding: var(--space-8) var(--space-8) var(--space-8) 4ch;
 }
 .home-screen--term .day-notes-read {
   font-family: var(--font-mono);
   color: var(--term-fg);
+  min-height: 96px;
+  padding: var(--space-8) var(--space-8) var(--space-8) 4ch;
 }
 .home-screen--term .day-notes-read .md-text,
 .home-screen--term .day-notes-read .md-text * {
@@ -213,7 +216,22 @@
 }
 .home-screen--term .day-notes-input.cr-textarea:focus {
   background: var(--term-selection);
-  padding: 0;
+}
+.home-screen--term .day-notes-edit-hint {
+  font-family: var(--font-mono);
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.home-screen--term .day-notes-empty {
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.home-screen--term .term-header .day-nav {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 var(--space-8);
+}
+.home-screen--term .day-link {
+  font-family: var(--font-mono);
+  color: var(--term-ansi-6);
 }
 .home-screen--term .day-answer {
   background: none;
@@ -277,6 +295,10 @@
 .home-screen--term .day-line:hover,
 .home-screen--term .day-line:focus-within {
   background: var(--term-selection);
+}
+.home-screen--term .day-line--new:hover,
+.home-screen--term .day-line--new:focus-within {
+  background: none;
 }
 .home-screen--term .day-widget[data-widget='chief'] .chief {
   background: none;
