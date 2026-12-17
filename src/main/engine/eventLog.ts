@@ -122,6 +122,20 @@ export function appendEvent(e: NewEvent): LogEvent | null {
   return full
 }
 
+/** For checks: puts events (with their own ids and times) in a day's file, as the log would have. */
+export function writeDayForCheck(date: string, events: LogEvent[]): boolean {
+  const path = isDayKey(date) ? fileFor(date) : null
+  if (!path) return false
+  try {
+    mkdirSync(eventsDir() as string, { recursive: true })
+    appendFileSync(path, events.map((e) => lineOf(e)).join('\n') + '\n')
+    cache.delete(date)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function parse(text: string): LogEvent[] {
   const out: LogEvent[] = []
   for (const line of text.split('\n')) {
@@ -218,6 +232,76 @@ export function handledForDay(events: LogEvent[], legacy: HandledRecord[]): Hand
   )
   const extra = legacy.filter((r) => !heard.has(r.id))
   return [...extra, ...fromLog].sort((a, b) => a.at - b.at)
+}
+
+/** How many day files Done today reads: the day itself and up to 13 after it. */
+export const HANDLED_WINDOW_DAYS = 14
+
+/** The days from `date` on, oldest first, up to the window and no later than `now`. Pure. */
+export function windowDays(date: string, now: number = Date.now()): string[] {
+  const last = dayKey(new Date(now))
+  const out: string[] = []
+  let key = date
+  for (let n = 0; n < HANDLED_WINDOW_DAYS; n++) {
+    out.push(key)
+    if (key >= last) break
+    key = nextDayKey(key)
+  }
+  return out
+}
+
+/**
+ * The Done today rows for `date`, read across the day files from `date` on.
+ * A card belongs to the day it last ran, failed or was skipped; what shows is
+ * its latest state, wherever that fell. So a card run yesterday and undone
+ * today reads "Undone" on yesterday's list, and today lists nothing for it.
+ * A card put back to open leaves no row; one run again moves to the new day.
+ * Pure: `events` runs from `date` forward, oldest first.
+ */
+export function handledOnDay(events: LogEvent[], date: string): HandledRecord[] {
+  const byCard = new Map<string, { anchor: LogEvent | null; latest: LogEvent | null }>()
+  for (const e of events) {
+    if (!e.proposalId || !HANDLED_TYPES.has(e.type)) continue
+    const c = byCard.get(e.proposalId) ?? { anchor: null, latest: null }
+    byCard.set(e.proposalId, c)
+    if (e.type === 'proposal.reopened') {
+      c.anchor = null
+      c.latest = null
+    } else if (e.type === 'proposal.undone') {
+      c.latest = e
+    } else {
+      c.anchor = e
+      c.latest = e
+    }
+  }
+  const rows: HandledRecord[] = []
+  for (const [id, c] of byCard) {
+    if (!c.anchor || !c.latest || dayKey(new Date(c.anchor.at)) !== date) continue
+    const row = handledFromEvents([c.latest]).find((r) => r.id === id)
+    if (row) rows.push({ ...row, at: c.anchor.at })
+  }
+  return rows.sort((a, b) => a.at - b.at)
+}
+
+/**
+ * Done today for a day, from the day files from it onward (at most 14), plus
+ * the older record's rows for cards the log never heard of (handled before the
+ * log existed). `read` is readDay, passed in so a check can use its own.
+ */
+export function handledAcrossDays(
+  date: string,
+  read: (day: string) => LogEvent[],
+  legacy: HandledRecord[],
+  now: number = Date.now()
+): HandledRecord[] {
+  const events = windowDays(date, now).flatMap((d) => read(d))
+  const heard = new Set(
+    events
+      .filter((e) => e.proposalId && HANDLED_TYPES.has(e.type))
+      .map((e) => e.proposalId as string)
+  )
+  const extra = legacy.filter((r) => !heard.has(r.id))
+  return [...extra, ...handledOnDay(events, date)].sort((a, b) => a.at - b.at)
 }
 
 // ---- the morning brief ------------------------------------------------------

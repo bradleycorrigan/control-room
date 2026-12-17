@@ -74,8 +74,6 @@ import {
   addWorktreeExistingLocalBranch,
   addWorktreeExistingRemoteBranch,
   hasUncommittedChanges,
-  removeWorktreeClean,
-  forceDeleteBranch,
   listBranchesForCheckout,
   resolveRemoteBranch,
   getDefaultBranch,
@@ -86,9 +84,13 @@ import {
   headContainedIn,
   remoteTrackingRefExists
 } from './exec/git'
-import { cleanupBranchFor } from './exec/gitActions'
-import { sessionBranchSummary, goneBranchSummary, cleanupLosses } from './exec/sessionGit'
-import { isSecretPath } from './exec/reviewFilter'
+import {
+  archiveSessionRecord,
+  cleanupPreview,
+  cleanupRun,
+  cleanupTarget
+} from './engine/sessionOps'
+import { sessionBranchSummary, goneBranchSummary } from './exec/sessionGit'
 import {
   isWithinRoots,
   listFileTree,
@@ -191,7 +193,6 @@ import { registerSearchIpc } from './ipc-search'
 import { registerChiefIpc } from './ipc-chief'
 import { registerProposalsIpc } from './ipc-proposals'
 import { registerEventsIpc } from './ipc-events'
-import { appendEvent } from './engine/eventLog'
 import { registerGitIpc } from './ipc-git'
 import { log } from './log'
 
@@ -1103,59 +1104,7 @@ export function registerIpcHandlers(): void {
 
   // What closing out a session's worktree and branch would remove, and whether
   // a session still has the folder open. Ids in, numbers out.
-  const cleanupTarget = async (
-    sessionId: string
-  ): Promise<
-    | { error: string }
-    | {
-        project: Project
-        /** The branch to delete: the one the folder is on now, not the one it started on. Null when detached. */
-        branch: string | null
-        dir: string | null
-        title: string
-        inUse: boolean
-      }
-  > => {
-    const record = getState().sessions.find((s) => s.id === sessionId)
-    const project = record && getState().projects.find((p) => p.id === record.projectId)
-    if (!record || !project) return { error: 'session not found' }
-    if (record.investigation || !record.branch || record.worktreePath === project.repoPath)
-      return { error: 'this checkout is not a session branch' }
-    const dir =
-      !record.worktreeRemovedAt && existsSync(record.worktreePath) ? record.worktreePath : null
-    const picked = await cleanupBranchFor(dir, record.branch, project.baseRef)
-    if (picked.error) return { error: picked.error }
-    const target = record.worktreePath.replace(/\/+$/, '')
-    const sharing = getState().sessions.filter(
-      (s) => s.worktreePath.replace(/\/+$/, '') === target && !s.deletedAt
-    )
-    return {
-      project,
-      branch: picked.branch,
-      dir,
-      title: record.title,
-      inUse: sharing.some((s) => !s.archivedAt && Boolean(s.tmuxWindowId))
-    }
-  }
-
-  ipcMain.handle('git:cleanupPreview', async (_evt, sessionId: string) => {
-    const t = await cleanupTarget(sessionId)
-    if ('error' in t) return { ok: false, error: t.error }
-    const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch ?? '', t.project.baseRef)
-    // Which files hold the changes, so the dialog can name them.
-    const paths =
-      t.dir && losses.changed > 0 ? (await gitStatus(t.dir)).files.map((f) => f.path) : []
-    return {
-      ok: true,
-      branch: t.branch,
-      detached: t.branch === null,
-      folder: t.dir !== null,
-      inUse: t.inUse,
-      files: paths.slice(0, 20),
-      keyFiles: paths.filter(isSecretPath),
-      ...losses
-    }
-  })
+  ipcMain.handle('git:cleanupPreview', (_evt, sessionId: string) => cleanupPreview(sessionId))
 
   // "Reveal in Finder" for a file that blocks clean-up. The renderer sends the
   // session id and the path git listed; it only opens if git lists that path.
@@ -1173,34 +1122,8 @@ export function registerIpcHandlers(): void {
   // there. A session still open refuses unless the person agreed to close it.
   ipcMain.handle(
     'git:cleanup',
-    async (_evt, sessionId: string, opts: { discardChanges?: boolean; closeSession?: boolean }) => {
-      const t = await cleanupTarget(sessionId)
-      if ('error' in t) return { ok: false, error: t.error }
-      if (t.inUse && !opts?.closeSession)
-        return { ok: false, inUse: true, error: 'A session is still open in this folder.' }
-      if (t.dir) {
-        const losses = await cleanupLosses(
-          t.dir,
-          t.project.repoPath,
-          t.branch ?? '',
-          t.project.baseRef
-        )
-        if (losses.changed > 0 && !opts?.discardChanges)
-          return { ok: false, error: 'The folder has changes that were not confirmed as lost.' }
-        // Close the open session first: it holds the folder.
-        await retireSessionsInWorktree(t.dir)
-        const removal = opts?.discardChanges
-          ? await removeWorktreeFully(t.project, t.dir)
-          : await removeWorktreeClean(t.project.repoPath, t.dir)
-        if (!removal.ok) return { ok: false, error: removal.error }
-      }
-      // A detached folder has no branch: only the folder goes.
-      if (t.branch && (await localBranchExists(t.project.repoPath, t.branch))) {
-        const del = await forceDeleteBranch(t.project.repoPath, t.branch)
-        if (!del.ok) return { ok: false, error: del.error }
-      }
-      return { ok: true }
-    }
+    (_evt, sessionId: string, opts: { discardChanges?: boolean; closeSession?: boolean }) =>
+      cleanupRun(sessionId, opts)
   )
 
   ipcMain.handle(
@@ -1779,26 +1702,7 @@ export function registerIpcHandlers(): void {
   // the worktree and branch are left exactly as they are. The renderer only
   // offers this when the session is not live (NOT_LIVE in preconditions.ts);
   // enforced again here so a stale menu state can't archive a live session.
-  ipcMain.handle('sessions:archive', async (_evt, id: string) => {
-    const record = getState().sessions.find((s) => s.id === id)
-    if (!record) return { ok: false, error: 'session not found' }
-    if (record.archivedAt) return { ok: false, error: 'this session is already archived' }
-    // No liveness check: archiving takes a session off a project's Active
-    // board and nothing else. The agent keeps running and the row stays in
-    // the Sessions list — this is about what you want to look at.
-    mutate((draft) => {
-      const target = draft.sessions.find((s) => s.id === id)
-      if (target) target.archivedAt = Date.now()
-    })
-    appendEvent({
-      type: 'session.closed',
-      actor: 'you',
-      sessionId: id,
-      title: record.title,
-      data: { how: 'archived' }
-    })
-    return { ok: true }
-  })
+  ipcMain.handle('sessions:archive', (_evt, id: string) => archiveSessionRecord(id))
 
   // The other half of archive. Archiving is how a session leaves a project's
   // Active board without anything being stopped or deleted, so there has to be

@@ -3,6 +3,7 @@ import { createHash } from 'crypto'
 import { mkdir, writeFile, unlink } from 'fs/promises'
 import { join } from 'path'
 import { log } from '../log'
+import { setEffectHook } from '../engine/effectLog'
 
 // Dev-only capture flow, gated behind CR_SHOT. Verifier agents use this to
 // LOOK at the UI (npm run shot -- <screen> <theme>) instead of only grepping
@@ -60,6 +61,14 @@ const invokeDelay = new Map<string, number>()
 
 /** Wraps ipcMain.handle so watched channels are logged. Call before any handler is registered. */
 export function installInvokeLog(): void {
+  // The card runner does its work in main without an IPC call: it reports each step here
+  // under the old channel name, so checks still see it and can slow it down.
+  setEffectHook(async (channel, args) => {
+    if (!WATCHED.has(channel)) return
+    invokeLog.push({ channel, at: Date.now(), args })
+    const wait = invokeDelay.get(channel) ?? 0
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+  })
   const original = ipcMain.handle.bind(ipcMain)
   ipcMain.handle = ((channel: string, listener: Parameters<typeof ipcMain.handle>[1]) =>
     original(channel, async (evt, ...args) => {
@@ -298,6 +307,14 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     return 'unknown action'
   })
   ipcMain.handle('dev:ipc-log', () => invokeLog)
+  // Writes a day's event file as given (one event per line), under the app's own data folder,
+  // so a check can seed a past day. Today's file goes through the log so its cache stays right.
+  ipcMain.handle('dev:event-day', async (_evt, date: unknown, events: unknown) => {
+    const { writeDayForCheck } = await import('../engine/eventLog')
+    return typeof date === 'string' && Array.isArray(events)
+      ? writeDayForCheck(date, events as never[])
+      : false
+  })
   ipcMain.handle('dev:ipc-log-clear', () => {
     invokeLog.length = 0
     return true

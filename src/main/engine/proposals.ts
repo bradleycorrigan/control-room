@@ -94,6 +94,8 @@ export interface Proposal {
   asked?: boolean
   /** The app has taken an asked proposal to run, so no second window runs it again. */
   claimed?: boolean
+  /** main is running it now (set by the runner, cleared when it ends or the app restarts). */
+  running?: boolean
 }
 
 export type ProposalCandidate = Omit<Proposal, 'id' | 'state' | 'drafted'>

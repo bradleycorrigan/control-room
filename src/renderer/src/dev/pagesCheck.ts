@@ -27,6 +27,7 @@ import { buttonScaleScreens } from './pages/buttonScaleScreens'
 import { chiefReplies } from './pages/chiefReplies'
 import { chiefOneCard } from './pages/chiefOneCard'
 import { eventLog } from './pages/eventLog'
+import { eventLogRunner } from './pages/eventLogRunner'
 import { chiefAsks } from './pages/chiefAsks'
 import { chiefPlanKinds } from './pages/chiefPlanKinds'
 import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
@@ -181,6 +182,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     chiefOneCard(h),
     chiefAsks(h),
     eventLog(h),
+    eventLogRunner(h),
     chiefFreshStart(h),
     chiefReplies(h),
     chiefPlanKinds(h),

@@ -1,36 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  addChiefMessage,
-  askChief,
-  archiveSession,
-  linkSessionToTicket,
-  createSession,
   getAppSettings,
   getSessionBranches,
   listProjects,
   listWorktreePullRequests,
-  onSettingsChanged
+  onSettingsChanged,
+  previewCleanup
 } from '../api'
-import { cleanUpSession, useCleanupChoice } from './useCleanupChoice'
-import { getPullRequestStatus, mergePullRequest } from '../api-sessions'
-import { shipSessionFiles } from '../lib/shipSession'
+import { cleanupBlockedLine, useCleanupChoice } from './useCleanupChoice'
 import {
   generateProposals,
   isLive,
   mergeCandidate,
-  prName,
   type GenIdle,
   type GenMerged,
   type Proposal,
   type ProposalAction,
   type ProposalPr
 } from '../../../main/engine/proposals'
-import { dayKey, type FeedItem } from '../../../main/engine/chiefLogic'
+import type { FeedItem } from '../../../main/engine/chiefLogic'
+import { promptAnswers } from '../screens/chiefPrompts'
 import type { InboxItem } from '../../../main/engine/inboxEvents'
 import type { PendingPrompt } from '../../../main/engine/prompts'
 import type { LiveSession } from '../../../main/store/types'
-import { promptAnswers } from '../screens/chiefPrompts'
-import { createTicketWithDefaults } from './makeTicket'
 import { markPullRequestFinished } from './usePullRequest'
 import type { ReviewQueue } from './useReviewQueue'
 
@@ -81,6 +73,16 @@ interface Inputs {
   markHandled: (itemIds: string[]) => void
   /** Opens the branch page, for the clean-up dialog's See changes. */
   onSeeChanges?: (sessionId: string) => void
+}
+
+/** What main answers to proposals:run. */
+interface Outcome {
+  ok: boolean
+  result?: string
+  error?: string
+  refused?: boolean
+  needsUi?: 'cleanup'
+  merged?: ProposalPr[]
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -270,254 +272,68 @@ export function useProposals({
       return next
     })
 
-  const note = useCallback((text: string) => void addChiefMessage('note', text), [])
-
-  const finish = useCallback(
-    async (
-      p: Proposal,
-      r: {
-        ok: boolean
-        result: string
-        sentTo?: string
-        sentPayload?: string
-        startedSessionId?: string
+  /** The New ticket form's remembered project and type: choices only this screen holds. */
+  const ticketHints = (): { project?: string; typeId?: string } => {
+    const read = <T>(key: string): T | undefined => {
+      try {
+        const raw = localStorage.getItem(key)
+        return raw === null ? undefined : (JSON.parse(raw) as T)
+      } catch {
+        return undefined
       }
-    ): Promise<RunResult> => {
-      await window.api.invoke('proposals:set', p.id, {
-        state: r.ok ? 'sent' : 'failed',
-        result: r.result,
-        ...(r.sentTo ? { sentTo: r.sentTo } : {}),
-        ...(r.sentPayload ? { sentPayload: r.sentPayload } : {}),
-        ...(r.startedSessionId ? { startedSessionId: r.startedSessionId } : {})
-      })
-      if (r.ok) markHandled(p.covers)
-      return r.ok
-        ? { ok: true, result: r.result }
-        : { ok: false, error: r.result, result: r.result }
-    },
-    [markHandled]
-  )
+    }
+    const project = read<string>('backlog-create-project')
+    const types = read<Record<string, string>>('backlog-create-types')
+    return {
+      ...(project ? { project } : {}),
+      ...(project && types?.[project] ? { typeId: types[project] } : {})
+    }
+  }
 
-  const today = (): string => dayKey(Date.now())
-
-  /** A merge that stopped part way: what landed, and what did not and why. */
-  const mergeStopped = useCallback(
-    async (p: Proposal, done: ProposalPr[], why: string): Promise<RunResult> => {
-      if (done.length > 0)
-        await window.api.invoke('days:mark', dayKey(Date.now()), {
-          tick: done.map((d) => d.sessionId)
-        })
-      const said = `${done.length > 0 ? `Merged ${done.map(prName).join(', ')}. ` : ''}Could not merge ${why}`
-      note(said)
-      return finish(p, { ok: false, result: said })
-    },
-    [finish, note]
-  )
-
-  const runCleanUp = useCallback(
-    async (p: Proposal): Promise<RunResult> => {
+  /**
+   * Clean-up with unsaved changes: the dialog names the files and you pick. See
+   * changes and Cancel leave it undone, with the line saying why.
+   */
+  const askAboutCleanUp = useCallback(
+    async (p: Proposal): Promise<{ choice?: 'aside' | 'discard'; declined?: string }> => {
       const sid = p.sessionId
-      const title = p.title
-      const liveSession = sessions.find((s) => s.record?.id === sid)
-      const projectId = p.projectId ?? liveSession?.record?.projectId
-      if (!sid || !projectId) return finish(p, { ok: false, result: 'Failed: no session' })
-      if (
-        liveSession &&
-        (liveSession.status === 'working' || liveSession.status === 'needs_attention')
-      )
-        return finish(p, { ok: false, result: 'Not cleaned up: still working' })
-      const r = await cleanUpSession(sid, projectId, askCleanup, {
-        onSeeChanges: (id) => onSeeChangesRef.current?.(id)
-      })
-      return finish(p, {
-        ok: r.ok,
-        result: r.ok ? `Cleaned up ${title}` : r.result,
-        sentTo: title,
-        sentPayload: p.payload
-      })
+      if (!sid) return { declined: 'Failed: no session' }
+      const preview = await previewCleanup(sid)
+      if (!preview.ok) return { declined: preview.error ?? 'Could not check it.' }
+      const picked = await askCleanup(sid, preview)
+      if (picked === 'see') onSeeChangesRef.current?.(sid)
+      if (picked === 'aside' || picked === 'discard') return { choice: picked }
+      return { declined: cleanupBlockedLine(preview) }
     },
-    [sessions, finish, askCleanup]
-  )
-
-  const execute = useCallback(
-    async (p: Proposal): Promise<RunResult> => {
-      const title = p.title
-      const sid = p.sessionId
-      const liveSession = sessions.find((s) => s.record?.id === sid)
-      switch (p.action) {
-        case 'reply':
-        case 'fix':
-        case 'nudge':
-        case 'send': {
-          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
-          const text = p.payload.trim()
-          if (p.action === 'reply') {
-            const prompt = prompts.find(
-              (x) => x.claudeSessionId && x.claudeSessionId === liveSession?.claudeSessionId
-            )
-            const hit = prompt
-              ? promptAnswers(prompt).find((a) => a.label.toLowerCase() === text.toLowerCase())
-              : undefined
-            if (prompt && hit) {
-              const r = await window.api.invoke<{ ok: boolean; error: string | null }>(
-                'prompts:answer',
-                prompt.id,
-                hit.answer
-              )
-              return finish(p, {
-                ok: r.ok,
-                result: r.ok ? `Answered ${title}: ${hit.label}` : (r.error ?? 'Failed: no answer'),
-                sentTo: title,
-                sentPayload: text
-              })
-            }
-          }
-          // Typed into the session and looked for in its own transcript. The card only
-          // says "Sent" once it is there; otherwise it says why not and stays to try again.
-          const d = await window.api.invoke<{
-            state: 'sending' | 'delivered' | 'replied' | 'failed'
-            reason?: string
-          } | null>('delivery:send', sid, text)
-          const ok = Boolean(d) && d!.state !== 'failed'
-          return finish(p, {
-            ok,
-            result: ok ? `Sent to ${title}` : `Undeliverable: ${d?.reason ?? 'no answer'}`,
-            sentTo: title,
-            sentPayload: text
-          })
-        }
-        case 'close': {
-          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
-          const r = await archiveSession(sid)
-          return finish(p, {
-            ok: r.ok,
-            result: r.ok ? `Closed ${title}` : (r.error ?? 'Failed: not closed'),
-            sentTo: title
-          })
-        }
-        case 'ticket': {
-          const made = await createTicketWithDefaults(p.title, p.payload)
-          if (!made.ok) return finish(p, { ok: false, result: made.error })
-          if (sid) await linkSessionToTicket(sid, made.issue.key)
-          return finish(p, {
-            ok: true,
-            result: `Made ${made.issue.key}: ${made.issue.summary}`,
-            sentTo: made.issue.key,
-            sentPayload: p.payload
-          })
-        }
-        case 'ship': {
-          if (!sid) return finish(p, { ok: false, result: 'Failed: no session' })
-          const subject = /“([^”]+)”/.exec(p.payload)?.[1]?.trim() || title
-          const files = p.files ?? []
-          if (files.length === 0) return finish(p, { ok: false, result: 'Failed: no files' })
-          const shipped = await shipSessionFiles(sid, files, subject)
-          if (!shipped.ok) return finish(p, { ok: false, result: shipped.error ?? 'Failed: ship' })
-          const n = shipped.pr?.number
-          return finish(p, {
-            ok: true,
-            result: `Shipped ${title}${n ? `: PR #${n}` : ''}`,
-            sentTo: title,
-            sentPayload: p.payload
-          })
-        }
-        case 'merge': {
-          const prs: ProposalPr[] = p.prs ?? []
-          const done: ProposalPr[] = []
-          for (const pr of prs) {
-            const name = prName(pr)
-            const st = await getPullRequestStatus(pr.sessionId, pr.url)
-            if (!st.ok) return mergeStopped(p, done, `${name}: ${st.error}`)
-            if (!st.value.method || st.value.blocked)
-              return mergeStopped(
-                p,
-                done,
-                `${name}: ${st.value.blocked ?? 'this repo allows no merge method'}`
-              )
-            // Each merge returns once GitHub has merged it, so the next starts after it landed.
-            const r = await mergePullRequest(pr.sessionId, pr.url, st.value.method, false)
-            if (!r.ok) return mergeStopped(p, done, `${name}: ${r.error ?? 'merge failed'}`)
-            done.push(pr)
-            if (pr.number) markPullRequestFinished(pr.sessionId, pr.number, 'MERGED')
-          }
-          await window.api.invoke('days:mark', today(), { tick: done.map((d) => d.sessionId) })
-          rescan.current()
-          return finish(p, {
-            ok: true,
-            result: `Merged ${done.map(prName).join(', ')}`,
-            sentTo: done.map(prName).join(', '),
-            sentPayload: p.payload
-          })
-        }
-        case 'clean-up':
-          return runCleanUp(p)
-        case 'ask': {
-          // The same call the chief's composer makes: your words land in the chat as a message, then the answer. It arrives in the chat, so this does not wait for it.
-          void askChief(p.payload).catch(() => undefined)
-          return finish(p, {
-            ok: true,
-            result: 'Asked the chief',
-            sentTo: 'the chief',
-            sentPayload: p.payload
-          })
-        }
-        case 'start': {
-          if (!p.projectId) return finish(p, { ok: false, result: 'Failed: no project' })
-          const r = await createSession({
-            creationId: crypto.randomUUID(),
-            projectId: p.projectId,
-            basedOn: 'new',
-            title: p.title,
-            prompt: p.payload
-          })
-          if (!r.ok || !r.record)
-            return finish(p, { ok: false, result: r.error ?? 'Failed: not started' })
-          if (p.lineId)
-            await window.api.invoke('days:mark', today(), {
-              link: { lineId: p.lineId, sessionId: r.record.id }
-            })
-          return finish(p, {
-            ok: true,
-            result: `Started ${title}`,
-            sentTo: title,
-            sentPayload: p.payload,
-            startedSessionId: r.record.id
-          })
-        }
-      }
-    },
-    [sessions, prompts, finish, mergeStopped, runCleanUp]
+    [askCleanup]
   )
 
   const approve = useCallback(
     async (p: Proposal): Promise<RunResult> => {
       setBusyFor(p.id, true)
       try {
-        return await execute(p)
+        // Main claims the card and does the action; a second tap at the same time is refused.
+        let r = await window.api.invoke<Outcome>('proposals:run', p.id, {
+          ticket: p.action === 'ticket' ? ticketHints() : undefined
+        })
+        if (r.needsUi === 'cleanup')
+          r = await window.api.invoke<Outcome>('proposals:run', p.id, {
+            cleanup: await askAboutCleanUp(p)
+          })
+        if (r.refused) return { ok: false, error: r.error }
+        if (r.ok) markHandled(p.covers)
+        for (const pr of r.merged ?? [])
+          if (pr.number) markPullRequestFinished(pr.sessionId, pr.number, 'MERGED')
+        if (r.merged?.length) rescan.current()
+        return r.ok
+          ? { ok: true, result: r.result }
+          : { ok: false, error: r.error ?? r.result, result: r.result }
       } finally {
         setBusyFor(p.id, false)
       }
     },
-    [execute]
+    [markHandled, askAboutCleanUp]
   )
-
-  // Ones the user asked the chief for in chat run here, once, through the same path as the
-  // card's main button. main hands each out to one caller only, so a reload or a second
-  // window cannot run it twice. The chat gets one line about how it went.
-  const approveRef = useRef(approve)
-  useEffect(() => {
-    approveRef.current = approve
-  })
-  useEffect(() => {
-    for (const p of all) {
-      if (!p.asked || p.claimed || p.state !== 'open') continue
-      void window.api.invoke<boolean>('proposals:claim', p.id).then(async (mine) => {
-        if (!mine) return
-        const r = await approveRef.current(p)
-        note(r.ok ? `✓ ${r.result ?? p.title} (asked)` : `${r.result ?? 'Failed'} (asked)`)
-      })
-    }
-  }, [all, note])
 
   const approveMany = useCallback(
     async (ps: Proposal[]): Promise<void> => {
@@ -534,16 +350,15 @@ export function useProposals({
   const skip = useCallback(async (p: Proposal) => {
     await window.api.invoke('proposals:set', p.id, { state: 'skipped' })
   }, [])
+  // Undo and reopen both ask main: it closes the session a start made, or puts a skip back.
   const reopen = useCallback(async (p: Proposal) => {
-    await window.api.invoke('proposals:set', p.id, { state: 'open' })
+    await window.api.invoke('proposals:undo', p.id)
   }, [])
   const edit = useCallback(async (p: Proposal, text: string) => {
     await window.api.invoke('proposals:edit', p.id, text)
   }, [])
   const undo = useCallback(async (p: Proposal) => {
-    if (p.action !== 'start' || !p.startedSessionId) return
-    const r = await archiveSession(p.startedSessionId)
-    if (r.ok) await window.api.invoke('proposals:set', p.id, { state: 'skipped', undone: true })
+    await window.api.invoke('proposals:undo', p.id)
   }, [])
 
   const requestMerge = useCallback(

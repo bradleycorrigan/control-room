@@ -362,11 +362,17 @@ export function sessionCoordinator(h: Harness): Section {
           /slack\.com/.test(quoteText),
         quoteText.slice(0, 100)
       )
+      // Four lines of text plus the quote's own top and bottom padding.
+      const quotePad = (el: Element | null): number => {
+        if (!el) return 0
+        const cs = getComputedStyle(el)
+        return parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+      }
       const more = startCard?.querySelector<HTMLElement>('[data-chief-quote-more]') ?? null
       const qh = rect(startCard?.querySelector('.chief-quote') ?? null).height
       await check(
         'a long draft stops at four lines with a …more that opens it',
-        Boolean(more) && qh <= 4 * 21 + 8,
+        Boolean(more) && qh <= 4 * 21 + quotePad(startCard?.querySelector('.chief-quote') ?? null),
         `${Math.round(qh)}px, more ${Boolean(more)}`
       )
       await click(more)

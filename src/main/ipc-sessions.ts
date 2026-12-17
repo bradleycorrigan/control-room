@@ -69,13 +69,7 @@ import {
 import { tmpdir } from 'node:os'
 import { handoffGitSummary } from './exec/sessionGit'
 import { buildHandoffNote, lastAssistantMessage } from './exec/handoffNote'
-import {
-  commitPathsAndPush,
-  pushAndCreatePr,
-  pushBranch,
-  markReadyForReview,
-  unpushedCount
-} from './exec/ship'
+import { pushBranch, markReadyForReview, unpushedCount } from './exec/ship'
 import { resolveProjectPath } from './exec/files'
 import {
   closePullRequest,
@@ -85,7 +79,7 @@ import {
   type MergeMethod
 } from './exec/prActions'
 import { currentBranch } from './engine/sessionBranch'
-import { isSecretPath } from './exec/reviewFilter'
+import { commitPushFiles, shipBranch, shipFiles } from './engine/sessionOps'
 import { discardChanges, moveChangesToNewBranch, reviewBranchState } from './exec/reviewBranch'
 import { capturePane, chooseOption, deliverPrompt, interruptPane } from './exec/tmux'
 import {
@@ -641,27 +635,8 @@ export function registerSessionsIpc(): void {
 
   // A small fix made in the diff view: commit the files edited there, push.
   // Every path must resolve inside the session's own worktree.
-  ipcMain.handle(
-    'sessions:commitPush',
-    async (_evt, id: string, paths: string[], message: string) => {
-      const record = getState().sessions.find((s) => s.id === id)
-      if (!record) return { ok: false, error: 'Session not found.' }
-      if (!Array.isArray(paths) || paths.length === 0) {
-        return { ok: false, error: 'Nothing to commit.' }
-      }
-      if (
-        paths.some((p) => typeof p !== 'string' || !resolveProjectPath([record.worktreePath], p))
-      ) {
-        return { ok: false, error: "A file is outside this session's worktree." }
-      }
-      const key = paths.find(isSecretPath)
-      if (key) return { ok: false, error: `${key} looks like a key file. Not committed.` }
-      const text = typeof message === 'string' ? message.trim() : ''
-      if (!text) return { ok: false, error: 'Write a commit message first.' }
-      const branch = await currentBranch(record)
-      if (!branch) return { ok: false, error: "This session isn't on a branch of its own yet." }
-      return commitPathsAndPush(record.worktreePath, branch, paths, text)
-    }
+  ipcMain.handle('sessions:commitPush', (_evt, id: string, paths: string[], message: string) =>
+    commitPushFiles(id, paths, message)
   )
 
   // A draft pull request, out of draft: the branch's own by number, or one
@@ -850,19 +825,11 @@ export function registerSessionsIpc(): void {
   // body are built in the renderer (it already has the hand-off note and the
   // linked ticket) and sent as plain strings; this only resolves the
   // worktree and branch, same as every other session action here.
-  ipcMain.handle(
-    'sessions:ship',
-    async (_evt, id: string, title: string, body: string, draft: boolean) => {
-      const record = getState().sessions.find((s) => s.id === id)
-      if (!record) return { ok: false, error: 'Session not found.' }
-      const branch = await currentBranch(record)
-      if (!branch) {
-        return {
-          ok: false,
-          error: `This session isn't on a branch of its own yet. Ask the agent to make one (git switch -c <name>), then ship.`
-        }
-      }
-      return pushAndCreatePr(record.worktreePath, branch, title, body, draft)
-    }
+  // Commit the files, push, open the pull request: the chief's Ship and the review sheet's Ship.
+  ipcMain.handle('sessions:shipFiles', (_evt, id: string, files: string[], subject: string) =>
+    shipFiles(id, files, subject)
+  )
+  ipcMain.handle('sessions:ship', (_evt, id: string, title: string, body: string, draft: boolean) =>
+    shipBranch(id, title, body, draft)
   )
 }

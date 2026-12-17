@@ -10,7 +10,9 @@ import {
   configureEventLog,
   eventsSince,
   handledForDay,
+  handledAcrossDays,
   handledFromEvents,
+  windowDays,
   inboxItemsFromEvents,
   lineOf,
   onEvent,
@@ -250,6 +252,93 @@ check(
     items[1].prChecks === 'passing' &&
     items[1].prReview === 'approved'
 )
+
+// ---- Done today across days -------------------------------------------------
+{
+  const D = (day: number, hour: number): number => new Date(2026, 6, day, hour, 0, 0).getTime()
+  const key = (day: number): string => dayKey(new Date(2026, 6, day, 12))
+  const card = (type: string, id: string, at: number, line = ''): LogEvent =>
+    ({
+      id: `${id}-${type}-${at}`,
+      at,
+      type,
+      actor: 'you',
+      proposalId: id,
+      title: `Card ${id}`,
+      data: { action: 'start', line }
+    }) as LogEvent
+  const byDay = new Map<string, LogEvent[]>()
+  const put = (day: number, e: LogEvent): void => {
+    byDay.set(key(day), [...(byDay.get(key(day)) ?? []), e])
+  }
+  // a: run on the 1st, undone on the 3rd. b: run on the 1st, still run. c: skipped on the 1st, put back on the 2nd.
+  // d: skipped on the 1st, run on the 2nd. e: undone on the 3rd, run before the window.
+  put(1, card('proposal.ran', 'a', D(1, 9), 'Started A'))
+  put(3, card('proposal.undone', 'a', D(3, 9), 'Undone · Card a'))
+  put(1, card('proposal.ran', 'b', D(1, 10), 'Started B'))
+  put(1, card('proposal.skipped', 'c', D(1, 11)))
+  put(2, card('proposal.reopened', 'c', D(2, 9)))
+  put(1, card('proposal.skipped', 'd', D(1, 12)))
+  put(2, card('proposal.ran', 'd', D(2, 10), 'Started D'))
+  put(3, card('proposal.undone', 'e', D(3, 11), 'Undone · Card e'))
+  const read = (day: string): LogEvent[] => byDay.get(day) ?? []
+  const now = D(3, 15)
+  const show = (rows: { id: string; line: string }[]): string =>
+    rows.map((r) => `${r.id}:${r.line}`).join('|')
+  const d1 = handledAcrossDays(key(1), read, [], now)
+  check(
+    'the day a card ran lists it with its latest state: undone shows as undone',
+    show(d1) === 'a:Undone · Card a|b:Started B',
+    show(d1)
+  )
+  check(
+    'its time is when it ran, not when it was undone',
+    d1.find((r) => r.id === 'a')?.at === D(1, 9)
+  )
+  const d2 = handledAcrossDays(key(2), read, [], now)
+  check(
+    'a skip put back leaves no row, and a skip then a run moves to the run day',
+    show(d2) === 'd:Started D',
+    show(d2)
+  )
+  const d3 = handledAcrossDays(key(3), read, [], now)
+  check(
+    'the day of an undo adds no row, and an undo with no run in the window lists nothing',
+    d3.length === 0,
+    show(d3)
+  )
+  const legacy = [
+    {
+      id: 'old',
+      at: D(1, 8),
+      action: 'ask',
+      title: 'Old',
+      line: 'Old line',
+      sessionId: null,
+      state: 'sent' as const
+    },
+    {
+      id: 'a',
+      at: D(1, 9),
+      action: 'start',
+      title: 'A',
+      line: 'Started A',
+      sessionId: null,
+      state: 'sent' as const
+    }
+  ]
+  const withOld = handledAcrossDays(key(1), read, legacy, now)
+  check(
+    'an old-record row stays when the log never heard of the card, and yields when it did',
+    show(withOld) === 'old:Old line|a:Undone · Card a|b:Started B',
+    show(withOld)
+  )
+  check(
+    'the window is the day and up to 13 after, never past now',
+    windowDays(key(1), now).length === 3 &&
+      windowDays('2026-01-01', new Date(2026, 5, 1).getTime()).length === 14
+  )
+}
 
 check(
   'each file is one JSON object per line',

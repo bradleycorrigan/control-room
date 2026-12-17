@@ -94,6 +94,17 @@ async function ask(question: string): Promise<ChiefMessage> {
   )
 }
 
+/** Your words land in the chat as a message, then the chief's answer follows. Also how an Ask card runs. */
+export async function askChiefNow(
+  question: unknown,
+  actor: 'you' | 'chief' = 'you'
+): Promise<ChiefMessage | null> {
+  if (typeof question !== 'string' || !question.trim()) return null
+  append(makeMessage({ role: 'you', text: question.slice(0, MAX_TEXT) }))
+  appendEvent({ type: 'you.asked_chief', actor, detail: question.trim() })
+  return ask(question.trim().slice(0, MAX_TEXT))
+}
+
 /** The chief's handlers. Registered from registerIpcHandlers (ipc.ts). */
 export function registerChiefIpc(): void {
   ipcMain.handle('chief:get', (): Record<string, ChiefMessage[]> => {
@@ -129,12 +140,7 @@ export function registerChiefIpc(): void {
   )
 
   // A question for the chief session. Records it, then the answer.
-  ipcMain.handle('chief:ask', async (_evt, question: unknown): Promise<ChiefMessage | null> => {
-    if (typeof question !== 'string' || !question.trim()) return null
-    append(makeMessage({ role: 'you', text: question.slice(0, MAX_TEXT) }))
-    appendEvent({ type: 'you.asked_chief', actor: 'you', detail: question.trim() })
-    return ask(question.trim().slice(0, MAX_TEXT))
-  })
+  ipcMain.handle('chief:ask', (_evt, question: unknown) => askChiefNow(question))
 
   ipcMain.handle('chief:status', () => chiefStatus())
   ipcMain.handle('chief:start', () => ensureChief())

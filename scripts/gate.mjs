@@ -327,7 +327,8 @@ const PAGE_SHARDS = [
     'Session coordinator',
     'Title bar layout',
     'Button scale screens',
-    'Event log'
+    'Event log',
+    'Event log runner'
   ],
   [
     'Session: header',

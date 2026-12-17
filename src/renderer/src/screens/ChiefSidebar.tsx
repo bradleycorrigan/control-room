@@ -199,9 +199,11 @@ export default function ChiefSidebar({
       <nav className="projects-rail chief-sidebar" aria-label="Chief sidebar">
         <div className="chief-sidebar-body">
           {nothing && (
-            <p className="sidebar-empty" data-chief-side-empty>
-              Nothing waiting
-            </p>
+            <SidebarSection id="chief-waiting-empty" title="Waiting on you" fold={false} first>
+              <p className="sidebar-empty" data-chief-side-empty>
+                Nothing waiting
+              </p>
+            </SidebarSection>
           )}
           {waiting.length > 0 && (
             <SidebarSection id="chief-waiting" title="Waiting on you" count={waiting.length} first>
@@ -235,7 +237,7 @@ export default function ChiefSidebar({
           <ChiefDone
             rows={done}
             title={doneTitle}
-            first={waiting.length === 0 && threadItems.length === 0 && toReview.groups.length === 0}
+            first={false}
           />
           {previous.length > 0 && (
             <SidebarSection id="chief-previous" title="Previous days" defaultFolded>

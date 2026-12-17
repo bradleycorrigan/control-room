@@ -274,8 +274,9 @@
 
 .chief-confirm-text {
   margin: 0;
-  padding-left: var(--space-12);
-  border-left: 2px solid var(--border-strong);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line);
   color: var(--text);
@@ -478,8 +479,9 @@
 
 .chief-quote {
   margin: var(--space-4) 0 0;
-  padding-left: var(--space-12);
-  border-left: 2px solid var(--border-strong);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text-muted);
 }
 
@@ -551,8 +553,9 @@
 
 .chief-quote {
   margin: 0;
-  padding: var(--space-4) 0 var(--space-4) var(--space-12);
-  border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line);
   color: var(--text);

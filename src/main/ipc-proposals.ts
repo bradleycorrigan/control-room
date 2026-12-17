@@ -8,16 +8,18 @@ import { resolveClaudeBinary } from './exec/claude'
 import { headlessHaikuArgs } from './exec/ticketDraft'
 import { lastAssistantMessage } from './exec/handoffNote'
 import { inboxView } from './engine/inbox'
-import { dayKey, withHandled, type DayLine } from './days'
+import { dayKey, type DayLine } from './days'
 import { addWatches, noteChief } from './engine/chiefEvents'
 import {
   appendEvent,
   eventsSince,
-  handledForDay,
+  handledAcrossDays,
   inboxItemsFromEvents,
   readDay,
+  type EventActor,
   type EventType
 } from './engine/eventLog'
+import { runProposal, undoProposal } from './engine/actionRunner'
 import { isPlanKind, planKind, type PlanKind } from './engine/planKind'
 import { addMessage, feedFromInbox, type ChiefMessage } from './engine/chiefLogic'
 import {
@@ -61,6 +63,10 @@ const strings = (v: unknown, max = 200): string[] =>
         .slice(0, max)
     : []
 
+export function listProposals(): Proposal[] {
+  return list()
+}
+
 function list(): Proposal[] {
   return getState().proposals ?? []
 }
@@ -93,7 +99,11 @@ function logMade(p: Proposal): void {
 }
 
 /** What a change to a card means for the log: ran, failed, skipped, undone, or back to open. */
-function logHandledEvent(before: Proposal | undefined, after: Proposal | undefined): void {
+function logHandledEvent(
+  before: Proposal | undefined,
+  after: Proposal | undefined,
+  actor?: EventActor
+): void {
   if (!before || !after) return
   let type: EventType | null = null
   if (after.state === 'open') type = before.state !== 'open' ? 'proposal.reopened' : null
@@ -101,14 +111,13 @@ function logHandledEvent(before: Proposal | undefined, after: Proposal | undefin
     const was = handledRecord(before)
     const rec = handledRecord(after)
     if (rec && (!was || was.state !== rec.state || was.line !== rec.line)) {
-      type =
-        after.state === 'failed'
+      type = after.undone
+        ? 'proposal.undone'
+        : after.state === 'failed'
           ? 'proposal.failed'
           : after.state === 'skipped'
             ? 'proposal.skipped'
-            : after.undone
-              ? 'proposal.undone'
-              : 'proposal.ran'
+            : 'proposal.ran'
     }
   }
   if (!type) return
@@ -116,7 +125,7 @@ function logHandledEvent(before: Proposal | undefined, after: Proposal | undefin
   const sessionId = after.startedSessionId ?? after.sessionId ?? after.prs?.[0]?.sessionId
   appendEvent({
     type,
-    actor: after.asked ? 'chief' : 'you',
+    actor: actor ?? (after.asked ? 'chief' : 'you'),
     proposalId: after.id,
     ...(sessionId ? { sessionId } : {}),
     title: after.title,
@@ -517,6 +526,7 @@ export function addManualProposal(
             : p
         )
       )
+      if (asked) runAsked(dup.id)
     }
     return list().find((p) => p.id === dup.id) ?? dup
   }
@@ -531,26 +541,14 @@ export function addManualProposal(
         )
       : next
   )
+  if (asked && made) runAsked(made.id)
   return list().find((p) => p.id === made?.id) ?? made
 }
 
-/** Keeps the day's history in step with a proposal: its record on the day it was handled, none while open. */
-function logHandled(before: Proposal | undefined, after: Proposal | undefined): void {
-  if (!after) return
-  mutate((d) => {
-    const days = { ...(d.days ?? {}) }
-    if (before?.handledAt) {
-      const old = dayKey(new Date(before.handledAt))
-      if (days[old]?.handled?.some((r) => r.id === after.id))
-        days[old] = withHandled(days[old], after.id, null)
-    }
-    const rec = handledRecord(after)
-    if (rec) {
-      const key = dayKey(new Date(rec.at))
-      days[key] = withHandled(days[key], after.id, rec)
-    }
-    d.days = days
-  })
+/** An asked card runs by itself, with no window: the app takes it and runs it now. */
+function runAsked(id: string): void {
+  const p = list().find((x) => x.id === id)
+  if (p?.asked && p.state === 'open' && !p.running) void runProposal(id, 'chief')
 }
 
 /** What a card's ending sets going: a watch on a session started with report_back, and a note to the chief about its own cards. */
@@ -574,7 +572,65 @@ function followUp(before: Proposal, after: Proposal): void {
   )
 }
 
+/**
+ * Records what happened to a card: sent, skipped, failed, or back to open.
+ * The runner and the undo call this; so does the old renderer path (proposals:set).
+ */
+export function applyPatch(id: string, patch: unknown, actor?: EventActor): boolean {
+  const p = patch as Record<string, unknown> | null
+  if (!p || !list().some((x) => x.id === id)) return false
+  const state = PATCH_STATES.includes(p.state as ProposalState) ? (p.state as ProposalState) : null
+  const before = list().find((x) => x.id === id)
+  save(
+    list().map((x) => {
+      if (x.id !== id) return x
+      const next: Proposal = { ...x }
+      if (state) {
+        next.state = state
+        delete next.running
+        if (state === 'open') delete next.handledAt
+        else next.handledAt = Date.now()
+        if (state === 'open') delete next.result
+      }
+      if (typeof p.result === 'string') next.result = p.result.slice(0, 300)
+      if (typeof p.sentPayload === 'string') next.sentPayload = p.sentPayload.slice(0, 2000)
+      if (typeof p.sentTo === 'string') next.sentTo = p.sentTo.slice(0, 300)
+      if (typeof p.startedSessionId === 'string') next.startedSessionId = p.startedSessionId
+      if (p.undone === true) next.undone = true
+      return next
+    })
+  )
+  const after = list().find((x) => x.id === id)
+  logHandledEvent(before, after, actor)
+  if (before && after) followUp(before, after)
+  return true
+}
+
+/**
+ * Takes a card to run: only an open or failed one that is not running now.
+ * One synchronous step, so two callers in the same moment cannot both win.
+ * Null when refused.
+ */
+export function claimProposal(id: string, actor: EventActor): Proposal | null {
+  const p = list().find((x) => x.id === id)
+  if (!p || p.running || (p.state !== 'open' && p.state !== 'failed')) return null
+  save(list().map((x) => (x.id === id ? { ...x, running: true } : x)))
+  appendEvent({
+    type: 'proposal.claimed',
+    actor,
+    proposalId: id,
+    ...(p.sessionId ? { sessionId: p.sessionId } : {}),
+    title: p.title,
+    data: { action: p.action, ...(p.asked ? { asked: true } : {}) }
+  })
+  return list().find((x) => x.id === id) ?? null
+}
+
 export function registerProposalsIpc(): void {
+  // A card left running by a quit never finishes: let it be tried again.
+  if (list().some((p) => p.running))
+    save(list().map((p) => (p.running ? { ...p, running: false } : p)))
+
   ipcMain.handle('proposals:list', (): Proposal[] => list())
 
   // The renderer says what could be proposed now. Nothing runs.
@@ -610,58 +666,26 @@ export function registerProposalsIpc(): void {
   })
 
   // What happened after you tapped: sent, skipped, failed, or back to open (Undo on a skip).
-  ipcMain.handle('proposals:set', (_evt, id: unknown, patch: unknown): boolean => {
-    const p = patch as Record<string, unknown> | null
-    if (typeof id !== 'string' || !p || !list().some((x) => x.id === id)) return false
-    const state = PATCH_STATES.includes(p.state as ProposalState)
-      ? (p.state as ProposalState)
-      : null
-    const before = list().find((x) => x.id === id)
-    save(
-      list().map((x) => {
-        if (x.id !== id) return x
-        const next: Proposal = { ...x }
-        if (state) {
-          next.state = state
-          if (state === 'open') delete next.handledAt
-          else next.handledAt = Date.now()
-          if (state === 'open') delete next.result
-        }
-        if (typeof p.result === 'string') next.result = p.result.slice(0, 300)
-        if (typeof p.sentPayload === 'string') next.sentPayload = p.sentPayload.slice(0, 2000)
-        if (typeof p.sentTo === 'string') next.sentTo = p.sentTo.slice(0, 300)
-        if (typeof p.startedSessionId === 'string') next.startedSessionId = p.startedSessionId
-        if (p.undone === true) next.undone = true
-        return next
-      })
-    )
-    const after = list().find((x) => x.id === id)
-    logHandled(before, after)
-    logHandledEvent(before, after)
-    if (before && after) followUp(before, after)
-    return true
-  })
+  ipcMain.handle('proposals:set', (_evt, id: unknown, patch: unknown): boolean =>
+    typeof id === 'string' ? applyPatch(id, patch) : false
+  )
 
-  // An asked proposal is taken to run once: the first caller gets true, any later one false.
-  ipcMain.handle('proposals:claim', (_evt, id: unknown): boolean => {
-    const p = typeof id === 'string' ? list().find((x) => x.id === id) : undefined
-    if (!p || !p.asked || p.claimed || p.state !== 'open') return false
-    save(list().map((x) => (x.id === p.id ? { ...x, claimed: true } : x)))
-    appendEvent({
-      type: 'proposal.claimed',
-      actor: 'app',
-      proposalId: p.id,
-      title: p.title,
-      data: { action: p.action }
-    })
-    return true
-  })
+  // Runs a card in main, once: the runner claims it first, so a second call at the same time is refused.
+  ipcMain.handle('proposals:run', (_evt, id: unknown, hints: unknown) =>
+    typeof id === 'string'
+      ? runProposal(id, 'you', hints)
+      : { ok: false, refused: true, error: 'No card.' }
+  )
+  // Takes back a run (a start closes its session) or puts a skip back.
+  ipcMain.handle('proposals:undo', (_evt, id: unknown) =>
+    typeof id === 'string' ? undoProposal(id, 'you') : { ok: false, error: 'No card.' }
+  )
 
   // What was handled on a day, oldest first.
   // Built from the event log; days before the log existed come from the old record.
   ipcMain.handle('days:handled', (_evt, date: unknown) =>
     typeof date === 'string'
-      ? handledForDay(readDay(date), getState().days?.[date]?.handled ?? [])
+      ? handledAcrossDays(date, readDay, getState().days?.[date]?.handled ?? [])
       : []
   )
 
