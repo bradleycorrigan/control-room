@@ -375,6 +375,7 @@ const PAGE_SHARDS = [
     'Orbit',
     'Composer tab group',
     'Sidebar',
+    'Sidebar consistency',
     'A screen that crashes',
     'A current cycle Jira',
     'An empty duplicate cycle',

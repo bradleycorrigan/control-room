@@ -9,6 +9,7 @@ import {
   uninstallHooks,
   type HooksStatus
 } from '../api'
+import { SidebarSection } from '../components/SidebarSection'
 import { UI_SIZES, type AppSettings, type PromptEntry } from '../../../main/store/types'
 import {
   Button,
@@ -283,30 +284,29 @@ export default function SettingsScreen({
     <div className="settings-layout">
       <SidebarPortal>
         <nav className="projects-rail" aria-label="Settings sections">
-          <div className="projects-rail-header">
-            <h2 className="projects-rail-title">Settings</h2>
-          </div>
-          <div className="projects-rail-items settings-rail-items">
-            {SECTIONS.map((s) => {
-              const selected = s.id === section.id
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`projects-rail-item${selected ? ' projects-rail-item-selected' : ''}`}
-                  aria-current={selected ? 'page' : undefined}
-                  onClick={() => setSection(s.id)}
-                >
-                  <span className="projects-rail-label-wrapper">
-                    <span className="backlog-sidebar-icon">
-                      <Icon name={s.icon} size={16} />
+          <SidebarSection id="settings" title="Settings" first fold={false}>
+            <div className="projects-rail-items settings-rail-items">
+              {SECTIONS.map((s) => {
+                const selected = s.id === section.id
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`projects-rail-item${selected ? ' projects-rail-item-selected' : ''}`}
+                    aria-current={selected ? 'page' : undefined}
+                    onClick={() => setSection(s.id)}
+                  >
+                    <span className="projects-rail-label-wrapper">
+                      <span className="backlog-sidebar-icon">
+                        <Icon name={s.icon} size={16} />
+                      </span>
+                      <span className="projects-rail-label">{s.label}</span>
                     </span>
-                    <span className="projects-rail-label">{s.label}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+                  </button>
+                )
+              })}
+            </div>
+          </SidebarSection>
           {/* Setup, for checking tools, editor and hooks in one go after
               the first launch. Quiet, at the foot: most days nobody needs it. */}
           <div className="settings-rail-foot">

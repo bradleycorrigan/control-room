@@ -2,7 +2,7 @@ import { attentionRank, wantsYou, type Project, type LiveSession } from '../../.
 import { needsYou } from '../lib/needsYou'
 import { acknowledgeSession, addProject } from '../api'
 import Icon from '../components/primitives/Icon'
-import { IconButton } from '../components/primitives'
+import { Button, IconButton } from '../components/primitives'
 import StatusDot from '../components/primitives/StatusDot'
 import Count from '../components/primitives/Count'
 import SessionPeek from '../components/SessionPeek'
@@ -155,7 +155,9 @@ export default function ProjectRail({
               onClick={() => onSelectProject(null)}
             >
               <span className="projects-rail-label">All</span>
-              <Count className="projects-rail-count" value={allSessionsCount} />
+              {allSessionsCount > 0 && (
+                <Count className="projects-rail-count" value={allSessionsCount} />
+              )}
             </button>
           </div>
           {sortedProjects.map((project) => {
@@ -211,7 +213,9 @@ export default function ProjectRail({
                           aria-label="Has sessions needing attention"
                         />
                       )}
-                      <Count className="projects-rail-count" value={projectSessions.length} />
+                      {projectSessions.length > 0 && (
+                        <Count className="projects-rail-count" value={projectSessions.length} />
+                      )}
                     </span>
                   </button>
                 </div>
@@ -280,13 +284,9 @@ export default function ProjectRail({
       <NeedsYou sessions={sessions} onOpenSession={onOpenSession} onShowAll={onShowNeedsYou} />
       {onNewSession && (
         <div className="projects-rail-footer">
-          <button
-            className="projects-rail-new-session-button"
-            onClick={onNewSession}
-            disabled={projects.length === 0}
-          >
+          <Button variant="filled" onClick={onNewSession} disabled={projects.length === 0}>
             + New session
-          </button>
+          </Button>
         </div>
       )}
     </div>

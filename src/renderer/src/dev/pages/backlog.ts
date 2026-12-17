@@ -1130,14 +1130,14 @@ export function backlog(h: Harness): Section {
         $('[data-sidebar-cycle="current"]')?.textContent ?? 'none'
       )
 
-      // Tickets sidebar: 32px rows, folding sections, epic rings, the cycle card.
+      // Tickets sidebar: 30px rows, folding sections, epic rings, the cycle card.
       {
         const rowsIn = $$<HTMLElement>(
           '.backlog-sidebar .projects-rail-item, .backlog-sidebar .backlog-view-tab .backlog-filter'
         ).filter((r) => !r.classList.contains('backlog-sidebar-item--card'))
-        const odd = rowsIn.filter((r) => Math.round(r.getBoundingClientRect().height) !== 32)
+        const odd = rowsIn.filter((r) => Math.round(r.getBoundingClientRect().height) !== 30)
         await check(
-          'every Tickets sidebar row is 32px tall',
+          'every Tickets sidebar row is 30px tall',
           rowsIn.length >= 8 && odd.length === 0,
           `${rowsIn.length} rows; off: ${odd.map((r) => `${r.textContent?.trim().slice(0, 14)}=${r.getBoundingClientRect().height}`).join(', ')}`
         )

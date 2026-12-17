@@ -2025,15 +2025,6 @@
   flex: none;
 }
 
-.backlog-rail-section {
-  padding-top: var(--space-16);
-  padding-bottom: var(--space-4);
-}
-
-.backlog-rail-section--first {
-  padding-top: var(--space-8);
-}
-
 /* A section's label folds it; the chevron shows on hover or focus. */
 .backlog-sidebar-section-head {
   display: inline-flex;
@@ -2049,6 +2040,14 @@
 
 .backlog-sidebar-section-head:hover {
   color: var(--text);
+}
+
+.backlog-sidebar-section-head--label {
+  cursor: default;
+}
+
+.backlog-sidebar-section-head--label:hover {
+  color: var(--text-muted);
 }
 
 .backlog-sidebar-section-head:focus-visible {
@@ -2067,12 +2066,13 @@
   opacity: 1;
 }
 
-/* Every row is 32px, the same whatever it holds. */
-.backlog-sidebar .projects-rail-item,
+/* Every row is the sidebar row height, the same whatever it holds. */
 .projects-rail .backlog-view-tab .backlog-filter,
-.projects-rail .backlog-filter--add {
-  height: 32px;
-  min-height: 32px;
+.projects-rail .backlog-filter--add,
+.backlog-sidebar .projects-rail-item.backlog-filter {
+  height: var(--sidebar-row-h);
+  min-height: var(--sidebar-row-h);
+  padding: 0 var(--space-8);
 }
 
 .backlog-sidebar .projects-rail-count {

@@ -101,7 +101,7 @@ export function BranchList({
 
   return (
     <div className="git-branches" role="group" aria-label="Session branches">
-      <div className="project-sidebar-caption">
+      <div className="project-sidebar-caption sidebar-caption-type">
         <span className="project-sidebar-caption-word">Branches</span>
         <span className="project-sidebar-caption-count">{branches?.length ?? ''}</span>
         <span className="project-sidebar-caption-spacer" />
@@ -154,7 +154,9 @@ export function BranchList({
       )}
       {reviewRows.length > 0 && (
         <section className="git-branches-group" data-branch-group="to-review">
-          <h3 className="git-branches-group-head cr-caption">To review · {reviewRows.length}</h3>
+          <h3 className="git-branches-group-head sidebar-caption-type">
+            To review · {reviewRows.length}
+          </h3>
           <ul className="git-branches-list">
             {reviewRows.map((b) => {
               const g = toReview.find((x) => x.sessionId === b.sessionId)
@@ -200,7 +202,7 @@ export function BranchList({
           !searching && ((id === 'quiet' && !showQuiet) || (id === 'gone' && !showGone))
         return (
           <section key={id} className="git-branches-group" data-branch-group={id}>
-            <h3 className="git-branches-group-head cr-caption">
+            <h3 className="git-branches-group-head sidebar-caption-type">
               {id === 'quiet' || id === 'gone' ? (
                 <button
                   type="button"

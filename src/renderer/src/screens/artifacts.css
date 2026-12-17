@@ -296,35 +296,24 @@
 /* ---- the side panel: a small file explorer (ArtifactsRail.tsx) ----
    Its rows are the Sessions panel's own (project-rail.css). */
 
-.artifacts-rail .projects-rail-items {
-  padding: var(--space-12) var(--space-8) var(--space-8);
-  gap: 1px;
+/* The rail scrolls as one piece; each block of rows sits in the shared 12px
+   gutter (.sidebar-rows), so rows and captions share one left edge. */
+.artifacts-rail .artifacts-rail-scroll {
+  padding: var(--space-8) 0;
+  gap: 0;
 }
 
-/* Rows: 28px, 13px, names on the left and counts in one faint column. */
 .artifacts-rail .projects-rail-item {
-  flex: 1;
   min-width: 0;
-  height: 28px;
-  padding: 0 var(--space-8) 0 var(--space-4);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-label-size);
-  font-family: var(--font-ui);
-}
-
-.artifacts-rail .projects-rail-label-wrapper {
-  gap: var(--space-8);
 }
 
 .artifacts-rail .projects-rail-label {
-  font-family: var(--font-ui);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .artifacts-rail .projects-rail-count {
-  color: var(--text-faint);
   min-width: 2ch;
   text-align: right;
 }
@@ -342,29 +331,32 @@
   height: 12px;
 }
 
-/* ---- count tiles: All and Unfiled side by side, Saved messages wide ---- */
+.artifacts-rail-views {
+  margin-top: var(--space-8);
+}
+
+/* ---- count tiles: All and Unfiled side by side ----
+   Icon and name on one line, the number large under it. The tile is as tall
+   as that, no taller. */
 
 .artifacts-tiles {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: var(--space-8);
+  gap: var(--space-8);
 }
 
 .artifacts-rail .artifacts-tile {
   flex: none;
   height: auto;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas:
-    'icon .'
-    'count count'
-    'label label';
-  justify-items: start;
-  align-items: center;
-  padding: var(--space-8) 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
+  text-align: left;
 }
 
 .artifacts-rail .artifacts-tile:hover {
@@ -376,70 +368,28 @@
   outline: 1px solid var(--border-strong);
 }
 
-.artifacts-tile-icon {
-  grid-area: icon;
-  display: inline-flex;
-  color: var(--text-faint);
-}
-
-.artifacts-tile-count {
-  grid-area: count;
-  margin-top: var(--space-4);
-  font-size: var(--text-heading-size);
-  line-height: var(--text-heading-line);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.artifacts-tile-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-muted);
 }
 
 .artifacts-tile-label {
-  grid-area: label;
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-line);
   color: var(--text-muted);
 }
 
-.artifacts-rail .artifacts-tile--wide {
-  grid-column: span 2;
-  grid-template-columns: auto 1fr auto;
-  grid-template-areas: 'icon label count';
-  column-gap: 10px;
-  padding: var(--space-8) 10px;
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
-.artifacts-rail .artifacts-tile--wide:hover {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.artifacts-rail .artifacts-tile--wide.projects-rail-item-selected {
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
-  outline: 1px solid var(--accent);
-}
-
-.artifacts-tile--wide .artifacts-tile-icon {
-  color: var(--accent);
-}
-
-.artifacts-tile--wide .artifacts-tile-label {
-  font-size: var(--text-label-size);
+.artifacts-tile-count {
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
-.artifacts-tile--wide .artifacts-tile-count {
-  margin: 0;
-  font-size: var(--text-label-size);
-  line-height: var(--text-label-line);
-}
-
-/* ---- the Folders caption, with the new-folder button at its right ---- */
-
-.artifacts-rail-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-8) var(--space-4) var(--space-4) var(--space-8);
-}
+/* ---- the new-folder button at the Folders caption's right ---- */
 
 .artifacts-rail-add {
   display: inline-flex;
@@ -531,18 +481,7 @@
 }
 
 .artifacts-rail-hint {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  height: 32px;
-  padding: 0 8px 0 calc(8px + 12px);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
   color: var(--text-muted);
-  font: inherit;
-  font-size: var(--text-body-size);
-  cursor: pointer;
 }
 
 .artifacts-rail-hint:hover {
@@ -976,7 +915,4 @@
   white-space: nowrap;
 }
 
-/* The Tags caption, below the folders, in the same small caps. */
-.projects-rail-items > .artifacts-rail-section {
-  padding: var(--space-16) var(--space-4) var(--space-4) var(--space-8);
-}
+

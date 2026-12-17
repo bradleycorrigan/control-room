@@ -1108,7 +1108,7 @@ export function savedMessages(h: Harness): Section {
         $<HTMLElement>('[data-artifacts-rail] [data-tile="saved"]') ?? undefined
       await check(
         'the Artifacts panel has Saved messages with a count of 2',
-        savedItem()?.querySelector('.artifacts-tile-count')?.textContent?.trim() === '2',
+        savedItem()?.querySelector('.projects-rail-count')?.textContent?.trim() === '2',
         savedItem()?.textContent ?? 'no item'
       )
       await click(savedItem())

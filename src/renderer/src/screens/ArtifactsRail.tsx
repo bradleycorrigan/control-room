@@ -6,6 +6,7 @@ import type { IconName } from '../components/primitives'
 import type { MenuItem } from '../components/MenuItems'
 import { OverflowMenu } from './SessionsScreen'
 import { GroupSwatch } from '../components/TabGroupPill'
+import { SidebarSection } from '../components/SidebarSection'
 import { LABEL_IDS } from '../theme/themes'
 import { LABEL_NAMES } from '../lib/tabLayout'
 import type { ArtifactFolder } from '../api'
@@ -91,7 +92,7 @@ export default function ArtifactsRail(): React.JSX.Element {
     icon: IconName | React.ReactNode,
     label: string,
     count: number,
-    extra: Partial<React.ButtonHTMLAttributes<HTMLButtonElement>> = {}
+    extra: Partial<React.ButtonHTMLAttributes<HTMLButtonElement>> & { 'data-tile'?: string } = {}
   ): React.JSX.Element => (
     <button
       type="button"
@@ -104,23 +105,20 @@ export default function ArtifactsRail(): React.JSX.Element {
       {...extra}
     >
       <span className="projects-rail-label-wrapper">
-        {typeof icon === 'string' ? <Icon name={icon as IconName} size={14} /> : icon}
+        {typeof icon === 'string' ? <Icon name={icon as IconName} size={16} /> : icon}
         <span className="projects-rail-label">{label}</span>
       </span>
-      <span className="projects-rail-count-wrapper">
-        <span className="projects-rail-count">{count}</span>
-      </span>
+      {count > 0 && (
+        <span className="projects-rail-count-wrapper">
+          <span className="projects-rail-count">{count}</span>
+        </span>
+      )}
     </button>
   )
 
-  /** A count tile: a view of the library as a button. */
-  const tile = (
-    place: Place,
-    icon: IconName,
-    label: string,
-    count: number,
-    wide = false
-  ): React.JSX.Element => {
+  /** A count tile: a view of the library as a button. Icon and name on one
+   * line, the number large under it. */
+  const tile = (place: Place, icon: IconName, label: string, count: number): React.JSX.Element => {
     const selected = same(lib.place, place)
     return (
       <button
@@ -128,7 +126,6 @@ export default function ArtifactsRail(): React.JSX.Element {
         className={[
           'projects-rail-item',
           'artifacts-tile',
-          wide && 'artifacts-tile--wide',
           selected && 'projects-rail-item-selected'
         ]
           .filter(Boolean)
@@ -138,11 +135,11 @@ export default function ArtifactsRail(): React.JSX.Element {
         data-tile={place.type}
         onClick={() => lib.setPlace(place)}
       >
-        <span className="artifacts-tile-icon">
-          <Icon name={icon} size={14} filled={wide} />
+        <span className="artifacts-tile-head">
+          <Icon name={icon} size={14} />
+          <span className="artifacts-tile-label">{label.split(' ')[0]}</span>
         </span>
         <span className="artifacts-tile-count">{count}</span>
-        <span className="artifacts-tile-label">{wide ? label : label.split(' ')[0]}</span>
       </button>
     )
   }
@@ -370,56 +367,66 @@ export default function ArtifactsRail(): React.JSX.Element {
       <span className="cr-visually-hidden" role="status" aria-live="polite">
         {said}
       </span>
-      <div className="projects-rail-items">
-        <div className="artifacts-tiles" {...dropProps(null, '__top')}>
+      <div className="projects-rail-items artifacts-rail-scroll">
+        <div className="sidebar-rows artifacts-tiles" {...dropProps(null, '__top')}>
           {tile({ type: 'all' }, 'LayoutGrid', 'All artifacts', visible.length)}
           {tile({ type: 'unfiled' }, 'Inbox', 'Unfiled', visible.filter((a) => !a.folder).length)}
-          {tile({ type: 'saved' }, 'Star', 'Saved messages', savedCount, true)}
         </div>
 
-        {(pinned > 0 || lib.place.type === 'pinned') && (
-          <div className="projects-rail-row">
-            <span className="projects-rail-disclosure-slot" />
-            {item({ type: 'pinned' }, 'Pin', 'Pinned', pinned)}
+        <div className="sidebar-rows artifacts-rail-views">
+          {item({ type: 'saved' }, 'Star', 'Saved messages', savedCount, { 'data-tile': 'saved' })}
+          {(pinned > 0 || lib.place.type === 'pinned') &&
+            item({ type: 'pinned' }, 'Pin', 'Pinned', pinned)}
+        </div>
+
+        <SidebarSection
+          id="artifact-folders"
+          title="Folders"
+          fold={false}
+          action={
+            <button
+              type="button"
+              className="artifacts-rail-add"
+              onClick={() => startNew(null)}
+              title="New folder"
+              aria-label="New folder"
+            >
+              <Icon name="Plus" size={14} />
+            </button>
+          }
+        >
+          <div className="sidebar-rows">
+            {children(null).map((f) => folderRow(f))}
+            {newRow(null)}
+            {lib.folders.length === 0 && naming === null && (
+              <button
+                type="button"
+                className="projects-rail-item artifacts-rail-hint"
+                onClick={() => startNew(null)}
+              >
+                <span className="projects-rail-label-wrapper">
+                  <Icon name="FolderPlus" size={16} />
+                  <span className="projects-rail-label">New folder</span>
+                </span>
+              </button>
+            )}
           </div>
-        )}
-
-        <div className="artifacts-rail-heading">
-          <h3 className="artifacts-rail-section cr-caption">Folders</h3>
-          <button
-            type="button"
-            className="artifacts-rail-add"
-            onClick={() => startNew(null)}
-            title="New folder"
-            aria-label="New folder"
-          >
-            <Icon name="Plus" size={14} />
-          </button>
-        </div>
-        {children(null).map((f) => folderRow(f))}
-        {newRow(null)}
-        {lib.folders.length === 0 && naming === null && (
-          <button type="button" className="artifacts-rail-hint" onClick={() => startNew(null)}>
-            <Icon name="FolderPlus" size={14} />
-            New folder
-          </button>
-        )}
+        </SidebarSection>
 
         {lib.tags.length > 0 && (
-          <>
-            <h3 className="artifacts-rail-section cr-caption">Tags</h3>
-            {lib.tags.map(({ tag, count }) => (
-              <div key={tag} className="projects-rail-row" data-artifact-tag={tag}>
-                <span className="projects-rail-disclosure-slot" />
-                {item({ type: 'tag', tag }, 'Hash', tag, count)}
-              </div>
-            ))}
-          </>
+          <SidebarSection id="artifact-tags" title="Tags" fold={false}>
+            <div className="sidebar-rows">
+              {lib.tags.map(({ tag, count }) => (
+                <div key={tag} className="artifacts-rail-tag" data-artifact-tag={tag}>
+                  {item({ type: 'tag', tag }, 'Hash', tag, count)}
+                </div>
+              ))}
+            </div>
+          </SidebarSection>
         )}
 
         {hidden > 0 && (
-          <div className="projects-rail-row artifacts-rail-hidden">
-            <span className="projects-rail-disclosure-slot" />
+          <div className="sidebar-rows artifacts-rail-hidden">
             {item({ type: 'hidden' }, 'EyeOff', 'Hidden', hidden)}
           </div>
         )}

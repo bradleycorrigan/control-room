@@ -245,7 +245,7 @@ export function artifacts(h: Harness): Section {
           'the All tile selects everything and counts every artifact',
           (await until(() => tileOf('all')?.getAttribute('aria-pressed') === 'true', 1500)) &&
             num('all') === String(rows().length) &&
-            /^\d+$/.test(num('saved')),
+            Boolean(tileOf('saved')),
           `all ${num('all')}, rows ${rows().length}`
         )
         await click(rail('Reports'))

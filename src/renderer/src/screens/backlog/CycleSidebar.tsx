@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Icon, IconButton } from '../../components/primitives'
 import { type JiraBoardData, type JiraIssue } from '../../api'
-import { useStoredState } from '../../state/useStoredState'
 import { DRAG_TYPE } from '../backlogStatus'
 import { burnup, burnupPoints } from './burnup'
 import { useDropHighlight } from './useDropHighlight'
 import { SidebarPortal } from '../../components/SidebarSlot'
+import { SidebarSection } from '../../components/SidebarSection'
 import { CycleFilter, LaneValue, NO_EPIC, Who, daysLeftText, useSettledOrder } from './shared'
 
 /**
@@ -334,49 +334,6 @@ export function SidebarItem({
         />
       )}
     </div>
-  )
-}
-/** A sidebar section: a small muted label that folds the section (remembered). */
-export function SidebarSection({
-  id,
-  title,
-  first = false,
-  count,
-  defaultFolded = false,
-  children
-}: {
-  id: string
-  title: string
-  first?: boolean
-  /** Starts folded until the person opens it. */
-  defaultFolded?: boolean
-  /** A number after the label, as on the rows. */
-  count?: number
-  children: React.ReactNode
-}): React.JSX.Element {
-  const [folded, setFolded] = useStoredState<boolean>(`backlog-sidebar-fold-${id}`, defaultFolded)
-  return (
-    <section
-      className="backlog-sidebar-section"
-      data-sidebar-section={id}
-      data-count={count ?? undefined}
-    >
-      <h2
-        className={`projects-rail-header backlog-rail-section${first ? ' backlog-rail-section--first' : ''}`}
-      >
-        <button
-          type="button"
-          className="backlog-sidebar-section-head"
-          aria-expanded={!folded}
-          onClick={() => setFolded(!folded)}
-        >
-          <span className="projects-rail-title">{title}</span>
-          {count !== undefined && <span className="projects-rail-count">{count}</span>}
-          <Icon name={folded ? 'ChevronRight' : 'ChevronDown'} size={12} />
-        </button>
-      </h2>
-      {!folded && children}
-    </section>
   )
 }
 /** Done out of total, as a small ring before the epic's name. */

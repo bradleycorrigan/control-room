@@ -856,13 +856,6 @@
   flex-direction: column;
   gap: var(--space-8);
 }
-.chief-side-empty {
-  margin: 0;
-  padding: var(--space-8) var(--space-12) var(--space-4) 20px;
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
-  color: var(--text-faint);
-}
 
 /* ---- cards: a bordered box per item, in the feed and the Chief tab's sidebar ---- */
 .chief-card--box {

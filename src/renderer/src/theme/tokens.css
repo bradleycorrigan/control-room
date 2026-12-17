@@ -151,7 +151,8 @@
   --control-h-icon: 28px; /* icon button */
   --control-px: 12px; /* button side padding */
   --input-px: 10px; /* input side padding */
-  --row-h-line: 28px; /* a one-line sidebar or menu row */
+  --row-h-line: 28px; /* a one-line menu row */
+  --sidebar-row-h: 30px; /* a one-line row in any page's sidebar */
   --row-px: 12px;
   --row-py: 9px;
   --tag-h: 20px;

@@ -62,6 +62,7 @@ import {
 } from './pages/sessions'
 import { devContainers, editorAndSetup, settings } from './pages/settings'
 import { sidebarOpenTabs } from './pages/sidebar'
+import { sidebarConsistency } from './pages/sidebarConsistency'
 import { scrollingFullScreenAgent, terminalFocusRing, terminalSettings } from './pages/terminal'
 import { ticketBarFilter, ticketPanelFields, ticketSidebar } from './pages/tickets'
 
@@ -147,6 +148,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     sessionsFlourishes(h),
     sessionsGrid(h),
     sidebarOpenTabs(h),
+    sidebarConsistency(h),
     homeFlourishes(h),
     orbit(h),
     composerTabGroup(h),

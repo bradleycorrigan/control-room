@@ -8,7 +8,7 @@ import type { SessionStatus } from '../../../main/store/types'
 import { useChiefUi } from '../state/useChief'
 import { dayLabel } from '../lib/dayLabel'
 import { deliveryLine, deliveryTitle, isGone } from '../lib/deliveryLine'
-import { SidebarSection } from './backlog/CycleSidebar'
+import { SidebarSection } from '../components/SidebarSection'
 import ChiefSays from './ChiefSays'
 import ChiefQuote from './ChiefQuote'
 import ChiefActions, { type ChiefAction } from './ChiefActions'
@@ -166,7 +166,7 @@ export default function ChiefSidebar({
       <nav className="projects-rail chief-sidebar" aria-label="Chief sidebar">
         <div className="chief-sidebar-body">
           {nothing && (
-            <p className="chief-side-empty" data-chief-side-empty>
+            <p className="sidebar-empty" data-chief-side-empty>
               Nothing waiting
             </p>
           )}
