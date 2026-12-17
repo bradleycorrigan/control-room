@@ -329,7 +329,8 @@ const PAGE_SHARDS = [
     'Button scale screens',
     'Event log',
     'Event log runner',
-    'Queue view'
+    'Queue view',
+    'Batch cards for the chief'
   ],
   [
     'Session: header',

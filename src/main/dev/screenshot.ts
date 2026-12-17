@@ -184,6 +184,57 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send('proposals:changed', [])
     return true
   })
+  // n throwaway sessions, each with an open card from the chief for `action`, as if the chief
+  // proposed them in one go. n = 0 removes the sessions it made. Returns the card ids.
+  ipcMain.handle('dev:proposals-seed-batch', async (_evt, action: string, n: number) => {
+    const { mutate, getState } = await import('../store/store')
+    const { addManualProposal } = await import('../ipc-proposals')
+    const PREFIX = 'batch-seed-'
+    mutate((d) => {
+      d.sessions = d.sessions.filter((s) => !s.id.startsWith(PREFIX))
+    })
+    const base = getState().sessions.find((s) => !s.archivedAt && !s.deletedAt)
+    if (!base || n <= 0) return []
+    const ids: string[] = []
+    for (let i = 1; i <= n; i++) {
+      const id = `${PREFIX}${i}`
+      mutate((d) => {
+        d.sessions.push({
+          ...base,
+          id,
+          title: `Batch session ${i}`,
+          branch: `batch/seed-${i}`,
+          dirName: `batch-seed-${i}`,
+          worktreePath: `${base.worktreePath}-batch-seed-${i}`,
+          workspaceFile: null,
+          tmuxWindowId: null,
+          tmuxPaneId: null,
+          claudeSessionId: null,
+          archivedAt: null,
+          deletedAt: null
+        })
+      })
+      const made = addManualProposal(
+        {
+          action,
+          target: id,
+          sessionId: id,
+          title: `Batch session ${i}`,
+          dot: 'idle',
+          what: action === 'clean-up' ? 'its work is merged' : 'the chief suggests closing it',
+          payload:
+            action === 'clean-up'
+              ? `Remove the folder and delete the branch batch/seed-${i}.`
+              : `Close Batch session ${i}.`,
+          reason: 'Suggested by the chief.',
+          covers: []
+        },
+        'model'
+      )
+      if (made) ids.push(made.id)
+    }
+    return ids
+  })
   // The chief's watches, to see what a start with report_back set up.
   ipcMain.handle('dev:chief-watches', async () => {
     const { getState } = await import('../store/store')

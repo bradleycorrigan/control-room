@@ -1133,10 +1133,17 @@ export function sessionHeader(h: Harness): Section {
             /bulk-delete-b/.test($('.cr-modal')?.textContent ?? '')
         )
         await click(byText('.cr-modal button', 'Delete 2 sessions'))
+        // Deleting removes two worktrees and their terminals: slow when the
+        // other shards are busy, so allow 20s and say how long it took.
+        const t0 = Date.now()
+        const gone = await until(
+          () => !rowFor(a.record?.id) && !rowFor(b.record?.id) && !bar(),
+          20000
+        )
         await check(
           'both are deleted in one go',
-          await until(() => !rowFor(a.record?.id) && !rowFor(b.record?.id) && !bar(), 8000),
-          $('.cr-modal')?.textContent?.slice(0, 120) ?? 'dialog closed'
+          gone,
+          `${Date.now() - t0}ms; ${$('.cr-modal')?.textContent?.slice(0, 120) ?? 'dialog closed'}`
         )
       }
 

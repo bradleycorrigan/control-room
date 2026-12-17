@@ -1071,3 +1071,98 @@ button.chief-done-row:hover .chief-done-line {
   flex: none;
   color: var(--text-faint);
 }
+
+/* ---- a batch card: many cards of one action, ticked and run together ---- */
+.chief-batch-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.chief-batch-rows--all {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.chief-batch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.chief-batch-row > :first-child {
+  margin-top: 4px;
+  flex: none;
+}
+.chief-batch-tick {
+  accent-color: var(--accent);
+  width: 12px;
+  height: 12px;
+  margin-left: 0;
+}
+.chief-batch-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.chief-batch-name {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.chief-batch-fact {
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+/* A finished row is one dimmed line. */
+.chief-batch-row--done .chief-batch-name,
+.chief-batch-row--done .chief-batch-fact {
+  color: var(--text-muted);
+}
+.chief-batch-row--done .chief-batch-fact {
+  display: none;
+}
+.chief-batch-mark {
+  flex: none;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-label-line);
+  color: var(--text-muted);
+}
+.chief-batch-mark--bad {
+  color: var(--status-error);
+}
+.chief-batch-more {
+  align-self: flex-start;
+  margin: 0;
+}
+
+/* A batch has no status dot, so its title and the line under it start at the card's edge. */
+.chief-batch.chief-card--box .chief-card-head > :first-child {
+  margin-top: 0;
+}
+.chief-batch.chief-card--box .chief-card-head .chief-message-time {
+  padding-left: 0;
+}
+/* One line per session: the name, then its fact, muted. */
+.chief-batch .chief-batch-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.chief-batch .chief-batch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  min-width: 0;
+}
+.chief-batch .chief-batch-fact {
+  flex: none;
+  white-space: nowrap;
+}

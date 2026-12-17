@@ -30,6 +30,7 @@ import { queue } from './pages/queue'
 import { eventLog } from './pages/eventLog'
 import { eventLogRunner } from './pages/eventLogRunner'
 import { chiefAsks } from './pages/chiefAsks'
+import { chiefBatch } from './pages/chiefBatch'
 import { chiefPlanKinds } from './pages/chiefPlanKinds'
 import { chiefFreshStart, chiefSidebar } from './pages/chiefSidebar'
 import { reviewSheet } from './pages/reviewSheet'
@@ -183,6 +184,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     chiefOneCard(h),
     queue(h),
     chiefAsks(h),
+    chiefBatch(h),
     eventLog(h),
     eventLogRunner(h),
     chiefFreshStart(h),

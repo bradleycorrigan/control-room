@@ -1055,6 +1055,17 @@ export function registerShotScreens(deps: ShotDeps): void {
   }
   registerShotScreen('chief-panel', () => chiefShot('panel'))
   registerShotScreen('chief-max', () => chiefShot('max'))
+  // The Chief sidebar with 12 close cards from the chief, as one batch card.
+  registerShotScreen('chief-batch', async () => {
+    setPaletteOpen(false)
+    await window.api.invoke('settings:set', { chiefProposals: true })
+    await window.api.invoke('dev:proposals-reset')
+    setView('chief')
+    await new Promise((r) => setTimeout(r, 300))
+    document.querySelector<HTMLElement>('[aria-label="Show sidebar"]')?.click()
+    await window.api.invoke('dev:proposals-seed-batch', 'close', 12)
+    await new Promise((r) => setTimeout(r, 1200))
+  })
   registerShotScreen('chief', async () => {
     setPaletteOpen(false)
     await window.api.invoke('settings:set', { chiefProposals: true })

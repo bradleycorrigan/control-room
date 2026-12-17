@@ -489,7 +489,8 @@ export function chatView(h: Harness): Section {
         )
         await click(byText('[data-prompt="terminal"] .cr-button', 'Yes'))
         let screen = ''
-        for (let i = 0; i < 40 && !/GOT:/.test(screen); i++) {
+        // Up to 10s: the pane redraws slowly when the other shards are busy.
+        for (let i = 0; i < 100 && !/GOT:/.test(screen); i++) {
           await wait(100)
           screen = String(await api.invoke('session:pane', pane, 0))
         }

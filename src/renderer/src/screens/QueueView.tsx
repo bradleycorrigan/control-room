@@ -13,6 +13,7 @@ import { queueAge, type QueueKind, type QueueRow } from '../lib/queueRows'
 import { clock } from '../lib/lanes'
 import { keysFree } from '../lib/keysFree'
 import { ProposalMessage } from './ChiefProposals'
+import ChiefBatchCard from './ChiefBatchCard'
 import './queue.css'
 
 type Filter = 'needs' | 'running' | 'snoozed' | 'done' | null
@@ -207,6 +208,8 @@ export default function QueueView({
 
   const primaryOf = useCallback(
     (row: QueueRow): { label: string; keys: string; run: () => void } | null => {
+      // A batch runs from its card, where you tick which ones: never all at once from here.
+      if (row.batch) return { label: 'Review', keys: '⏎', run: () => open(row) }
       const p = row.proposals[0]
       if (p && !pr.busy.has(p.id))
         return { label: primaryLabel(p), keys: '⌘⏎', run: () => void pr.approve(p) }
@@ -387,9 +390,11 @@ export default function QueueView({
       {card && (
         <Modal title={card.title} onClose={() => setCard(null)} trapFocus>
           <div className="queue-card" data-queue-card>
-            {card.proposals.map((p) => (
-              <ProposalMessage key={p.id} p={p} />
-            ))}
+            {card.batch ? (
+              <ChiefBatchCard batch={card.batch} />
+            ) : (
+              card.proposals.map((p) => <ProposalMessage key={p.id} p={p} />)
+            )}
           </div>
         </Modal>
       )}

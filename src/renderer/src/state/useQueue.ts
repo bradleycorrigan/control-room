@@ -4,6 +4,8 @@ import { dayKey, type DayLine } from '../../../main/days'
 import type { LiveSession } from '../../../main/store/types'
 import { mergeSessionCards } from '../lib/sessionCards'
 import { buildQueue, type Queue } from '../lib/queueRows'
+import { batchProposals } from '../lib/batchProposals'
+import { pendingIds, useBatchRuns, useSplitIds } from '../screens/batchRuns'
 import { startsThread } from '../screens/chiefThreads'
 import type { ChiefController } from './useChief'
 import { useHandled } from './useHandled'
@@ -64,9 +66,20 @@ export function useQueueState(
     () => mergeSessionCards(threads, proposals, review.groups),
     [threads, proposals, review.groups]
   )
+  // The same batches the Chief sidebar shows.
+  const runs = useBatchRuns()
+  const split = useSplitIds()
+  const batches = useMemo(() => {
+    const running = pendingIds(runs)
+    return batchProposals(
+      proposals,
+      (p) => split.has(p.id) || running.has(p.id) || merged.has(p.sessionId ?? '')
+    ).batches
+  }, [proposals, runs, split, merged])
   const queue = useMemo(
     () =>
       buildQueue({
+        batches,
         now: chief.now,
         sessions,
         proposals,
@@ -80,6 +93,7 @@ export function useQueueState(
         dismissed
       }),
     [
+      batches,
       chief.now,
       sessions,
       proposals,

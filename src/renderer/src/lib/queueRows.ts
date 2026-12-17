@@ -5,6 +5,7 @@ import { oneLine } from '../../../main/engine/inboxEvents'
 import type { Proposal } from '../../../main/engine/proposals'
 import type { ReviewGroup } from '../state/useReviewQueue'
 import type { MergedSession } from './sessionCards'
+import type { Batch } from './batchProposals'
 
 /**
  * What a row says it needs, most useful to you first: a session that asked is
@@ -61,6 +62,8 @@ export interface QueueRow {
   /** Done rows: how the card ended. */
   state?: HandledRecord['state']
   snoozedUntil?: number
+  /** A batch row: the cards it stands for are in `proposals`. */
+  batch?: Batch
 }
 
 export interface Queue {
@@ -87,6 +90,8 @@ export interface QueueInputs {
   snoozed: Record<string, number>
   /** Row key to the `at` it was cleared at: it stays hidden until something newer happens. */
   dismissed: Record<string, number>
+  /** Many like cards the chief made in one go: each batch is one row. */
+  batches?: Batch[]
 }
 
 const ACTION_KIND: Partial<Record<Proposal['action'], QueueKind>> = {
@@ -142,7 +147,11 @@ export function doneWord(r: HandledRecord): string {
  * the most pressing of them. A card with no session is a row of its own.
  * Pure, so the view only draws it.
  */
-export function buildQueue(i: QueueInputs): Queue {
+export function buildQueue(input: QueueInputs): Queue {
+  // A batch's cards are its row, not rows of their own.
+  const batches = input.batches ?? []
+  const inBatch = new Set(batches.flatMap((b) => b.members.map((p) => p.id)))
+  const i = { ...input, proposals: input.proposals.filter((p) => !inBatch.has(p.id)) }
   const live = i.sessions.filter((s) => s.record && !s.record.deletedAt && !s.record.archivedAt)
   const liveById = new Map(live.map((s) => [s.record!.id, s]))
   const groupOf = new Map(i.groups.map((g) => [g.sessionId, g]))
@@ -285,11 +294,7 @@ export function buildQueue(i: QueueInputs): Queue {
     // session that is working again is not waiting on you. Its pull request is.
     if (f.sessionId && liveById.has(f.sessionId) && f.kind !== 'pr') continue
     const kind: QueueKind =
-      f.kind === 'question'
-        ? 'asks'
-        : f.kind === 'error' || f.pr === 'failed'
-          ? 'failed'
-          : 'review'
+      f.kind === 'question' ? 'asks' : f.kind === 'error' || f.pr === 'failed' ? 'failed' : 'review'
     const word =
       f.pr === 'merge'
         ? 'to merge'
@@ -315,6 +320,29 @@ export function buildQueue(i: QueueInputs): Queue {
       group: null,
       feedIds: f.ids,
       lineId: null
+    })
+  }
+
+  // Batches: "Close 74 sessions" is one row you open to tick and run.
+  const VERB: Record<string, string> = { close: 'Close', 'clean-up': 'Clean up', nudge: 'Nudge' }
+  for (const b of batches) {
+    const n = b.members.length
+    rows.set(b.key, {
+      key: b.key,
+      kind: 'draft',
+      word: 'batch',
+      sessionId: null,
+      liveKey: null,
+      projectId: null,
+      title: `${VERB[b.action] ?? b.action} ${n} sessions`,
+      what: oneLine(b.members.map((p) => p.title).join(', '), 160),
+      tags: [`${n} cards`],
+      at: b.members[b.members.length - 1].createdAt,
+      proposals: b.members,
+      group: null,
+      feedIds: [],
+      lineId: null,
+      batch: b
     })
   }
 
