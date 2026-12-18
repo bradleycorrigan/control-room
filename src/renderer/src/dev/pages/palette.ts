@@ -467,14 +467,14 @@ export function paletteAndTitleBar(h: Harness): Section {
         [
           {
             id: 'bar-still',
-            kind: 'finished',
+            kind: 'ticket',
+            ticketKey: 'PROJ-101',
             at: Date.now(),
             title: 'Bar check',
             detail: 'detail',
             sessionKey: null,
             sessionId: null,
             url: null,
-            ticketKey: null,
             prNumber: null,
             read: false,
             cleared: false
@@ -485,7 +485,7 @@ export function paletteAndTitleBar(h: Harness): Section {
       await until(() => unreadText() !== before.unread, 8000)
       const after = { xs: xs(), unread: unreadText(), need: need() }
       await check(
-        'unread Inbox rows do not change the "need you" count',
+        'unread updates do not change the "need you" count',
         before.need === after.need && after.unread !== before.unread,
         `need ${before.need} to ${after.need}`
       )

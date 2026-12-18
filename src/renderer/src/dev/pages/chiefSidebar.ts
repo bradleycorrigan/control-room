@@ -154,11 +154,13 @@ export function chiefFreshStart(h: Harness): Section {
   }
   const userText = async (id: string): Promise<string> => {
     const t = await api.invoke<{ entries?: Entry[] } | null>('chat:transcript', id)
-    return (t?.entries ?? [])
-      // The new day's prompt comes from the app, so it reads as an app note.
-      .filter((e) => e.kind === 'user' || e.kind === 'app')
-      .map((e) => e.text ?? '')
-      .join('\n---\n')
+    return (
+      (t?.entries ?? [])
+        // The new day's prompt comes from the app, so it reads as an app note.
+        .filter((e) => e.kind === 'user' || e.kind === 'app')
+        .map((e) => e.text ?? '')
+        .join('\n---\n')
+    )
   }
   return {
     name: 'Chief fresh start',
@@ -266,6 +268,32 @@ export function chiefFreshStart(h: Harness): Section {
       await check(
         'Back to today returns to the live chat',
         !$('[data-chief-previous-day]') && Boolean($('[data-chief-session-chat] .cr-chat-composer'))
+      )
+
+      // An update that changes the chief's tools starts it fresh the same day,
+      // so it can use them now, not tomorrow.
+      await api.invoke('dev:chief-stale-build')
+      await ctx.goTo('sessions')
+      await wait(300)
+      await ctx.goTo('chief')
+      let day3 = ''
+      for (let i = 0; i < 90 && (!day3 || day3 === day2); i++) {
+        await wait(500)
+        st = await status()
+        if (st.state === 'running') day3 = st.claudeSessionId ?? ''
+      }
+      let firstAfter = ''
+      for (let i = 0; i < 60 && !/was updated/.test(firstAfter); i++) {
+        await wait(500)
+        firstAfter = day3 ? await userText(day3) : ''
+      }
+      await check(
+        'after an update the chief starts fresh the same day, told why, with the handover',
+        Boolean(day3) &&
+          day3 !== day2 &&
+          /Control Room was updated/.test(firstAfter) &&
+          /Handover from earlier today's chief/.test(firstAfter),
+        `${day2} -> ${day3}: ${firstAfter.slice(0, 200)}`
       )
     }
   }

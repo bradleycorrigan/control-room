@@ -74,6 +74,20 @@ function endOrphanShells(checkout) {
     if (ppid === '1' && /zsh$/.test(comm ?? '')) orphans.add(pid)
   }
   if (orphans.size === 0) return
+  // A shell still running this checkout's fake Claude kept it (and the shell)
+  // alive for hours: end the fake first, so its shell counts as idle below.
+  const fake = join(checkout, 'scripts', 'fixtures', 'fake-claude')
+  const full = spawnSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).stdout ?? ''
+  for (const line of full.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
+    if (!m || !orphans.has(m[2]) || !m[3].includes(fake)) continue
+    try {
+      process.kill(Number(m[1]), 'SIGTERM')
+      parents.delete(m[2])
+    } catch {
+      // Already gone.
+    }
+  }
   const lsof =
     spawnSync('lsof', ['-a', '-d', 'cwd', '-c', 'zsh', '-Fpn'], { encoding: 'utf8' }).stdout ?? ''
   let pid = ''

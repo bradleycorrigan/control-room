@@ -1,3 +1,4 @@
+import type { InboxItem } from '../api'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addChiefMessage,
@@ -465,9 +466,15 @@ export interface ChiefUi {
   sessionFor: (item: FeedItem) => LiveSession | null
   /** A feed item's session opens on its branch; with no item, the review list. */
   openReview: (item?: FeedItem) => void
-  /** Inbox rows not read yet, and a way to open the Inbox, which holds what the chief does not. */
+  /** What changed that does not need you (ticket moves, pull request news), newest first. */
+  updates: InboxItem[]
+  /** Updates not read yet. */
   inboxUnread: number
+  /** Shows the Updates in the Chief page's sidebar. */
   openInbox: () => void
+  /** Opens what an update is about (its ticket, pull request or session) and reads it. */
+  openUpdate: (item: InboxItem) => void
+  clearUpdates: (ids: string[]) => void
 }
 
 export const ChiefContext = createContext<ChiefUi | null>(null)

@@ -182,6 +182,14 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     advanceChiefClock(typeof hours === 'number' ? hours : 24)
     return true
   })
+  // Makes the running chief look like it started on an older build, as after an update.
+  ipcMain.handle('dev:chief-stale-build', async () => {
+    const { mutate } = await import('../store/store')
+    mutate((d) => {
+      if (d.chiefAgent) d.chiefAgent.build = 'older-build'
+    })
+    return true
+  })
   // Starts the chief's proposals over: none kept.
   ipcMain.handle('dev:proposals-reset', async () => {
     const { mutate } = await import('../store/store')

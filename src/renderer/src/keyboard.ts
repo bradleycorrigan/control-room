@@ -39,23 +39,13 @@ export const isShortcutMod = (e: KeyboardEvent | React.KeyboardEvent): boolean =
 
 /** Where a shortcut works. The help list groups by this, in this order. */
 export type KeyboardScope =
-  | 'Anywhere'
-  | 'Home'
-  | 'Sessions'
-  | 'Queue'
-  | 'Inbox'
-  | 'Tabs'
-  | 'Terminal'
-  | 'Chat'
-  | 'Tickets'
-  | 'Files'
+  'Anywhere' | 'Home' | 'Sessions' | 'Queue' | 'Tabs' | 'Terminal' | 'Chat' | 'Tickets' | 'Files'
 
 export const KEYBOARD_SCOPES: KeyboardScope[] = [
   'Anywhere',
   'Home',
   'Sessions',
   'Queue',
-  'Inbox',
   'Tabs',
   'Terminal',
   'Chat',
@@ -79,7 +69,7 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
   { id: 'settings', combo: '⌘,', description: 'Settings', scope: 'Anywhere' },
   { id: 'projects', combo: '⌘⇧1', description: 'Projects', scope: 'Anywhere' },
   { id: 'sessions', combo: '⌘⇧2', description: 'Sessions', scope: 'Anywhere' },
-  { id: 'inbox', combo: '⌘⇧I', description: 'Inbox', scope: 'Anywhere' },
+  { id: 'inbox', combo: '⌘⇧I', description: 'Updates (in the Chief)', scope: 'Anywhere' },
   {
     id: 'chief',
     combo: '⌘J',
@@ -124,9 +114,6 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
   { id: 'queue-done', combo: 'E', description: 'Mark done (skip a card)', scope: 'Queue' },
   { id: 'queue-snooze', combo: 'S', description: 'Snooze for an hour', scope: 'Queue' },
   { id: 'queue-undo', combo: 'Z', description: 'Undo the last done or snooze', scope: 'Queue' },
-  { id: 'inbox-clear', combo: 'E', description: 'Clear the focused row', scope: 'Inbox' },
-  { id: 'inbox-move', combo: 'J / K', description: 'Move down or up the rows', scope: 'Inbox' },
-  { id: 'inbox-open', combo: 'Enter', description: 'Open the focused row', scope: 'Inbox' },
   { id: 'sessions-search', combo: '/', description: 'Search the list', scope: 'Sessions' },
   {
     id: 'sessions-start',

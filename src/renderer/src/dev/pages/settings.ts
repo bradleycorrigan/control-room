@@ -407,9 +407,9 @@ export function editorAndSetup(h: Harness): Section {
         (b) => b.querySelector('span')?.textContent?.trim() ?? ''
       )
       await check(
-        'the title bar menu holds the Inbox, the grid, keyboard shortcuts, Settings and the data folder',
-        menu.join('|').replace(/^Inbox[^|]*\|/, '') ===
-          'Show grid|Keyboard shortcuts|Settings|Open data folder' && /^Inbox/.test(menu[0]),
+        'the title bar menu holds Updates, the grid, keyboard shortcuts, Settings and the data folder',
+        menu.join('|').replace(/^Updates[^|]*\|/, '') ===
+          'Show grid|Keyboard shortcuts|Settings|Open data folder' && /^Updates/.test(menu[0]),
         menu.join('|')
       )
       await key('Escape')

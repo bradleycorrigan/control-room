@@ -16,6 +16,7 @@ import { ProposalMessage } from './ChiefProposals'
 import ReviewList from './ReviewScreen'
 import ChiefSessionCard from './ChiefSessionCard'
 import ChiefDone from './ChiefDone'
+import ChiefUpdates from './ChiefUpdates'
 import ChiefBatchCard from './ChiefBatchCard'
 import { batchProposals } from '../lib/batchProposals'
 import { pendingIds, useBatchRuns, useSplitIds } from './batchRuns'
@@ -249,6 +250,7 @@ export default function ChiefSidebar({
               <ReviewList queue={toReview} onOpenBranch={onOpenBranch} />
             </SidebarSection>
           )}
+          <ChiefUpdates />
           <ChiefDone rows={done} title={doneTitle} first={false} />
           {previous.length > 0 && (
             <SidebarSection id="chief-previous" title="Previous days" defaultFolded>

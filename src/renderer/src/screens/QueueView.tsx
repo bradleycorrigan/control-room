@@ -245,7 +245,7 @@ export default function QueueView({
         }
         return
       }
-      if (!keysFree(e) || e.shiftKey || document.querySelector('.inbox-tray')) return
+      if (!keysFree(e) || e.shiftKey) return
       const list = shownRef.current
       const cur = selectedRef.current
       const at = cur ? list.findIndex((r) => r.key === cur.key) : -1

@@ -5,7 +5,7 @@
 // (isChiefSession). The app's local MCP server (chiefMcp.ts) gives it tools;
 // this file starts it, resumes it across launches and talks to it.
 
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { getState, mutate } from '../store/store'
@@ -23,7 +23,7 @@ import {
 import { readSessionFiles } from '../exec/claude'
 import { findSessionTranscriptPath } from '../exec/transcripts'
 import { parseActivity } from '../exec/chatTranscript'
-import { chiefMcpPort, chiefMcpToken, startChiefMcp } from './chiefMcp'
+import { chiefMcpPort, chiefMcpToken, chiefTools, startChiefMcp } from './chiefMcp'
 import { chiefDir, readNotes, takeHandover } from './chiefNotes'
 import { chiefDayKey, chiefNow, firstPromptFor, handoverFromState } from './chiefDay'
 import { isLive } from './proposals'
@@ -69,7 +69,7 @@ const SYSTEM_PROMPT = `You are the chief: the person's chief of staff for the co
 Your tools (server "control-room"):
 - Read, free to use whenever it helps: list_sessions, read_session, session_changes, pr_status, today, tickets, recent_events. Always look before you answer; never say "I don't know" about a session without reading it first.
 - Write, always a proposal: send_to_session, answer_question, start_session, merge_prs, ship, clean_up, make_ticket, nudge, close_session. Each one only drafts a card the person approves. After calling one, say what you proposed, in a line, and that it waits for them. Never say it is done. When you propose the same action for many sessions (closing or cleaning up a list), call the tool for all of them in one go, one right after another: the app shows them as one card the person ticks through. Then reply in one or two lines ("Proposed closing 12 sessions"), not a list.
-- edit_ticket(ticket, …): when the person asks you to change a Jira ticket (assign it, move it to a column, priority, estimate, summary, labels, a comment), do it yourself with edit_ticket and their words as user_asked. Never ask a session to edit a ticket for you.
+- edit_ticket(ticket, …): when the person asks you to change a Jira ticket (assign it, move it to a column or a sprint, priority, estimate, summary, labels, a comment), do it yourself with edit_ticket and their words as user_asked. Never ask a session to edit a ticket for you.
 - remember(text): when the person says "remember ..." (a preference, a rule, a name), call remember. It is added to your standing notes, which every new day's you reads first.
 - handover(text): only when a [Control Room] note asks for it at the end of a day.
 - watch(session, event): when the person says "tell me when X finishes" (or asks, errors, its PR changes), call watch. The app then sends you a short note starting "[Control Room]" when it happens; pass it on plainly. When you start a session and the person wants to hear back ("tell me what it says"), pass report_back: true to start_session: the app then watches the new session for you, because you cannot call watch before it exists.
@@ -122,6 +122,7 @@ function agentState(): { claudeSessionId: string; startedAt: number } {
   const fresh = {
     claudeSessionId: randomUUID(),
     startedAt: Date.now(),
+    build: chiefBuildNow(),
     watches: [],
     day: chiefDayKey(chiefNow())
   }
@@ -210,14 +211,35 @@ function stateHandover(): string {
   })
 }
 
+/**
+ * The chief's instructions and tools, as a short fingerprint. Changes when an
+ * update gives the chief something new (a tool, a rule), and only then.
+ */
+let chiefBuild: string | null = null
+function chiefBuildNow(): string {
+  // Worked out on first use: chiefMcp and this file import each other.
+  chiefBuild ??= createHash('sha1')
+    .update(SYSTEM_PROMPT)
+    .update(
+      chiefTools()
+        .map((t) => t.name)
+        .join(',')
+    )
+    .digest('hex')
+    .slice(0, 12)
+  return chiefBuild
+}
+
 /** Asks the running chief for a handover through its tool; null if it does not answer in time. */
-async function askForHandover(): Promise<string | null> {
+async function askForHandover(updated = false): Promise<string | null> {
   const st = await chiefStatus()
   if (st.state !== 'running' || !st.paneId) return null
   takeHandover()
   const sent = await deliverPrompt(
     st.paneId,
-    "[Control Room] A new day starts and you will start fresh. Call the handover tool now with a short handover for tomorrow's you: open threads, what you are watching, open proposals, anything you were told to remember. Plain words, under 150 words."
+    updated
+      ? '[Control Room] Control Room was updated and you will start fresh with its new tools. Call the handover tool now with a short handover for the next you: open threads, what you are watching, open proposals, anything you were told to remember. Plain words, under 150 words.'
+      : "[Control Room] A new day starts and you will start fresh. Call the handover tool now with a short handover for tomorrow's you: open threads, what you are watching, open proposals, anything you were told to remember. Plain words, under 150 words."
   )
   if (!sent.ok) return null
   const until = Date.now() + HANDOVER_WAIT_MS
@@ -240,21 +262,26 @@ async function rolloverIfNewDay(): Promise<void> {
   if (!agent) return
   const today = chiefDayKey(chiefNow())
   const had = agent.day ?? chiefDayKey(agent.startedAt)
-  if (had === today) {
+  // Same day, but an update changed the chief's instructions or tools: start
+  // fresh now, so the chief can use them today. A session with no fingerprint
+  // (made before this check existed) counts as out of date.
+  const updated = had === today && agent.build !== chiefBuildNow()
+  if (had === today && !updated) {
     if (!agent.day)
       mutate((d) => {
         if (d.chiefAgent) d.chiefAgent.day = today
       })
     return
   }
-  const handover = (await askForHandover()) ?? stateHandover()
+  const handover = (await askForHandover(updated)) ?? stateHandover()
   const current = getState().chiefAgent
   if (!current) return
   const prompt = firstPromptFor({
     day: today,
     handover,
     notes: readNotes(),
-    watches: current.watches.map((w) => ({ title: w.title, event: w.event }))
+    watches: current.watches.map((w) => ({ title: w.title, event: w.event })),
+    updated
   })
   const old = await chiefPane()
   mutate((d) => {
@@ -268,9 +295,12 @@ async function rolloverIfNewDay(): Promise<void> {
     a.startedAt = Date.now()
     a.day = today
     a.firstPrompt = prompt
+    a.build = chiefBuildNow()
   })
   if (old) await killWindow(old.windowId)
-  log.info('chief: new day, fresh session', { day: today })
+  log.info(updated ? 'chief: updated, fresh session' : 'chief: new day, fresh session', {
+    day: today
+  })
 }
 
 // Delivers a new day's first message once the new Claude is ready.

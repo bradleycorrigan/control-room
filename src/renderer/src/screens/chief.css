@@ -1166,3 +1166,82 @@ button.chief-done-row:hover .chief-done-line {
   flex: none;
   white-space: nowrap;
 }
+
+/* ---- Updates: what used to be the Inbox (ticket moves, pull request news) ---- */
+.chief-updates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.chief-update {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.chief-update-open {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-8);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.chief-update-open:hover,
+.chief-update-open:focus-visible {
+  background: var(--surface-raised);
+}
+.chief-update-kind {
+  grid-column: 1;
+}
+.chief-update-when {
+  grid-column: 2;
+  grid-row: 1;
+}
+.chief-update-title {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.chief-update--unread .chief-update-title {
+  font-weight: 600;
+}
+.chief-update-detail {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chief-update-clear {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  opacity: 0;
+}
+.chief-update:hover .chief-update-clear,
+.chief-update-clear:focus-visible {
+  opacity: 1;
+}
+.chief-updates-clear-all {
+  align-self: flex-start;
+  margin: var(--space-4) var(--space-8);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.chief-updates-clear-all:hover {
+  color: var(--text);
+}

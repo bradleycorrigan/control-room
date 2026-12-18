@@ -242,7 +242,10 @@ export function chiefAsks(h: Harness): Section {
 
       // Tickets: the chief edits them itself when you ask, and never on its own idea.
       {
-        type Issue = { ok: boolean; value?: { status: string; assignee: string | null } }
+        type Issue = {
+          ok: boolean
+          value?: { status: string; assignee: string | null; sprint: { name: string } | null }
+        }
         const issue = async (): Promise<Issue['value']> =>
           (await api.invoke<Issue>('jira:issue', 'TEAM-60')).value
         const before = await issue()
@@ -298,12 +301,24 @@ export function chiefAsks(h: Harness): Section {
           /Not done: moved to Moon/.test(wrong),
           wrong.slice(0, 160)
         )
+        await ask('put TEAM-60 in the next sprint')
+        const sprinted = await call('edit_ticket', {
+          ticket: 'TEAM-60',
+          sprint: 'next',
+          user_asked: 'put TEAM-60 in the next sprint'
+        })
+        await check(
+          'asked to, the chief moves a ticket into the next sprint',
+          /moved to kestrel/.test(sprinted) && (await issue())?.sprint?.name === 'kestrel',
+          `${sprinted.slice(0, 120)} / ${JSON.stringify((await issue())?.sprint)}`
+        )
         // Put it back for the sections after this one.
         await ask('put TEAM-60 back to nobody and to do')
         await call('edit_ticket', {
           ticket: 'TEAM-60',
           assign: 'nobody',
           status: before?.status ?? 'To Do',
+          sprint: 'backlog',
           user_asked: 'put TEAM-60 back to nobody and to do'
         })
       }

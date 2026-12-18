@@ -8,7 +8,8 @@ import { type StatusFilterId } from './screens/SessionsScreen'
 import HomeScreen from './screens/HomeScreen'
 import { Modal, Badge, Button } from './components/primitives'
 import ToastStack from './components/ToastStack'
-import InboxTray from './screens/InboxPanel'
+import { showUpdates } from './lib/showUpdates'
+import { openExternal } from './api'
 import { useInbox } from './state/useInbox'
 import { ChiefContext, useChief, type ChiefUi } from './state/useChief'
 import { QueueContext, useQueueState } from './state/useQueue'
@@ -88,7 +89,6 @@ function App(): React.JSX.Element {
   } | null>(null)
   const [view, setView] = useState<AppView>('home')
   // The Inbox is a tray over whatever screen is showing, not a screen of its own.
-  const [inboxOpen, setInboxOpen] = useState(false)
   // The chief: a panel over any screen (⌘J), or full screen.
   const [chiefMode, setChiefMode] = useState<'closed' | 'panel' | 'max'>('closed')
   const [openSessionKey, setOpenSessionKey] = useState<string | null>(null)
@@ -640,6 +640,23 @@ function App(): React.JSX.Element {
       if (!openBranch(id)) setView('chief')
     }
   })
+  // The Inbox is now the chief's Updates: ticket moves and pull request news,
+  // which need nothing from you (questions, failures and finished turns are in
+  // the queue). Every old way into the Inbox opens the Chief page at Updates.
+  const updates = useMemo(
+    () => inbox.view.items.filter((i) => !i.cleared && (i.kind === 'ticket' || i.kind === 'pr')),
+    [inbox.view.items]
+  )
+  const setInboxOpen = useCallback(
+    (open: boolean | ((o: boolean) => boolean)) => {
+      if (open === false) return
+      setChiefMode('closed')
+      setView('chief')
+      // Once the Chief page's sidebar is on screen.
+      setTimeout(showUpdates, 150)
+    },
+    [setChiefMode, setView]
+  )
   const chiefUi: ChiefUi = {
     chief: chiefFeed,
     mode: chiefMode,
@@ -669,11 +686,11 @@ function App(): React.JSX.Element {
       if (item?.sessionId && openBranch(item.sessionId)) return
       setView('chief')
     },
-    inboxUnread: inbox.view.unread,
-    openInbox: () => {
-      setChiefMode('closed')
-      setInboxOpen(true)
-    }
+    updates,
+    inboxUnread: updates.filter((u) => !u.read).length,
+    openInbox: () => setInboxOpen(true),
+    openUpdate: () => undefined,
+    clearUpdates: (ids) => inbox.clear(ids)
   }
 
   // Events other parts of the app send to the window: open Settings, open a
@@ -875,6 +892,14 @@ function App(): React.JSX.Element {
     openTicket: (key) => {
       setChiefMode('closed')
       openPeek(key)
+    },
+    openUpdate: (item) => {
+      inbox.read([item.id])
+      if (item.kind === 'ticket' && item.ticketKey) {
+        setChiefMode('closed')
+        openPeek(item.ticketKey)
+      } else if (item.url) void openExternal(item.url)
+      else if (item.sessionKey) openSessionByKey(item.sessionKey)
     }
   }
   // J/K: the ticket panel over a list steps through that list's tickets.
@@ -1022,7 +1047,8 @@ function App(): React.JSX.Element {
     refreshProjects,
     setOpenTabs,
     openSessionByKey,
-    replaceTabLayout
+    replaceTabLayout,
+    setInboxOpen
   ])
 
   // Accepts an optional target session — the sessions list's own per-row
@@ -1058,7 +1084,6 @@ function App(): React.JSX.Element {
   // still do something, and "up a level" is the only thing it can mean.
   const handleSelectView = useCallback(
     (next: MainView) => {
-      setInboxOpen(false)
       if (next === view) {
         if (next === 'sessions') setOpenSessionKey(null)
         if (next === 'projects') setOpenProjectId(null)
@@ -1119,7 +1144,7 @@ function App(): React.JSX.Element {
     (delta: number) => {
       if (paletteOpen || keyboardHelpOpen || setupOpen || showNewSessionForm) return
       // With the Inbox tray open, J and K walk its rows and nothing behind it.
-      const scope = document.querySelector('[data-inbox-tray]') ?? document
+      const scope = document
       const items = [
         ...scope.querySelectorAll<HTMLElement>('[data-session-item], [data-nav-item]')
       ].filter((el) => el.offsetParent !== null && !el.closest('[aria-hidden="true"]'))
@@ -1144,7 +1169,7 @@ function App(): React.JSX.Element {
     palette: () => setPaletteOpen(true),
     projects: () => setView('projects'),
     sessions: () => setView('sessions'),
-    inbox: () => setInboxOpen((o) => !o),
+    inbox: () => setInboxOpen(true),
     chief: () => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed')),
     'new-session': () => setShowNewSessionForm(true),
     'open-ide': handleOpenInIde,
@@ -1207,14 +1232,14 @@ function App(): React.JSX.Element {
           view={view}
           onSelectView={handleSelectView}
           sessions={sessions}
-          inboxUnread={inbox.view.unread}
+          inboxUnread={chiefUi.inboxUnread}
           size={shellSize}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenSettings={() => setView('settings')}
           onOpenDataFolder={handleOpenDataFolder}
           onNewSession={() => setShowNewSessionForm(true)}
-          inboxOpen={inboxOpen}
-          onToggleInbox={() => setInboxOpen((o) => !o)}
+          inboxOpen={false}
+          onToggleInbox={() => setInboxOpen(true)}
           chiefWaiting={queueState.queue.needs.length}
           chiefOpen={chiefMode !== 'closed'}
           onToggleChief={() => setChiefMode((m) => (m === 'closed' ? 'panel' : 'closed'))}
@@ -1485,16 +1510,6 @@ function App(): React.JSX.Element {
           </SidebarSlotContext.Provider>
           </ChiefDockContext.Provider>
         </ArtifactLibraryProvider>
-
-        {inboxOpen && (
-          <InboxTray
-            inbox={inbox}
-            sessions={sessions}
-            onClose={() => setInboxOpen(false)}
-            onOpenSession={openSessionByKey}
-            onOpenTicket={(key) => openPeek(key)}
-          />
-        )}
 
         {(() => {
           const live = reviewSheetId

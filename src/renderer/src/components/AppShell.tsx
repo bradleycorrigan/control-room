@@ -302,7 +302,7 @@ export default function AppShell({
                 onToggleInbox()
               }}
             >
-              <span>{inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'}</span>
+              <span>{inboxUnread > 0 ? `Updates · ${inboxUnread} unread` : 'Updates'}</span>
               <kbd className="app-titlebar-menu-kbd">{comboOf('inbox')}</kbd>
             </button>
             <button

@@ -32,6 +32,7 @@ import {
   assignIssue,
   assignablePeople,
   loadOneIssue,
+  moveToSprint,
   moveToStatus,
   setEstimate,
   setLabels,
@@ -653,7 +654,7 @@ function all(): McpTool[] {
     {
       name: 'edit_ticket',
       description:
-        'Change a Jira ticket: assign it (me, nobody, or a name), move it to a status (its column, such as In Progress), set its priority, estimate, summary or labels, or add a comment. Only when the user asked for it in their latest message: pass their words as user_asked. Each change runs at once, in order, and the answer says what changed and what did not.',
+        'Change a Jira ticket: assign it (me, nobody, or a name), move it to a status (its column, such as In Progress), move it to a sprint (current, next, backlog, or a sprint name), set its priority, estimate, summary or labels, or add a comment. Only when the user asked for it in their latest message: pass their words as user_asked. Each change runs at once, in order, and the answer says what changed and what did not.',
       inputSchema: obj(
         {
           user_asked: askedArg,
@@ -663,6 +664,11 @@ function all(): McpTool[] {
             description: '"me", "nobody", or part of a person\'s name.'
           },
           status: { type: 'string', description: 'The status to move it to, such as In Progress.' },
+          sprint: {
+            type: 'string',
+            description:
+              '"current", "next", "backlog" (out of any sprint), or part of a sprint name.'
+          },
           priority: { type: 'string', description: 'Such as High or Medium.' },
           estimate: { type: 'string', description: 'Such as 30m, 4h, 2d; "none" clears it.' },
           summary: { type: 'string', description: 'A new title.' },
@@ -718,6 +724,30 @@ function all(): McpTool[] {
         }
         const status = text(a.status, 60).trim()
         if (status) await step(`moved to ${status}`, () => moveToStatus(key, status))
+        const sprint = text(a.sprint, 80).trim()
+        if (sprint) {
+          const want = sprint.toLowerCase()
+          if (want === 'backlog' || want === 'none') {
+            await step('moved to the backlog', () => moveToSprint(key, null))
+          } else {
+            const board = await loadBoard()
+            const open = board.ok ? board.value.sprints.filter((s) => s.state !== 'closed') : []
+            const found =
+              want === 'current' || want === 'active' || want === 'this'
+                ? open.filter((s) => s.state === 'active')
+                : want === 'next'
+                  ? open.filter((s) => s.state === 'future').slice(0, 1)
+                  : open.filter((s) => s.name.toLowerCase().includes(want))
+            if (found.length === 1)
+              await step(`moved to ${found[0].name}`, () => moveToSprint(key, found[0].id))
+            else
+              failed.push(
+                found.length === 0
+                  ? `sprint: no open sprint matches "${sprint}"${open.length ? ` (open: ${open.map((s) => s.name).join(', ')})` : ''}`
+                  : `sprint: "${sprint}" could be ${found.map((s) => s.name).join(', ')}`
+              )
+          }
+        }
         const priority = text(a.priority, 40).trim()
         if (priority) await step(`priority ${priority}`, () => setPriority(key, priority))
         const estimate = text(a.estimate, 40).trim()
@@ -745,7 +775,7 @@ function all(): McpTool[] {
         if (comment) await step('comment added', () => addComment(key, comment))
         if (done.length === 0 && failed.length === 0)
           throw new Error(
-            'Say what to change: assign, status, priority, estimate, summary, labels or comment.'
+            'Say what to change: assign, status, sprint, priority, estimate, summary, labels or comment.'
           )
         // A line in the chat, so the change is on record like a card that ran.
         if (done.length)

@@ -777,7 +777,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     liveProposals.length > 0 && liveProposals.length !== need
       ? `${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`
       : null,
-    ui.inboxUnread > 0 ? `${ui.inboxUnread} unread in your Inbox` : null
+    ui.inboxUnread > 0 ? `${ui.inboxUnread} ${ui.inboxUnread === 1 ? 'update' : 'updates'}` : null
   ]
     .filter(Boolean)
     .join(' · ')
@@ -803,7 +803,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
                 data-chief-inbox
                 onClick={ui.openInbox}
               >
-                {ui.inboxUnread} unread in your Inbox
+                {ui.inboxUnread} {ui.inboxUnread === 1 ? 'update' : 'updates'}
               </button>
             </>
           )}

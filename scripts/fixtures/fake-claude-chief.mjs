@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process'
 /* eslint-disable */
 // Stand-in for an interactive `claude` in the gate (CR_CHIEF_BIN), so the
 // chief tab and message delivery run their real paths without a model. It
@@ -21,6 +22,21 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+
+// A fake left running after its test ended held a terminal for hours. Quit
+// once the shell that started it has lost its own parent (the test's tmux
+// server is gone), or the terminal itself goes.
+process.on('SIGHUP', () => process.exit(0))
+setInterval(() => {
+  try {
+    const up = execFileSync('ps', ['-o', 'ppid=', '-p', String(process.ppid)], {
+      encoding: 'utf8'
+    }).trim()
+    if (up === '1' || up === '') process.exit(0)
+  } catch {
+    process.exit(0)
+  }
+}, 15_000).unref()
 
 const argv = process.argv.slice(2)
 const arg = (name) => {

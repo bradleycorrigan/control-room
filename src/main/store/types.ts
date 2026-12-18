@@ -380,6 +380,12 @@ export interface ChiefAgentState {
   previous?: ChiefPreviousDay[]
   /** The handover and notes for a new day's first message, until it has been delivered. */
   firstPrompt?: string
+  /**
+   * A fingerprint of the chief's instructions and tools this session started
+   * with. When an update changes them, the chief starts fresh (with a handover)
+   * so it can use what is new the same day, not the next morning.
+   */
+  build?: string
 }
 
 export interface ChiefPreviousDay {

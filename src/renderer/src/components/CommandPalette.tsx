@@ -741,8 +741,8 @@ export default function CommandPalette({
       }),
       command({
         id: 'cmd:inbox',
-        label: 'Inbox',
-        searchText: 'inbox unread cleared finished questions pull requests tickets',
+        label: 'Updates',
+        searchText: 'updates inbox unread ticket moves pull requests chief',
         shortcut: comboFor('inbox'),
         run: onOpenInbox
       }),

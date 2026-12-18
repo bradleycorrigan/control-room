@@ -61,12 +61,16 @@ export function firstPromptFor(args: {
   handover: string
   notes: string
   watches: { title: string; event: string }[]
+  /** Control Room was updated mid-day: same day, a new conversation with new tools. */
+  updated?: boolean
 }): string {
   const notes = args.notes.trim()
   return [
-    `[Control Room] New day (${args.day}). You are starting a fresh conversation as the chief. Yesterday's is closed; this is what carried over.`,
+    args.updated
+      ? `[Control Room] Control Room was updated (${args.day}), so you are starting a fresh conversation as the chief, with any new tools. Earlier today's conversation is closed; this is what carried over.`
+      : `[Control Room] New day (${args.day}). You are starting a fresh conversation as the chief. Yesterday's is closed; this is what carried over.`,
     '',
-    "Handover from yesterday's chief:",
+    args.updated ? "Handover from earlier today's chief:" : "Handover from yesterday's chief:",
     args.handover.trim() || '(none)',
     '',
     'Standing notes (what the person asked you to remember; add to them with the remember tool):',
