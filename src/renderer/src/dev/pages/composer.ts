@@ -313,6 +313,18 @@ export function composerTabGroup(h: Harness): Section {
         const prev = strip?.style.maxWidth ?? ''
         if (strip) strip.style.maxWidth = '320px'
         await wait(100)
+        // A tab can still be sliding (a session was just deleted): measure once
+        // every tab has held its place for two frames in a row.
+        const boxes = (): string =>
+          $$<HTMLElement>('.cr-tabs .cr-tab, .cr-tabs .cr-tab-group-label')
+            .map((el) => Math.round(el.getBoundingClientRect().left))
+            .join(',')
+        for (let i = 0, last = ''; i < 40; i++) {
+          const now = boxes()
+          if (now === last) break
+          last = now
+          await wait(50)
+        }
         const els = $$<HTMLElement>('.cr-tabs .cr-tab, .cr-tabs .cr-tab-group-label')
         const parts = els.map((el) => el.getBoundingClientRect())
         const nameOf = (i: number): string =>

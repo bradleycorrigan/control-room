@@ -240,6 +240,74 @@ export function chiefAsks(h: Harness): Section {
         `${made?.startedSessionId} ${mine.join(',')}`
       )
 
+      // Tickets: the chief edits them itself when you ask, and never on its own idea.
+      {
+        type Issue = { ok: boolean; value?: { status: string; assignee: string | null } }
+        const issue = async (): Promise<Issue['value']> =>
+          (await api.invoke<Issue>('jira:issue', 'TEAM-60')).value
+        const before = await issue()
+        // The tool reads your latest message from the chief's transcript: wait for it to land.
+        // A note from an earlier step can land after it; ask again until yours is the latest.
+        const ask = async (words: string): Promise<void> => {
+          for (let i = 0; i < 3; i++) {
+            await api.invoke('chief:ask', words)
+            const latest = async (): Promise<boolean> => {
+              const last = JSON.parse(await lastUsers()) as string[]
+              return (last[last.length - 1] ?? '').startsWith(words.slice(0, 40))
+            }
+            if (await pollFor(latest, 6000)) {
+              await wait(1500)
+              if (await latest()) return
+            }
+          }
+        }
+        await ask('assign TEAM-60 to me and move it to in progress')
+        const edited = await call('edit_ticket', {
+          ticket: 'TEAM-60',
+          assign: 'me',
+          status: 'in progress',
+          user_asked: 'assign TEAM-60 to me and move it to in progress'
+        })
+        const after = await issue()
+        await check(
+          'asked to, the chief assigns a ticket and moves it, matching the status whatever its case',
+          /Done on TEAM-60: assigned to you, moved to in progress/.test(edited) &&
+            after?.assignee === 'You' &&
+            after?.status === 'In Progress',
+          `${edited.slice(0, 60)} / ${after?.assignee} ${after?.status} / last messages ${await lastUsers()}`
+        )
+        const unasked = await call('edit_ticket', {
+          ticket: 'TEAM-60',
+          status: 'Done',
+          user_asked: 'move everything to done please'
+        })
+        await check(
+          'not asked (the quote is not in your latest message), it changes nothing',
+          /Only edit a ticket when the user asked/.test(unasked) &&
+            (await issue())?.status === 'In Progress',
+          unasked.slice(0, 160)
+        )
+        await ask('move TEAM-60 to the moon')
+        const wrong = await call('edit_ticket', {
+          ticket: 'TEAM-60',
+          status: 'Moon',
+          user_asked: 'move TEAM-60 to the moon'
+        })
+        await check(
+          'a status that does not exist says what did not happen',
+          /Not done: moved to Moon/.test(wrong),
+          wrong.slice(0, 160)
+        )
+        // Put it back for the sections after this one.
+        await ask('put TEAM-60 back to nobody and to do')
+        await call('edit_ticket', {
+          ticket: 'TEAM-60',
+          assign: 'nobody',
+          status: before?.status ?? 'To Do',
+          user_asked: 'put TEAM-60 back to nobody and to do'
+        })
+      }
+
       if (made?.startedSessionId) await api.invoke('sessions:archive', made.startedSessionId)
       await api.invoke('dev:fake-claude', 'fixture-rec-working', false)
       await api.invoke('dev:proposals-reset')

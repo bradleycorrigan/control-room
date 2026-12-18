@@ -854,6 +854,74 @@
   background: var(--border);
 }
 
+/* ---- Notes the app sent the chief: event lines, not bubbles ---- */
+.cr-chat-app {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+.cr-chat-app-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  text-align: left;
+}
+.cr-chat-app-line--link {
+  cursor: pointer;
+}
+.cr-chat-app-line--link:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+.cr-chat-app-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.cr-chat-app-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cr-chat-app-tag {
+  flex: none;
+}
+.cr-chat-app-when {
+  flex: none;
+  margin-left: auto;
+}
+.cr-chat-app-more {
+  align-self: flex-start;
+  margin-left: calc(var(--space-8) + 6px + var(--space-8));
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.cr-chat-app-body {
+  margin: 0 0 0 calc(var(--space-8) + 6px + var(--space-8));
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: var(--text-caption-size);
+  color: var(--text);
+}
+
 /* ---- Pasted images ---- */
 .cr-chat-you-images {
   display: flex;

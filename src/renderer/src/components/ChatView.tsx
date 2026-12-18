@@ -23,7 +23,7 @@ import { usePromptLibrary } from '../state/usePromptLibrary'
 import { useStickToBottom } from '../lib/useStickToBottom'
 import { useEaseShrink } from '../lib/useEaseShrink'
 import type { PendingPrompt, PromptAnswer } from '../../../main/engine/prompts'
-import MarkdownText, { CodeBlock } from './MarkdownText'
+import MarkdownText, { CodeBlock, InlineMarkdown } from './MarkdownText'
 import { splitCodeFences } from '../lib/codeFences'
 import { Button, EmptyState, Icon, IconButton, Modal, Pill } from './primitives'
 import CopyButton from './CopyButton'
@@ -33,6 +33,7 @@ import { scrollToEntry, takeJump } from '../state/savedMessages'
 import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
 import ChiefText from './ChiefText'
+import AppNoteRow from './AppNoteRow'
 import { FileViewer, type FileFocus } from './FileViewer'
 export { FileViewer }
 export type { FileFocus }
@@ -219,8 +220,8 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
       // stays a reply instead of folding into this turn's work.
       flush(false)
       asked = item.at
-    } else if (item.kind === 'compacted') {
-      // The work before a summary belongs to the turn before it.
+    } else if (item.kind === 'compacted' || item.kind === 'app') {
+      // The work before a summary (or an app note) belongs to the turn before it.
       flush(false)
       out.push(item)
     } else turn.push(item)
@@ -552,6 +553,8 @@ export default function ChatView({
                 >
                   <span>Conversation compacted</span>
                 </div>
+              ) : item.kind === 'app' ? (
+                <AppNoteRow key={item.id} lines={item.lines} more={item.more} at={item.at} />
               ) : item.kind === 'shell' ? (
                 <ShellMessage key={item.id} entry={item} isNew={isNew(item.id)} />
               ) : item.kind === 'user' ? (
@@ -1164,19 +1167,36 @@ export const ClaudeMessage = memo(function ClaudeMessage({
  * Your words exactly as typed, except ``` blocks, which draw as code. Nothing
  * else is read as markdown: a * or _ you typed stays a * or _.
  */
+/** Lines that make a block in Markdown: a heading, a list item, a quote, a table row, a rule. */
+const BLOCK_MARKDOWN = /^(#{1,6}\s|\s*[-*+]\s|\s*\d+[.)]\s|>\s?|\|.*\||---\s*$)/m
+
+/**
+ * Your message, in the same Markdown as Claude's replies. Plain lines keep their
+ * own line breaks (so a long paste still folds at six lines) with `code`,
+ * **bold** and links drawn in place; headings, lists, quotes and tables draw
+ * as blocks; code between ``` draws as a code block.
+ */
 function YouText({ text }: { text: string }): React.JSX.Element {
   const parts = splitCodeFences(text)
-  if (!parts.some((p) => p.kind === 'code')) {
-    return <span className="cr-chat-you-text">{text}</span>
+  if (!parts.some((p) => p.kind === 'code') && !BLOCK_MARKDOWN.test(text)) {
+    return (
+      <span className="cr-chat-you-text">
+        <InlineMarkdown text={text} />
+      </span>
+    )
   }
   return (
     <div className="cr-chat-you-text cr-chat-you-text--parts">
       {parts.map((p, i) =>
         p.kind === 'code' ? (
           <CodeBlock key={i} text={p.text} lang={p.lang} copyable />
+        ) : BLOCK_MARKDOWN.test(p.text) ? (
+          <div key={i} className="cr-chat-you-part cr-chat-you-md">
+            <MarkdownText text={p.text} />
+          </div>
         ) : (
           <span key={i} className="cr-chat-you-part">
-            {p.text}
+            <InlineMarkdown text={p.text} />
           </span>
         )
       )}

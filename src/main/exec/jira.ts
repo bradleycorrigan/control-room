@@ -1692,7 +1692,7 @@ export async function attachmentImage(url: string): Promise<JiraResult<string>> 
 export async function moveToStatus(key: string, status: string): Promise<JiraResult<JiraIssue>> {
   const store = fixtureStore()
   if (store) {
-    const target = store.statuses.find((s) => s.name === status)
+    const target = store.statuses.find((s) => s.name.toLowerCase() === status.toLowerCase())
     if (!target) return { ok: false, error: `no status ${status}` }
     return fixtureUpdate(
       key,
@@ -1709,8 +1709,14 @@ export async function moveToStatus(key: string, status: string): Promise<JiraRes
     const { transitions = [] } = await callJson<{
       transitions?: Array<{ id: string; to?: { name?: string } }>
     }>(conn, `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`)
-    const t = transitions.find((x) => x.to?.name === status)
-    if (!t) throw new JiraError(`${key} can’t move to ${status} from where it is`)
+    // "in progress" finds "In Progress": the chief and people write it either way.
+    const t = transitions.find((x) => x.to?.name?.toLowerCase() === status.toLowerCase())
+    if (!t) {
+      const can = transitions.map((x) => x.to?.name).filter(Boolean)
+      throw new JiraError(
+        `${key} can’t move to ${status} from where it is${can.length ? ` (it can go to ${can.join(', ')})` : ''}`
+      )
+    }
     await callJson(conn, `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, {
       method: 'POST',
       body: { transition: { id: t.id } }

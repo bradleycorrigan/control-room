@@ -27,6 +27,18 @@ import { appendNote, setHandover } from './chiefNotes'
 import { addWatches } from './chiefEvents'
 import { isTypedByUser, quoteMatches } from './askedQuote'
 import { startMcpServer, type McpServer, type McpTool } from './mcpHttp'
+import {
+  addComment,
+  assignIssue,
+  assignablePeople,
+  loadOneIssue,
+  moveToStatus,
+  setEstimate,
+  setLabels,
+  setPriority,
+  updateIssueText
+} from '../exec/jira'
+import { append, makeMessage } from '../ipc-chief'
 import type { ChiefWatch, LiveSession, SessionRecord } from '../store/types'
 
 let server: McpServer | null = null
@@ -636,6 +648,115 @@ function all(): McpTool[] {
           a,
           'removing a folder and branch always waits for a tap'
         )
+      }
+    },
+    {
+      name: 'edit_ticket',
+      description:
+        'Change a Jira ticket: assign it (me, nobody, or a name), move it to a status (its column, such as In Progress), set its priority, estimate, summary or labels, or add a comment. Only when the user asked for it in their latest message: pass their words as user_asked. Each change runs at once, in order, and the answer says what changed and what did not.',
+      inputSchema: obj(
+        {
+          user_asked: askedArg,
+          ticket: { type: 'string', description: 'The ticket key, such as PROJ-101.' },
+          assign: {
+            type: 'string',
+            description: '"me", "nobody", or part of a person\'s name.'
+          },
+          status: { type: 'string', description: 'The status to move it to, such as In Progress.' },
+          priority: { type: 'string', description: 'Such as High or Medium.' },
+          estimate: { type: 'string', description: 'Such as 30m, 4h, 2d; "none" clears it.' },
+          summary: { type: 'string', description: 'A new title.' },
+          add_labels: { type: 'array', items: { type: 'string' } },
+          remove_labels: { type: 'array', items: { type: 'string' } },
+          comment: { type: 'string', description: 'A comment to add, in plain words.' }
+        },
+        ['ticket', 'user_asked']
+      ),
+      run: async (a) => {
+        const quote = typeof a.user_asked === 'string' ? a.user_asked.trim() : ''
+        // Editing a ticket is never a guess: only what the person just asked for.
+        if (!quote || !quoteMatches(quote, latestUserMessage()))
+          throw new Error(
+            'Only edit a ticket when the user asked for it in their latest message, and pass their words as user_asked. Otherwise suggest it to them.'
+          )
+        const key = text(a.ticket, 40).trim().toUpperCase()
+        if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key))
+          throw new Error('Give the ticket key, such as PROJ-101.')
+        const done: string[] = []
+        const failed: string[] = []
+        const step = async (
+          label: string,
+          run: () => Promise<{ ok: boolean; error?: string }>
+        ): Promise<void> => {
+          const r = await run()
+          if (r.ok) done.push(label)
+          else failed.push(`${label}: ${r.error ?? 'failed'}`)
+        }
+        const assign = text(a.assign, 80).trim()
+        if (assign) {
+          const who = assign.toLowerCase()
+          if (who === 'me' || who === 'myself')
+            await step('assigned to you', () => assignIssue(key, true))
+          else if (who === 'nobody' || who === 'unassigned' || who === 'none')
+            await step('unassigned', () => assignIssue(key, false))
+          else {
+            const people = await assignablePeople()
+            const matches = people.ok
+              ? people.value.filter((p) => p.name.toLowerCase().includes(who))
+              : []
+            if (matches.length === 1)
+              await step(`assigned to ${matches[0].name}`, () =>
+                assignIssue(key, matches[0].accountId)
+              )
+            else
+              failed.push(
+                matches.length === 0
+                  ? `assign: nobody called "${assign}" can take it`
+                  : `assign: "${assign}" could be ${matches.map((p) => p.name).join(', ')}`
+              )
+          }
+        }
+        const status = text(a.status, 60).trim()
+        if (status) await step(`moved to ${status}`, () => moveToStatus(key, status))
+        const priority = text(a.priority, 40).trim()
+        if (priority) await step(`priority ${priority}`, () => setPriority(key, priority))
+        const estimate = text(a.estimate, 40).trim()
+        if (estimate)
+          await step(estimate === 'none' ? 'estimate cleared' : `estimate ${estimate}`, () =>
+            setEstimate(key, estimate === 'none' ? null : estimate)
+          )
+        const summary = text(a.summary, 250).trim()
+        if (summary) await step('renamed', () => updateIssueText(key, { summary }))
+        const add = Array.isArray(a.add_labels) ? a.add_labels.map((l) => text(l, 60).trim()) : []
+        const drop = Array.isArray(a.remove_labels)
+          ? a.remove_labels.map((l) => text(l, 60).trim())
+          : []
+        if (add.length || drop.length) {
+          const now = await loadOneIssue(key)
+          if (!now.ok) failed.push(`labels: ${now.error}`)
+          else {
+            const next = [
+              ...new Set([...now.value.labels.filter((l) => !drop.includes(l)), ...add])
+            ]
+            await step('labels updated', () => setLabels(key, next.filter(Boolean)))
+          }
+        }
+        const comment = text(a.comment, 4000).trim()
+        if (comment) await step('comment added', () => addComment(key, comment))
+        if (done.length === 0 && failed.length === 0)
+          throw new Error(
+            'Say what to change: assign, status, priority, estimate, summary, labels or comment.'
+          )
+        // A line in the chat, so the change is on record like a card that ran.
+        if (done.length)
+          void append(makeMessage({ role: 'note', text: `✓ ${key}: ${done.join(', ')} (asked)` }))
+        log.info('chief: edited ticket', { key, done: done.length, failed: failed.length })
+        return [
+          done.length ? `Done on ${key}: ${done.join(', ')}.` : '',
+          failed.length ? `Not done: ${failed.join('; ')}.` : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
       }
     },
     {

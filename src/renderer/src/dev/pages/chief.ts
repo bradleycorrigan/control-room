@@ -462,7 +462,8 @@ export function sessionCoordinator(h: Harness): Section {
           chiefId
         )
         return (t?.entries ?? []).filter(
-          (e) => e.kind === 'user' && e.text.startsWith('[Control Room]')
+          // Notes from the app read as app notes in the chat, not as your messages.
+          (e) => e.kind === 'app' && e.text.startsWith('[Control Room]')
         ).length
       }
       // The app's note about the card tapped above goes in first, batched, so

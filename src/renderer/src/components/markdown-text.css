@@ -59,7 +59,8 @@
   margin-top: var(--space-4);
 }
 
-.md-text code {
+.md-text code,
+.md-inline code {
   padding: 0 4px;
   border-radius: 4px;
   background: var(--bg-sunken);

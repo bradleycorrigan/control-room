@@ -261,6 +261,8 @@ export function chatView(h: Harness): Section {
           code.startsWith('case\n   when merged') &&
             !code.includes('```') &&
             words === 'can this be simpler?' &&
+            // `simpler` in backticks draws as inline code, not as the backticks.
+            coded?.querySelector('.cr-chat-you-part code')?.textContent === 'simpler' &&
             Boolean(coded?.querySelector('.md-code-copy')),
           `code ${JSON.stringify(code)}; words ${JSON.stringify(words)}`
         )

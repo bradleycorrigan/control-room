@@ -155,7 +155,8 @@ export function chiefFreshStart(h: Harness): Section {
   const userText = async (id: string): Promise<string> => {
     const t = await api.invoke<{ entries?: Entry[] } | null>('chat:transcript', id)
     return (t?.entries ?? [])
-      .filter((e) => e.kind === 'user')
+      // The new day's prompt comes from the app, so it reads as an app note.
+      .filter((e) => e.kind === 'user' || e.kind === 'app')
       .map((e) => e.text ?? '')
       .join('\n---\n')
   }

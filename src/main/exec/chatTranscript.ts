@@ -1,6 +1,39 @@
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
 import { findSessionTranscriptPath } from './transcripts'
 
+/** One thing an app note says happened, with the session it is about. */
+export interface AppNoteLine {
+  text: string
+  sessionId: string | null
+  /** You asked for it (the chief did it on your word). */
+  asked: boolean
+  /** The chief is watching the session and will report back. */
+  watching: boolean
+}
+
+const APP_PREFIX = '[Control Room]'
+
+/** A "[Control Room]" note, read into lines; null for anything else. */
+export function appNote(text: string): { lines: AppNoteLine[]; more: string } | null {
+  const t = text.trim()
+  if (!t.startsWith(APP_PREFIX)) return null
+  const body = t.slice(APP_PREFIX.length).trim()
+  const rows = body.split('\n')
+  const listed = rows.filter((r) => /^\s*- /.test(r)).map((r) => r.replace(/^\s*- /, ''))
+  const read = (raw: string): AppNoteLine => {
+    let s = raw.trim()
+    const asked = /\s*\[asked by the user\]\s*$/.test(s)
+    s = s.replace(/\s*\[asked by the user\]\s*$/, '')
+    const id = s.match(/\s*\(session id ([0-9a-zA-Z-]{6,})(, and I am watching it for you)?\)/)
+    if (id) s = s.replace(id[0], '')
+    return { text: s.trim(), sessionId: id?.[1] ?? null, asked, watching: Boolean(id?.[2]) }
+  }
+  if (listed.length > 0) return { lines: listed.map(read), more: '' }
+  // A note with no list (a new day, a handover request): its first line, the rest folded.
+  const [first, ...rest] = rows
+  return { lines: [read(first ?? '')], more: rest.join('\n').trim() }
+}
+
 /**
  * A session's conversation for the chat view, read from Claude Code's own
  * transcript: what you said, what Claude said, and each tool call as one
@@ -29,6 +62,21 @@ export type ChatEntry =
    * long message you never wrote. Shown as a divider.
    */
   | { kind: 'compacted'; id: string; at: string | null }
+  /**
+   * A note Control Room sent the chief ("[Control Room] Something happened:
+   * …"). Stored as a message from you, so it showed as a bubble you never
+   * wrote, raw session ids and all. Shown as event lines instead.
+   */
+  | {
+      kind: 'app'
+      id: string
+      at: string | null
+      /** The note as sent, so a sender can still find its own message. */
+      text: string
+      lines: AppNoteLine[]
+      /** The rest of a long note (a new day's carry-over), shown on request. */
+      more: string
+    }
   /**
    * A command you ran yourself with `!` in the terminal. Claude Code stores
    * it as two messages from you, the command and then its output, both in
@@ -355,7 +403,7 @@ export class ChatParser {
       }
       if (a?.type !== 'queued_command' || (a.commandMode && a.commandMode !== 'prompt')) return
       const t = userText(promptText(a.prompt))
-      if (t) this.out.push({ kind: 'user', id, text: t, at, images: [] })
+      if (t) this.pushUser(id, t, at, [])
       return
     }
     if (line.type === 'user' && line.isCompactSummary) {
@@ -375,7 +423,7 @@ export class ChatParser {
       if (this.shell(plain, id, at)) return
       if (typeof content === 'string') {
         const t = userText(content)
-        if (t) this.out.push({ kind: 'user', id, text: t, at, images: [] })
+        if (t) this.pushUser(id, t, at, [])
         return
       }
       if (!Array.isArray(content)) return
@@ -398,7 +446,7 @@ export class ChatParser {
           images.push(key)
         }
       })
-      if (words || images.length) this.out.push({ kind: 'user', id, text: words, at, images })
+      if (words || images.length) this.pushUser(id, words, at, images)
       for (const b of content) {
         if (b.type === 'tool_result' && b.is_error && b.tool_use_id) {
           const tool = this.tools.get(b.tool_use_id)
@@ -432,6 +480,13 @@ export class ChatParser {
   }
 
   /** A `!` command, or its output: true when the text was one of them. */
+  /** A message from you, or a note the app sent the chief (shown as event lines). */
+  private pushUser(id: string, text: string, at: string | null, images: string[]): void {
+    const note = images.length === 0 ? appNote(text) : null
+    if (note) this.out.push({ kind: 'app', id, at, text, ...note })
+    else this.out.push({ kind: 'user', id, text, at, images })
+  }
+
   private shell(text: string, id: string, at: string | null): boolean {
     const input = text.match(SHELL_INPUT)
     if (input) {

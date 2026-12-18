@@ -28,14 +28,19 @@ export function findSent(
   claudeId: string | null,
   sent: string,
   known: Set<string>
-): { entry: Extract<ChatEntry, { kind: 'user' }> | null; queued: boolean; readable: boolean } {
+): {
+  entry: Extract<ChatEntry, { kind: 'user' | 'app' }> | null
+  queued: boolean
+  readable: boolean
+} {
   if (claudeId) forgetTranscriptMiss(claudeId)
   const chat = readChat(claudeId)
   if (!chat?.entries) return { entry: null, queued: false, readable: false }
   const key = norm(sent).slice(0, 60)
   const entry = chat.entries.find(
-    (e): e is Extract<ChatEntry, { kind: 'user' }> =>
-      e.kind === 'user' && !known.has(e.id) && norm(e.text).includes(key)
+    // A note from the app (to the chief) is shown as an app note, but it is still what was sent.
+    (e): e is Extract<ChatEntry, { kind: 'user' | 'app' }> =>
+      (e.kind === 'user' || e.kind === 'app') && !known.has(e.id) && norm(e.text).includes(key)
   )
   const queued = (chat.queued ?? []).some((q) => norm(q.text).includes(key))
   return { entry: entry ?? null, queued, readable: true }

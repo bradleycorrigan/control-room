@@ -45,7 +45,9 @@ export function noteFor(i: InboxItem): string {
         : i.kind === 'finished'
           ? `finished: ${i.detail}`
           : `${i.prNumber ? `#${i.prNumber} ` : ''}${i.detail}`
-  return `"${i.title}" ${what}`.replace(/\s+/g, ' ').slice(0, 300)
+  const line = `"${i.title}" ${what}`.replace(/\s+/g, ' ').slice(0, 300)
+  // The id lets the chief look the session up, and the chat link the line to it.
+  return i.sessionId ? `${line} (session id ${i.sessionId})` : line
 }
 
 export async function flushChiefEvents(): Promise<void> {

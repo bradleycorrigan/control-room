@@ -1232,7 +1232,7 @@ claudeSaidMore('fixture-errored', [
       message: {
         role: 'user',
         content:
-          "```   case\n      when merged then 'remove'\n      else 'keep'\n   end as action\n```\ncan this be simpler?"
+          "```   case\n      when merged then 'remove'\n      else 'keep'\n   end as action\n```\ncan this be `simpler`?"
       }
     },
     said(

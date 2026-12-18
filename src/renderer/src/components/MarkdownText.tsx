@@ -44,6 +44,14 @@ export default function MarkdownText({
   )
 }
 
+/**
+ * One line's worth of Markdown, no blocks: `code`, **bold**, *italic*, links.
+ * For text that keeps its own lines, such as a message you sent.
+ */
+export function InlineMarkdown({ text }: { text: string }): React.JSX.Element {
+  return <span className="md-inline">{inline(text)}</span>
+}
+
 /** A code block, the same in a reply, a file you read and a message you sent. */
 export function CodeBlock({
   text,
