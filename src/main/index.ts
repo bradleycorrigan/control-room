@@ -19,6 +19,7 @@ import { checkRequiredBinaries } from './exec/run'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
+import { watchFirstLoad } from './firstLoad'
 import { startChiefMcp, stopChiefMcp } from './engine/chiefMcp'
 import { closeFixtureChief } from './engine/chiefAgent'
 import { startChiefEvents } from './engine/chiefEvents'
@@ -123,6 +124,8 @@ function createWindow(): BrowserWindow {
   mainWindow.on('ready-to-show', () => {
     if (!isBackgroundRun) mainWindow.show()
   })
+  // Logs the first load step by step and recovers when it stalls (fresh installs).
+  watchFirstLoad(mainWindow, { recover: !isScreenshotMode })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)

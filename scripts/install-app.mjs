@@ -25,6 +25,11 @@ function step(label, cmd, args) {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const running = () =>
   spawnSync('pgrep', ['-f', `${installed}/Contents/MacOS/Control Room`]).status === 0
+// The helpers (page, GPU, network) live under Contents/Frameworks and can outlast the
+// main process by a moment. Opening the new copy while they still hold the profile
+// could leave its first window never loading, so wait for every one of them.
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+const anyLeft = () => spawnSync('pgrep', ['-f', `${installed}/Contents/`]).status === 0
 
 step('build', 'npm', ['run', 'build:unpack'])
 if (!existsSync(built)) {
@@ -43,6 +48,10 @@ if (running()) {
     console.error('install-app: Control Room is still running — quit it and run this again')
     process.exit(1)
   }
+  for (let i = 0; i < 40 && anyLeft(); i++) {
+    spawnSync('sleep', ['0.25'])
+  }
+  if (anyLeft()) console.warn('install-app: some Control Room helpers are still running')
 }
 
 console.log('install-app: replacing /Applications/Control Room.app...')
@@ -51,5 +60,7 @@ rmSync(installed, { recursive: true, force: true })
 // extended attributes exactly, which a .app needs to launch.
 step('copy', 'ditto', [built, installed])
 
+// Give macOS a moment to see the new bundle before the first launch.
+spawnSync('sleep', ['1'])
 step('open', 'open', [installed])
 console.log('install-app: done')
