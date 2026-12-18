@@ -12,6 +12,7 @@ import { cleanupBranchFor } from '../exec/gitActions'
 import { cleanupLosses } from '../exec/sessionGit'
 import {
   branchTip,
+  tagBranchBackup,
   forceDeleteBranch,
   gitStatus,
   localBranchExists,
@@ -179,8 +180,8 @@ export async function cleanupPreview(sessionId: string): Promise<Record<string, 
 
 export async function cleanupRun(
   sessionId: string,
-  opts: { discardChanges?: boolean; closeSession?: boolean }
-): Promise<{ ok: boolean; error?: string; inUse?: boolean }> {
+  opts: { discardChanges?: boolean; closeSession?: boolean; keepCommits?: boolean }
+): Promise<{ ok: boolean; error?: string; inUse?: boolean; backupTag?: string }> {
   const t = await cleanupTarget(sessionId)
   if ('error' in t) return { ok: false, error: t.error }
   if (t.inUse && !opts?.closeSession)
@@ -197,9 +198,16 @@ export async function cleanupRun(
     if (!removal.ok) return { ok: false, error: removal.error }
   }
   // A detached folder has no branch: only the folder goes.
+  let backupTag: string | undefined
   if (t.branch && (await localBranchExists(t.project.repoPath, t.branch))) {
+    // Remove anyway: the branch's commits are kept under a tag before it goes.
+    if (opts?.keepCommits) {
+      const kept = await tagBranchBackup(t.project.repoPath, t.branch)
+      if (!kept.ok) return { ok: false, error: kept.error }
+      backupTag = kept.tag
+    }
     const del = await forceDeleteBranch(t.project.repoPath, t.branch)
     if (!del.ok) return { ok: false, error: del.error }
   }
-  return { ok: true }
+  return { ok: true, ...(backupTag ? { backupTag } : {}) }
 }

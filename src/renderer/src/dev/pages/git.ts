@@ -406,7 +406,9 @@ export function gitTabCleanUp(h: Harness): Section {
           Boolean(byText('[data-cleanup-choice] button', 'Reveal in Finder')) &&
           Boolean($('[data-cleanup-see]')) &&
           !$('[data-cleanup-aside]') &&
-          !$('[data-cleanup-discard]'),
+          !$('[data-cleanup-discard]') &&
+          // A key file blocks Remove anyway too: it is never stashed or deleted.
+          !$('[data-cleanup-force]'),
         choiceText
       )
       await key('Escape')

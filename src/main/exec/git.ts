@@ -591,6 +591,27 @@ export async function pullRequestsByBranch(
   }
 }
 
+/**
+ * Keeps a branch's commits before it is deleted: a tag named
+ * cleanup-backup/<branch> (then -2, -3… when taken). Bring it back with
+ * `git branch <name> cleanup-backup/<name>`. Returns the tag's name.
+ */
+export async function tagBranchBackup(
+  repoPath: string,
+  branch: string
+): Promise<{ ok: boolean; tag?: string; error?: string }> {
+  const base = `cleanup-backup/${branch}`
+  for (let n = 1; n <= 50; n++) {
+    const tag = n === 1 ? base : `${base}-${n}`
+    const res = await run('git', ['-C', repoPath, 'tag', tag, `refs/heads/${branch}`])
+    if (res.code === 0) return { ok: true, tag }
+    if (!/already exists/.test(res.stderr)) {
+      return { ok: false, error: res.stderr.trim() || `git tag exited ${res.code}` }
+    }
+  }
+  return { ok: false, error: `no free backup tag name for ${branch}` }
+}
+
 /** `git branch -d` — never `-D`. Refuses (exit 1, "not fully merged") rather than losing work. */
 export async function deleteLocalBranch(repoPath: string, branch: string): Promise<GitOpResult> {
   const res = await run('git', ['-C', repoPath, 'branch', '-d', branch])

@@ -10,7 +10,7 @@ import {
 import type { PushToast } from './useToasts'
 
 /** What the person picked in the dialog that names the files holding up a clean-up. */
-export type CleanupChoice = 'aside' | 'discard' | 'see' | 'cancel'
+export type CleanupChoice = 'aside' | 'discard' | 'force' | 'see' | 'cancel'
 
 interface Ask {
   sessionId: string
@@ -24,9 +24,17 @@ export function unsavedWords(n: number): string {
   return `${n} unsaved change${n === 1 ? '' : 's'}`
 }
 
+/** "1 commit", or "3 commits". */
+function commitWords(n: number): string {
+  return `${n} commit${n === 1 ? '' : 's'}`
+}
+
 /** The one line a failed clean-up shows in place of a bare count: which files hold it up. */
 export function cleanupBlockedLine(preview: CleanupPreview): string {
   const files = preview.files ?? []
+  const unpushed = preview.unpushed ?? 0
+  if (unpushed > 0 && (preview.changed ?? 0) === 0)
+    return `Not cleaned up: ${commitWords(unpushed)} not on GitHub.`
   if ((preview.keyFiles ?? []).length > 0)
     return 'A key file is still in the folder: move it out first.'
   if (files.length === 0) return `Not cleaned up: it has ${unsavedWords(preview.changed ?? 0)}.`
@@ -77,9 +85,11 @@ export function useCleanupChoice(): [
       (a, b) => Number(keys.includes(b)) - Number(keys.includes(a))
     )
     const changed = ask.preview.changed ?? files.length
+    const unpushed = ask.preview.unpushed ?? 0
+    const branch = ask.preview.branch
     node = (
       <Modal
-        title="Clean up has unsaved changes"
+        title={changed > 0 ? 'Clean up has unsaved changes' : 'Clean up has commits not on GitHub'}
         icon="TriangleAlert"
         width={480}
         onClose={() => settle('cancel')}
@@ -88,10 +98,15 @@ export function useCleanupChoice(): [
           <div className="cr-confirm-body">
             {keys.length > 0 ? (
               <p>A key file is still in the folder: move it out first.</p>
-            ) : (
+            ) : changed > 0 ? (
               <p>
                 The folder has {unsavedWords(changed)}
-                {ask.preview.branch ? ` on ${ask.preview.branch}` : ''}.
+                {branch ? ` on ${branch}` : ''}.
+              </p>
+            ) : (
+              <p>
+                {commitWords(unpushed)}
+                {branch ? ` on ${branch}` : ''} {unpushed === 1 ? 'is' : 'are'} not on GitHub.
               </p>
             )}
             <ul className="git-cleanup-list">
@@ -114,10 +129,12 @@ export function useCleanupChoice(): [
               ))}
               {files.length > SHOWN && <li>and {changed - SHOWN} more</li>}
             </ul>
-            {(ask.preview.unpushed ?? 0) > 0 && keys.length === 0 && (
-              <p>
-                {ask.preview.unpushed} commit{ask.preview.unpushed === 1 ? ' is' : 's are'} not
-                pushed and go with the branch.
+            {unpushed > 0 && keys.length === 0 && (
+              <p data-cleanup-keep-line>
+                {changed > 0 ? `${commitWords(unpushed)} not on GitHub as well. ` : ''}
+                Remove anyway keeps {unpushed === 1 ? 'it' : 'them'} as the tag cleanup-backup/
+                {branch ?? 'branch'}
+                {changed > 0 ? ' and puts the changes aside' : ''}, so nothing is lost.
               </p>
             )}
             {sure && (
@@ -145,7 +162,17 @@ export function useCleanupChoice(): [
                 <Button onClick={() => settle('see')} data-cleanup-see>
                   See changes
                 </Button>
-                {keys.length === 0 && (
+                {keys.length === 0 && unpushed > 0 && (
+                  <Button
+                    variant="filled"
+                    autoFocus
+                    onClick={() => settle('force')}
+                    data-cleanup-force
+                  >
+                    Remove anyway
+                  </Button>
+                )}
+                {keys.length === 0 && unpushed === 0 && (
                   <>
                     <Button onClick={() => setSure(true)} data-cleanup-discard>
                       Discard and clean up
@@ -173,21 +200,27 @@ export function useCleanupChoice(): [
 export async function cleanUpWithChoice(
   sessionId: string,
   projectId: string,
-  choice: 'aside' | 'discard',
-  closeSession: boolean
-): Promise<{ ok: boolean; error?: string }> {
-  if (choice === 'aside') {
+  choice: 'aside' | 'discard' | 'force',
+  closeSession: boolean,
+  changed = 0
+): Promise<{ ok: boolean; error?: string; backupTag?: string }> {
+  // Remove anyway puts any changes aside too: it never throws work away.
+  if (choice === 'aside' || (choice === 'force' && changed > 0)) {
     const a = await putAside(projectId, 'Put aside before clean-up', sessionId)
     if (!a.ok) return { ok: false, error: a.error ?? 'Could not put the changes aside.' }
   }
-  return cleanupSessionBranch(sessionId, { discardChanges: choice === 'discard', closeSession })
+  return cleanupSessionBranch(sessionId, {
+    discardChanges: choice === 'discard',
+    closeSession: closeSession || choice === 'force',
+    keepCommits: choice === 'force'
+  })
 }
 
 /**
  * The function the chief's clean-up proposal calls: checks, and when unsaved
  * changes hold it up shows the dialog (`ask` from useCleanupChoice) and carries
  * out the pick. `see` opens the branch through `onSeeChanges` and reports not
- * cleaned up. Unpushed commits still stop it: nothing here deletes those.
+ * cleaned up. Commits not on GitHub ask too; Remove anyway keeps them as a tag.
  */
 export async function cleanUpSession(
   sessionId: string,
@@ -197,13 +230,8 @@ export async function cleanUpSession(
 ): Promise<{ ok: boolean; result: string }> {
   const preview = await previewCleanup(sessionId)
   if (!preview.ok) return { ok: false, result: preview.error ?? 'Could not check it.' }
-  if ((preview.unpushed ?? 0) > 0)
-    return {
-      ok: false,
-      result: `Not cleaned up: it has ${preview.unpushed} unpushed commit${preview.unpushed === 1 ? '' : 's'}.`
-    }
-  let choice: 'aside' | 'discard' | null = null
-  if ((preview.changed ?? 0) > 0) {
+  let choice: 'aside' | 'discard' | 'force' | null = null
+  if ((preview.changed ?? 0) > 0 || (preview.unpushed ?? 0) > 0) {
     const picked = await ask(sessionId, preview)
     if (picked === 'see') {
       opts.onSeeChanges?.(sessionId)
@@ -212,8 +240,19 @@ export async function cleanUpSession(
     if (picked === 'cancel') return { ok: false, result: cleanupBlockedLine(preview) }
     choice = picked
   }
-  const r = choice
-    ? await cleanUpWithChoice(sessionId, projectId, choice, Boolean(preview.inUse))
+  const r: { ok: boolean; error?: string; backupTag?: string } = choice
+    ? await cleanUpWithChoice(
+        sessionId,
+        projectId,
+        choice,
+        Boolean(preview.inUse),
+        preview.changed ?? 0
+      )
     : await cleanupSessionBranch(sessionId, { discardChanges: false, closeSession: true })
-  return { ok: r.ok, result: r.ok ? 'Cleaned up' : (r.error ?? 'Clean-up failed.') }
+  return {
+    ok: r.ok,
+    result: r.ok
+      ? `Cleaned up${r.backupTag ? ` · commits kept as ${r.backupTag}` : ''}`
+      : (r.error ?? 'Clean-up failed.')
+  }
 }

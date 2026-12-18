@@ -89,12 +89,12 @@ export function useProjectBranches(
       const unpushed = preview.unpushed ?? 0
       const openPr =
         target && !detached && prs[target.branch]?.state === 'OPEN' ? prs[target.branch] : undefined
-      const lost = [
-        changed ? `${changed} unsaved change${changed === 1 ? '' : 's'}` : '',
-        unpushed ? `${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}` : ''
-      ].filter(Boolean)
+      // Commits not on GitHub are never lost: they are kept as a backup tag.
+      const lost = [changed ? `${changed} unsaved change${changed === 1 ? '' : 's'}` : ''].filter(
+        Boolean
+      )
       // Unsaved changes: name the files and offer see / put aside / discard.
-      let choice: 'aside' | 'discard' | null = null
+      let choice: 'aside' | 'discard' | 'force' | null = null
       if (changed > 0 && preview.folder) {
         const picked = await askChoice(id, preview)
         if (picked === 'see') onSeeChanges?.(id)
@@ -150,6 +150,12 @@ export function useProjectBranches(
                 {lost.length > 0 && (
                   <p className="git-cleanup-warn">The {lost.join(' and ')} will be lost.</p>
                 )}
+                {unpushed > 0 && !detached && (
+                  <p data-git-cleanup-backup>
+                    The {unpushed === 1 ? 'commit is' : 'commits are'} kept as the tag
+                    cleanup-backup/{preview.branch}.
+                  </p>
+                )}
                 {preview.inUse && (
                   <p className="git-cleanup-warn">
                     A session is still open in this folder. Cleaning up closes it first.
@@ -162,10 +168,11 @@ export function useProjectBranches(
       setCleaning(true)
       try {
         const r = choice
-          ? await cleanUpWithChoice(id, projectId, choice, Boolean(preview.inUse))
+          ? await cleanUpWithChoice(id, projectId, choice, Boolean(preview.inUse), changed)
           : await cleanupSessionBranch(id, {
               discardChanges: changed > 0,
-              closeSession: Boolean(preview.inUse)
+              closeSession: Boolean(preview.inUse),
+              keepCommits: unpushed > 0
             })
         if (!r.ok) {
           pushToast?.(r.error ?? 'Could not clean up.', { tone: 'error' })

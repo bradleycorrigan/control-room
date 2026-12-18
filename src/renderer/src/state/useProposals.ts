@@ -295,14 +295,15 @@ export function useProposals({
    * changes and Cancel leave it undone, with the line saying why.
    */
   const askAboutCleanUp = useCallback(
-    async (p: Proposal): Promise<{ choice?: 'aside' | 'discard'; declined?: string }> => {
+    async (p: Proposal): Promise<{ choice?: 'aside' | 'discard' | 'force'; declined?: string }> => {
       const sid = p.sessionId
       if (!sid) return { declined: 'Failed: no session' }
       const preview = await previewCleanup(sid)
       if (!preview.ok) return { declined: preview.error ?? 'Could not check it.' }
       const picked = await askCleanup(sid, preview)
       if (picked === 'see') onSeeChangesRef.current?.(sid)
-      if (picked === 'aside' || picked === 'discard') return { choice: picked }
+      if (picked === 'aside' || picked === 'discard' || picked === 'force')
+        return { choice: picked }
       return { declined: cleanupBlockedLine(preview) }
     },
     [askCleanup]

@@ -711,9 +711,9 @@ export function previewCleanup(sessionId: string): Promise<CleanupPreview> {
 /** Removes the session's worktree folder and deletes its local branch. */
 export function cleanupSessionBranch(
   sessionId: string,
-  opts: { discardChanges: boolean; closeSession: boolean }
-): Promise<{ ok: boolean; error?: string; inUse?: boolean }> {
-  return window.api.invoke<{ ok: boolean; error?: string; inUse?: boolean }>(
+  opts: { discardChanges: boolean; closeSession: boolean; keepCommits?: boolean }
+): Promise<{ ok: boolean; error?: string; inUse?: boolean; backupTag?: string }> {
+  return window.api.invoke<{ ok: boolean; error?: string; inUse?: boolean; backupTag?: string }>(
     'git:cleanup',
     sessionId,
     opts

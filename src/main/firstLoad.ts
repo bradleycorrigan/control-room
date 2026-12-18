@@ -10,7 +10,10 @@ import { log } from './log'
 const RELOAD_MS = 15_000
 const SHOW_MS = 30_000
 
-export function watchFirstLoad(win: BrowserWindow, opts: { recover: boolean }): void {
+export function watchFirstLoad(
+  win: BrowserWindow,
+  opts: { recover: boolean; onShown?: () => void }
+): void {
   const started = Date.now()
   const wc = win.webContents
   let stage = 'created'
@@ -26,6 +29,7 @@ export function watchFirstLoad(win: BrowserWindow, opts: { recover: boolean }): 
   win.once('ready-to-show', () => {
     shown = true
     step('shown')
+    opts.onShown?.()
   })
   wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
     if (isMainFrame) log.error('window: load failed', { code, description, url, stage })
@@ -45,6 +49,7 @@ export function watchFirstLoad(win: BrowserWindow, opts: { recover: boolean }): 
     log.error('window: still not shown, showing it anyway', { stage, ms: Date.now() - started })
     shown = true
     win.show()
+    opts.onShown?.()
   }, SHOW_MS)
   win.once('closed', () => {
     clearTimeout(reload)

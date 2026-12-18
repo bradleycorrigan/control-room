@@ -32,7 +32,7 @@ export interface RunHints {
   /** The New ticket form's remembered project and type. */
   ticket?: { project?: string; typeId?: string }
   /** Clean-up: the choice made in the dialog, or the line to show when it was declined. */
-  cleanup?: { choice?: 'aside' | 'discard'; declined?: string }
+  cleanup?: { choice?: 'aside' | 'discard' | 'force'; declined?: string }
 }
 
 export interface RunOutcome {
@@ -70,7 +70,9 @@ function hintsOf(raw: unknown): RunHints {
     }
   if (h.cleanup && typeof h.cleanup === 'object')
     out.cleanup = {
-      ...(h.cleanup.choice === 'aside' || h.cleanup.choice === 'discard'
+      ...(h.cleanup.choice === 'aside' ||
+      h.cleanup.choice === 'discard' ||
+      h.cleanup.choice === 'force'
         ? { choice: h.cleanup.choice }
         : {}),
       ...(isStr(h.cleanup.declined) ? { declined: h.cleanup.declined.slice(0, 300) } : {})
@@ -235,32 +237,35 @@ async function runCleanUp(p: Proposal, hints: RunHints): Promise<Done> {
   const preview = await cleanupPreview(sid)
   if (!preview.ok) return { ok: false, result: String(preview.error ?? 'Could not check it.') }
   const unpushed = Number(preview.unpushed ?? 0)
-  if (unpushed > 0)
+  const choice = hints.cleanup?.choice ?? null
+  // Remove anyway keeps the commits (a backup tag) and the changes (put aside).
+  const force = choice === 'force'
+  if (unpushed > 0 && !force)
     return {
       ok: false,
       result: `Not cleaned up: it has ${unpushed} unpushed commit${unpushed === 1 ? '' : 's'}.`
     }
-  const choice = hints.cleanup?.choice ?? null
   if (Number(preview.changed ?? 0) > 0 && !choice)
     return { ok: false, result: 'Not cleaned up: unsaved changes.', ...sent }
-  if (choice === 'aside') {
+  if (choice === 'aside' || (force && Number(preview.changed ?? 0) > 0)) {
     const root = record?.worktreePath
     const a = root
       ? await stashPut(root, 'Put aside before clean-up')
       : { ok: false, error: 'unknown checkout' }
     if (!a.ok) return { ok: false, result: a.error ?? 'Could not put the changes aside.' }
   }
-  await noteEffect('git:cleanup', sid, {
+  const opts = {
     discardChanges: choice === 'discard',
-    closeSession: choice ? Boolean(preview.inUse) : true
-  })
-  const r = await cleanupRun(sid, {
-    discardChanges: choice === 'discard',
-    closeSession: choice ? Boolean(preview.inUse) : true
-  })
+    closeSession: choice ? Boolean(preview.inUse) || force : true,
+    keepCommits: force
+  }
+  await noteEffect('git:cleanup', sid, opts)
+  const r = await cleanupRun(sid, opts)
   return {
     ok: r.ok,
-    result: r.ok ? `Cleaned up ${p.title}` : (r.error ?? 'Clean-up failed.'),
+    result: r.ok
+      ? `Cleaned up ${p.title}${r.backupTag ? ` · commits kept as ${r.backupTag}` : ''}`
+      : (r.error ?? 'Clean-up failed.'),
     ...sent
   }
 }
@@ -339,7 +344,7 @@ export async function runProposal(
     const working = live && (live.status === 'working' || live.status === 'needs_attention')
     if (!working) {
       const pv = await cleanupPreview(before.sessionId)
-      if (pv.ok && Number(pv.unpushed ?? 0) === 0 && Number(pv.changed ?? 0) > 0)
+      if (pv.ok && (Number(pv.unpushed ?? 0) > 0 || Number(pv.changed ?? 0) > 0))
         return { ok: false, needsUi: 'cleanup' }
     }
   }

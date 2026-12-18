@@ -20,6 +20,7 @@ import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
 import { watchFirstLoad } from './firstLoad'
+import { openKeychain } from './exec/jira'
 import { startChiefMcp, stopChiefMcp } from './engine/chiefMcp'
 import { closeFixtureChief } from './engine/chiefAgent'
 import { startChiefEvents } from './engine/chiefEvents'
@@ -125,7 +126,8 @@ function createWindow(): BrowserWindow {
     if (!isBackgroundRun) mainWindow.show()
   })
   // Logs the first load step by step and recovers when it stalls (fresh installs).
-  watchFirstLoad(mainWindow, { recover: !isScreenshotMode })
+  // The Keychain (Jira's token) is only read once the window is on screen.
+  watchFirstLoad(mainWindow, { recover: !isScreenshotMode, onShown: openKeychain })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -144,6 +146,22 @@ function createWindow(): BrowserWindow {
 }
 
 // Only one instance may run — two hook listeners would fight over the port.
+// An uncaught error in the main process makes Electron show a modal "A JavaScript
+// error occurred" box, and the whole app (every timer, every IPC reply, the
+// window) waits on it until someone clicks. It also left no trace in the log.
+// Log it with its stack instead and keep running: one failed task should never
+// freeze the app.
+process.on('uncaughtException', (err) => {
+  log.error('main: uncaught error', { error: String(err), stack: err?.stack?.slice(0, 2000) })
+})
+process.on('unhandledRejection', (reason) => {
+  const err = reason as Error | undefined
+  log.error('main: unhandled rejection', {
+    error: String(reason),
+    stack: err?.stack?.slice(0, 2000)
+  })
+})
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 
 if (!gotSingleInstanceLock) {

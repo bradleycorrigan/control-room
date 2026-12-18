@@ -229,12 +229,34 @@ function readConfig(): StoredConfig | null {
   }
 }
 
+// Reading the token asks the Keychain, and on a new build macOS asks you first
+// ("Control Room wants to use your confidential information…"). That read blocks
+// the whole app until you answer, so before the window is up it froze startup
+// behind a prompt you could not see. Nothing reads it until the window is shown
+// (openKeychain), and a token read once is kept, so you are asked at most once.
+let keychainOpen = false
+let tokenCache: { enc: string; secret: string | null } | null = null
+
+/** Called once the window is on screen: from here the token may be read. */
+export function openKeychain(): void {
+  if (keychainOpen) return
+  keychainOpen = true
+  // Anything Jira tried before now failed for want of the token: load again.
+  boardCache = null
+  myAccountId = null
+}
+
 function decryptToken(config: StoredConfig): string | null {
+  if (tokenCache?.enc === config.tokenEnc) return tokenCache.secret
+  if (!keychainOpen) return null
+  let secret: string | null = null
   try {
-    return safeStorage.decryptString(Buffer.from(config.tokenEnc, 'base64'))
+    secret = safeStorage.decryptString(Buffer.from(config.tokenEnc, 'base64'))
   } catch {
-    return null
+    secret = null
   }
+  tokenCache = { enc: config.tokenEnc, secret }
+  return secret
 }
 
 /** "https://x.atlassian.net/" or "x.atlassian.net" → "x.atlassian.net"; anything else → null. */
@@ -301,6 +323,7 @@ function connection(): Conn | { error: string } {
   const config = readConfig()
   if (!config) return { error: 'Jira is not connected' }
   const secret = decryptToken(config)
+  if (!secret && !keychainOpen) return { error: 'Jira connects once the window is open' }
   if (!secret) return { error: "the saved token can't be read - connect Jira again" }
   return { site: config.site, email: config.email, secret }
 }
@@ -707,7 +730,8 @@ export function jiraStatus(): JiraStatus {
   }
   const config = readConfig()
   return {
-    configured: Boolean(config && decryptToken(config)),
+    // Before the window is up, a saved token counts as connected (it isn't read yet).
+    configured: Boolean(config && (keychainOpen ? decryptToken(config) : config.tokenEnc)),
     site: config?.site ?? null,
     email: config?.email ?? null,
     projects: config?.projects ?? [],
@@ -757,6 +781,7 @@ export async function configureJira(input: {
     tokenEnc: safeStorage.encryptString(secret).toString('base64')
   }
   writeFileSync(configPath(), JSON.stringify(stored), { mode: 0o600 })
+  tokenCache = { enc: stored.tokenEnc, secret }
   boardCache = null
   forgetSavedBoard()
   myAccountId = null
@@ -765,6 +790,7 @@ export async function configureJira(input: {
 
 export function disconnectJira(): void {
   rmSync(configPath(), { force: true })
+  tokenCache = null
   boardCache = null
   forgetSavedBoard()
   myAccountId = null

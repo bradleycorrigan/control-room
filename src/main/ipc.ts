@@ -1122,8 +1122,16 @@ export function registerIpcHandlers(): void {
   // there. A session still open refuses unless the person agreed to close it.
   ipcMain.handle(
     'git:cleanup',
-    (_evt, sessionId: string, opts: { discardChanges?: boolean; closeSession?: boolean }) =>
-      cleanupRun(sessionId, opts)
+    (
+      _evt,
+      sessionId: string,
+      opts: { discardChanges?: boolean; closeSession?: boolean; keepCommits?: boolean }
+    ) =>
+      cleanupRun(sessionId, {
+        discardChanges: opts?.discardChanges === true,
+        closeSession: opts?.closeSession === true,
+        keepCommits: opts?.keepCommits === true
+      })
   )
 
   ipcMain.handle(
