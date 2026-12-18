@@ -14,6 +14,7 @@ import SegmentedControl from '../components/primitives/SegmentedControl'
 import OpenTabsList, { type OpenTabsProps } from '../components/OpenTabsList'
 import type { TabsPlace } from '../state/useTabsPlace'
 import { useEffect } from 'react'
+import { useNeedCount } from '../state/useQueue'
 import { useChiefUi } from '../state/useChief'
 
 interface Props {
@@ -321,7 +322,7 @@ function NeedsYou({
         attentionRank(a.status) - attentionRank(b.status) ||
         (b.activityAt ?? 0) - (a.activityAt ?? 0)
     )
-  const chiefWaiting = useChiefUi().chief.waiting
+  const chiefWaiting = useNeedCount(useChiefUi().chief.waiting)
   if (waiting.length === 0) return null
   // The heading number is the chief's (the title bar's); finished-but-unread
   // sessions sit in the list but are not counted as waiting on you.

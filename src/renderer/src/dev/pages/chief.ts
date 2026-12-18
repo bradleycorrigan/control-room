@@ -483,7 +483,11 @@ export function sessionCoordinator(h: Harness): Section {
       await wait(4500)
       {
         const after = await noteCount()
-        await check('an unwatched finish sends the chief nothing', after === before, `${before} notes before, ${after} after`)
+        await check(
+          'an unwatched finish sends the chief nothing',
+          after === before,
+          `${before} notes before, ${after} after`
+        )
       }
       const watched = await call('watch', { session: 'Idle session', event: 'finished' })
       await check('watch says it is watching', /Watching/.test(watched.text), watched.text)
@@ -1513,10 +1517,11 @@ export function chiefProposals(h: Harness): Section {
       await until(() => !panel(), 2000)
       await ctx.goTo('home')
       await until(() => Boolean($('.day-subline')), 3000)
+      // Home reads the same queue as the title bar, so it says the title bar's number.
       await check(
-        'Home says it too',
-        new RegExp(`^${expected} need you`).test($('.day-subline')?.textContent ?? ''),
-        $('.day-subline')?.textContent ?? ''
+        'Home says what the title bar says',
+        new RegExp(`^${titleCount()} need you`).test($('.day-subline')?.textContent ?? ''),
+        `${$('.day-subline')?.textContent ?? ''}; title ${titleCount()}`
       )
       await key('m')
       await check(
@@ -1914,6 +1919,53 @@ export function chiefProposals(h: Harness): Section {
         `${props().length}`
       )
       await api.invoke('settings:set', { chiefProposals: false })
+
+      // A squash merge leaves a branch's own commits off the default branch. When
+      // the branch still ends on the merged pull request's last commit, GitHub has
+      // them all, so Clean up must not refuse it for "unpushed commits".
+      {
+        const branches = await api.invoke<
+          Array<{ sessionId: string; branch: string; unpushed: number | null }>
+        >('git:sessionBranches', 'fixture-project')
+        const sq = branches.find((b) => (b.unpushed ?? 0) > 0)
+        if (sq) {
+          const tip = await api.invoke<string | null>(
+            'dev:branch-tip',
+            'fixture-project',
+            sq.branch
+          )
+          const pr = (headRefOid: string | null): Record<string, unknown> => ({
+            [sq.branch]: {
+              number: 88,
+              state: 'MERGED',
+              url: 'https://github.com/example/app/pull/88',
+              headRefOid
+            }
+          })
+          await api.invoke('dev:branch-prs', pr(tip))
+          const same = await api.invoke<{ ok: boolean; unpushed?: number; inMergedPr?: boolean }>(
+            'git:cleanupPreview',
+            sq.sessionId
+          )
+          await check(
+            "clean-up: a squash-merged branch that ends on its pull request's last commit has nothing unpushed",
+            same.ok && same.unpushed === 0 && same.inMergedPr === true,
+            `${sq.branch} (${sq.unpushed} ahead, tip ${tip}): ${JSON.stringify(same)}`
+          )
+          await api.invoke('dev:branch-prs', pr('0'.repeat(40)))
+          const newer = await api.invoke<{ ok: boolean; unpushed?: number; inMergedPr?: boolean }>(
+            'git:cleanupPreview',
+            sq.sessionId
+          )
+          await check(
+            'clean-up: a branch with commits after its merged pull request still counts them as unpushed',
+            newer.ok && newer.unpushed === sq.unpushed && newer.inMergedPr === false,
+            `${sq.branch}: ${JSON.stringify(newer)}`
+          )
+        } else {
+          await check('the fixture has a session branch with unpushed commits', false, 'none found')
+        }
+      }
 
       // Clean up.
       await key('Escape')

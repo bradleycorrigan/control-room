@@ -7,9 +7,8 @@ import { useQueue } from '../state/useQueue'
 import type { ReviewQueue, ReviewGroup } from '../state/useReviewQueue'
 import { listProjects } from '../api'
 import { dayKey } from '../../../main/days'
-import type { SessionStatus } from '../../../main/store/types'
 import { primaryLabel, type Proposal } from '../../../main/engine/proposals'
-import { queueAge, type QueueKind, type QueueRow } from '../lib/queueRows'
+import { QUEUE_DOT, queueAge, type QueueRow } from '../lib/queueRows'
 import { clock } from '../lib/lanes'
 import { keysFree } from '../lib/keysFree'
 import { ProposalMessage } from './ChiefProposals'
@@ -19,15 +18,6 @@ import './queue.css'
 type Filter = 'needs' | 'running' | 'snoozed' | 'done' | null
 
 const HOUR = 60 * 60_000
-
-/** Which dot a row wears: the shared status dot, or a plain one where nothing is running. */
-const DOT: Partial<Record<QueueKind, SessionStatus>> = {
-  asks: 'needs_attention',
-  review: 'ready',
-  failed: 'errored',
-  draft: 'shell',
-  done: 'done'
-}
 
 type Undo =
   | { t: 'skip'; ps: Proposal[] }
@@ -52,7 +42,7 @@ function Row({
   primary: { label: string; keys: string; run: () => void } | null
 }): React.JSX.Element {
   const dim = row.kind === 'running' || row.kind === 'done'
-  const status = DOT[row.kind]
+  const status = QUEUE_DOT[row.kind]
   return (
     <div
       className={`queue-row${selected ? ' queue-row--selected' : ''}${dim ? ' queue-row--dim' : ''}`}

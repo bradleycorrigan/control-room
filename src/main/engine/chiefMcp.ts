@@ -13,6 +13,7 @@ import { run } from '../exec/run'
 import { readChat } from '../exec/chatTranscript'
 import { sessionBranchSummary } from '../exec/sessionGit'
 import { linkedPullRequests } from '../exec/pullRequests'
+import { pullRequestsByBranch } from '../exec/git'
 import { listTranscriptPrLinks } from '../exec/transcripts'
 import { loadBoard } from '../exec/jira'
 import { isSecretPath, isJunkPath } from '../exec/reviewFilter'
@@ -603,8 +604,21 @@ function all(): McpTool[] {
       name: 'clean_up',
       description: "Propose removing a merged session's folder and branch.",
       inputSchema: obj({ user_asked: askedArg, session: sessionArg }, ['session']),
-      run: (a) => {
+      run: async (a) => {
         const k = resolve(a.session)
+        // Say what is true of its pull request, not what the chief assumed.
+        const project = getState().projects.find((p) => p.id === k.record.projectId)
+        const pr = project
+          ? (await pullRequestsByBranch(project.repoPath)).get(k.record.branch)
+          : undefined
+        const what =
+          pr?.state === 'MERGED'
+            ? 'its work is merged'
+            : pr?.state === 'CLOSED'
+              ? 'its pull request was closed, not merged'
+              : pr?.state === 'OPEN'
+                ? 'its pull request is still open'
+                : 'it has no pull request'
         return propose(
           {
             action: 'clean-up',
@@ -612,9 +626,12 @@ function all(): McpTool[] {
             sessionId: k.record.id,
             title: k.record.title,
             dot: 'done',
-            what: 'its work is merged',
+            what,
             payload: `Remove the folder and delete the branch ${k.record.branch}.`,
-            reason: 'Its work is in the default branch. Refuses if anything is not saved.'
+            reason:
+              pr?.state === 'MERGED'
+                ? 'Its work is in the default branch. Refuses if anything is not saved.'
+                : 'Refuses if anything is not saved or not on GitHub.'
           },
           a,
           'removing a folder and branch always waits for a tap'

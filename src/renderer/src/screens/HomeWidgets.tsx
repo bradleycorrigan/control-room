@@ -11,17 +11,19 @@ import { relativeTime } from '../lib/format-time'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
 import { savedLabel, useSavedMessages } from '../state/savedMessages'
-import { attentionRank } from '../../../main/store/types'
 import { needsYou } from '../lib/needsYou'
+import { useQueue } from '../state/useQueue'
+import { useChiefUi } from '../state/useChief'
+import { QUEUE_DOT, queueAge, type QueueRow } from '../lib/queueRows'
 
 function Empty({ children }: { children: string }): React.JSX.Element {
   return <p className="day-widget-empty">{children}</p>
 }
 
 /**
- * What needs you: sessions waiting on you (a question, a permission, an error),
- * then finished ones you haven't opened. The heading number counts the rows listed
- * and is hidden when there are none, so it can't show a count over an empty list.
+ * What needs you: the chief's queue, the same rows the title bar's "N need you"
+ * counts, so the two always agree. Below them, finished sessions you haven't
+ * opened, which are not counted: reading them is optional.
  */
 export function NeedsYouWidget({
   sessions,
@@ -30,58 +32,89 @@ export function NeedsYouWidget({
   sessions: LiveSession[]
   onOpenSession?: (liveKey: string) => void
 }): React.JSX.Element {
-  const waiting = sessions
-    .filter(
-      (s) => !s.record?.archivedAt && (s.status === 'needs_attention' || s.status === 'errored')
-    )
-    .sort(
-      (a, b) =>
-        attentionRank(a.status) - attentionRank(b.status) ||
-        (b.activityAt ?? 0) - (a.activityAt ?? 0)
-    )
+  const { queue } = useQueue()
+  const chiefUi = useChiefUi()
+  const rows = queue.needs
+  const inQueue = new Set(rows.map((r) => r.liveKey).filter(Boolean))
   const unread = sessions
-    .filter((s) => needsYou(s) && !waiting.includes(s))
+    .filter(
+      (s) =>
+        needsYou(s) &&
+        !inQueue.has(s.key) &&
+        s.status !== 'needs_attention' &&
+        s.status !== 'errored'
+    )
     .sort((a, b) => (b.activityAt ?? 0) - (a.activityAt ?? 0))
-  const rows = [...waiting, ...unread]
-  const row = (s: LiveSession, kind: 'waiting' | 'unread'): React.JSX.Element => (
-    <button
-      key={s.key}
-      type="button"
-      className="day-w-row cr-list-row cr-list-row--line"
-      data-needs-item={s.key}
-      data-needs-kind={kind}
-      onClick={() => onOpenSession?.(s.key)}
-    >
-      <StatusDot status={s.status} size={8} read={!s.unread} />
-      <span className="day-w-text">{sessionTitle(s)}</span>
-      <span
-        className="cr-tag day-w-tag"
-        style={
-          {
-            '--tag-tone':
-              s.status === 'errored'
-                ? 'var(--status-error)'
-                : s.status === 'needs_attention'
-                  ? 'var(--status-attention)'
-                  : 'var(--text-muted)'
-          } as React.CSSProperties
-        }
-      >
-        {statusWord(s.status)}
-      </span>
-      {s.activityAt ? (
-        <span className="cr-list-row__fact">{relativeTime(s.activityAt)}</span>
-      ) : null}
-    </button>
-  )
+  // A question or a failure is answered in its session. Anything else (a draft,
+  // work to review, your plan) is acted on in the queue, so open that.
+  const open = (r: QueueRow): void => {
+    if (r.liveKey && (r.kind === 'asks' || r.kind === 'failed')) onOpenSession?.(r.liveKey)
+    else chiefUi.openReview()
+  }
   return (
     <section className="day-widget-body" aria-label="Needs you" data-widget-body="needs">
       <PanelHeader title="Needs you" sub={rows.length > 0 ? String(rows.length) : undefined} />
-      {rows.length === 0 && <Empty>Nothing needs you and nothing unread.</Empty>}
-      {waiting.length > 0 && <p className="cr-caption day-w-caption">Waiting on you</p>}
-      {waiting.map((s) => row(s, 'waiting'))}
+      {rows.length === 0 && <Empty>Nothing needs you.</Empty>}
+      {rows.map((r) => {
+        const status = QUEUE_DOT[r.kind]
+        return (
+          <button
+            key={r.key}
+            type="button"
+            className="day-w-row cr-list-row cr-list-row--line"
+            data-needs-item={r.key}
+            data-needs-kind={r.kind}
+            data-needs-live={r.liveKey ?? undefined}
+            onClick={() => open(r)}
+          >
+            {status ? (
+              <StatusDot status={status} size={8} />
+            ) : (
+              <span className="queue-dot" aria-hidden="true" />
+            )}
+            <span className="day-w-text">{r.title}</span>
+            <span
+              className="cr-tag day-w-tag"
+              style={
+                {
+                  '--tag-tone':
+                    r.kind === 'failed'
+                      ? 'var(--status-error)'
+                      : r.kind === 'asks'
+                        ? 'var(--status-attention)'
+                        : 'var(--text-muted)'
+                } as React.CSSProperties
+              }
+            >
+              {r.word}
+            </span>
+            <span className="cr-list-row__fact">{queueAge(r.at, chiefUi.chief.now)}</span>
+          </button>
+        )
+      })}
       {unread.length > 0 && <p className="cr-caption day-w-caption">Unread · {unread.length}</p>}
-      {unread.map((s) => row(s, 'unread'))}
+      {unread.map((s) => (
+        <button
+          key={s.key}
+          type="button"
+          className="day-w-row cr-list-row cr-list-row--line"
+          data-needs-item={s.key}
+          data-needs-kind="unread"
+          onClick={() => onOpenSession?.(s.key)}
+        >
+          <StatusDot status={s.status} size={8} read={!s.unread} />
+          <span className="day-w-text">{sessionTitle(s)}</span>
+          <span
+            className="cr-tag day-w-tag"
+            style={{ '--tag-tone': 'var(--text-muted)' } as React.CSSProperties}
+          >
+            {statusWord(s.status)}
+          </span>
+          {s.activityAt ? (
+            <span className="cr-list-row__fact">{relativeTime(s.activityAt)}</span>
+          ) : null}
+        </button>
+      ))}
     </section>
   )
 }

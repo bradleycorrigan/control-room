@@ -112,6 +112,14 @@ export function useQueueState(
 
 export const QueueContext = createContext<QueueState | null>(null)
 
+/**
+ * How many things need you: the queue's rows, the number on the title bar. The
+ * fallback is for a screen drawn without the app around it (a shot screen).
+ */
+export function useNeedCount(fallback = 0): number {
+  return useContext(QueueContext)?.queue.needs.length ?? fallback
+}
+
 export function useQueue(): QueueState {
   const q = useContext(QueueContext)
   if (!q) throw new Error('The queue needs a QueueContext above it')

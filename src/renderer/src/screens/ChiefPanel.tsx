@@ -4,6 +4,7 @@ import { useDismissible } from '../keyboard'
 import { loadJiraBoard, getJiraStatus, openExternal, type JiraBoardData } from '../api'
 import { CreateTicket } from './backlog/CreateTicket'
 import { relativeTime } from '../lib/format-time'
+import { useNeedCount } from '../state/useQueue'
 import { useChiefUi } from '../state/useChief'
 import ChiefText from '../components/ChiefText'
 import {
@@ -451,6 +452,8 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element | nul
 export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   const ui = useChiefUi()
   const { chief } = ui
+  // The title bar's number, so the header never says something else.
+  const need = useNeedCount(chief.waiting)
   const max = variant === 'max'
   const [filter, setFilter] = useState<Filter>('all')
   const [draft, setDraft] = useState('')
@@ -770,8 +773,8 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   )
 
   const captionText = [
-    chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`,
-    liveProposals.length > 0 && liveProposals.length !== chief.waiting
+    need === 0 ? 'All clear' : `${need} waiting on you`,
+    liveProposals.length > 0 && liveProposals.length !== need
       ? `${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`
       : null,
     ui.inboxUnread > 0 ? `${ui.inboxUnread} unread in your Inbox` : null
@@ -784,12 +787,12 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
         <h2 className="chief-title cr-panel-header__title">Chief</h2>
         <p
           className="chief-caption cr-panel-header__sub"
-          data-needs={chief.waiting > 0 || undefined}
+          data-needs={need > 0 || undefined}
           title={captionText}
         >
-          {chief.waiting === 0 ? 'All clear' : `${chief.waiting} waiting on you`}
+          {need === 0 ? 'All clear' : `${need} waiting on you`}
           {liveProposals.length > 0 &&
-            liveProposals.length !== chief.waiting &&
+            liveProposals.length !== need &&
             ` · ${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`}
           {ui.inboxUnread > 0 && (
             <>

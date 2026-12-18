@@ -6,6 +6,7 @@ import { relativeTime } from '../lib/format-time'
 import { statusWord } from '../lib/statusWords'
 import { KIND_WORD, type FeedItem } from '../../../main/engine/chiefLogic'
 import { openExternal } from '../api'
+import { useNeedCount } from '../state/useQueue'
 import { useChiefUi } from '../state/useChief'
 import { promptAnswers } from './chiefPrompts'
 import type { PendingPrompt } from '../../../main/engine/prompts'
@@ -362,6 +363,7 @@ export function TermChief({
 }): React.JSX.Element {
   const ui = useChiefUi()
   const { chief } = ui
+  const need = useNeedCount(chief.waiting)
   const { ref, probe, cols } = useColumns()
   const waiting = useMemo(() => chief.feed.filter((f) => !f.handled).slice(0, 9), [chief.feed])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -461,7 +463,7 @@ export function TermChief({
       <div className="term-header">
         <span className="term-rule">
           {termRule(
-            `CHIEF  ${chief.waiting === 0 ? 'all clear' : `${chief.waiting} waiting`}`,
+            `CHIEF  ${need === 0 ? 'all clear' : `${need} waiting`}`,
             cols - '[m] maximise'.length - 1
           )}
         </span>

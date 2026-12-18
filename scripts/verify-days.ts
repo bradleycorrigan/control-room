@@ -173,14 +173,23 @@ const standup = standupText({
   prNumbers: { 'PROJ-5': 412 }
 })
 check(
-  'standup text has Done, Today and Blocked',
+  'standup text has Done, Today and Blocked, one bullet per line',
   standup ===
-    '• Done: PROJ-5 Ship the retry fix (#412), Write the runbook\n• Today: Review the export PR, Fix the broken deploy\n• Blocked: Fix the broken deploy',
+    'Done\n• PROJ-5 Ship the retry fix (#412)\n• Write the runbook\nToday\n• Review the export PR\n• Fix the broken deploy\nBlocked\n• Fix the broken deploy',
   standup
 )
 check(
   'standup says "nothing" when nothing is blocked',
-  /Blocked: nothing$/.test(standupText({ yesterday: null, today: doc([]), blockedLineIds: [] }))
+  /Blocked\n• nothing$/.test(standupText({ yesterday: null, today: doc([]), blockedLineIds: [] }))
+)
+check(
+  'standup lines are written out in full, never cut with …',
+  (() => {
+    const long =
+      'Look at what is left to migrate to v2, there are some things in the old views still'
+    const t = standupText({ yesterday: null, today: doc([line('v', long)]), blockedLineIds: [] })
+    return t.includes(`• ${long}`) && !t.includes('…')
+  })()
 )
 
 if (failures > 0) {

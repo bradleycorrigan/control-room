@@ -157,6 +157,13 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
     for (const project of getState().projects) forgetWorktreePrCache(project.id)
     return true
   })
+  // The commit a project's local branch points at, so a check can name it as a pull request's last commit.
+  ipcMain.handle('dev:branch-tip', async (_evt, projectId: string, branch: string) => {
+    const { branchTip } = await import('../exec/git')
+    const { getState } = await import('../store/store')
+    const project = getState().projects.find((p) => p.id === projectId)
+    return project ? branchTip(project.repoPath, branch) : null
+  })
   // Forgets the chief's session, watches and earlier days, so the next use starts a
   // brand-new chief on an empty conversation (as on a first launch).
   ipcMain.handle('dev:chief-reset', async () => {

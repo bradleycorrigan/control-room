@@ -248,7 +248,8 @@ export function shorten(line: DayLine, max = 60): string {
 }
 
 /**
- * The three standup lines. Done is yesterday's ticks plus today's; Today is
+ * The standup: Done, Today and Blocked, each a heading with one bullet per
+ * line, written out in full. Done is yesterday's ticks plus today's; Today is
  * what is still open; Blocked is the lines whose sessions are asking or errored.
  */
 export function standupText(input: {
@@ -263,16 +264,19 @@ export function standupText(input: {
   const { yesterday, today, blockedLineIds, prNumbers = {}, linePrs = {} } = input
   const label = (l: DayLine): string => {
     const pr = linePrs[l.id] ?? (l.ticketKey ? prNumbers[l.ticketKey] : undefined)
-    return pr ? `${shorten(l)} (#${pr})` : shorten(l)
+    return pr ? `${whole(l)} (#${pr})` : whole(l)
   }
+  // Never cut short: a standup line that ends in "…" loses what it was about.
+  const whole = (l: DayLine): string => shorten(l, Infinity)
   const done = [...(yesterday?.lines ?? []), ...today.lines].filter((l) => l.done).map(label)
-  const open = today.lines.filter((l) => !l.done && l.text.trim()).map((l) => shorten(l))
-  const blocked = today.lines.filter((l) => blockedLineIds.includes(l.id)).map((l) => shorten(l))
-  const list = (items: string[], empty: string): string => (items.length ? items.join(', ') : empty)
+  const open = today.lines.filter((l) => !l.done && l.text.trim()).map(whole)
+  const blocked = today.lines.filter((l) => blockedLineIds.includes(l.id)).map(whole)
+  const section = (title: string, items: string[], empty: string): string =>
+    [title, ...(items.length ? items : [empty]).map((i) => `• ${i}`)].join('\n')
   return [
-    `• Done: ${list(done, 'nothing yet')}`,
-    `• Today: ${list(open, 'nothing planned')}`,
-    `• Blocked: ${list(blocked, 'nothing')}`
+    section('Done', done, 'nothing yet'),
+    section('Today', open, 'nothing planned'),
+    section('Blocked', blocked, 'nothing')
   ].join('\n')
 }
 

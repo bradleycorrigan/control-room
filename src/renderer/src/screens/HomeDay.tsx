@@ -63,6 +63,7 @@ import { resolveNoteLink } from '../lib/noteLinks'
 import HomeGrid from './HomeGrid'
 import { getAllSessionPrNumbers } from '../api-sessions'
 import ChiefPanel from './ChiefPanel'
+import { useNeedCount } from '../state/useQueue'
 import { NeedsYouWidget, SavedWidget, ThisCycleWidget, WorkingNowWidget } from './HomeWidgets'
 import { TermChief, TermDay, type TermActions, type TermRow } from './HomeTerminal'
 import { normalizeGrid, type HomeWidget, type WidgetKind } from '../../../main/homeGrid'
@@ -139,6 +140,8 @@ export default function HomeDay({
   const [previous, setPrevious] = useState<{ date: string; day: DayDoc } | null>(null)
   const [settings, setSettings] = useState<Partial<AppSettings>>({})
   const chiefUi = useChiefUi()
+  // The queue's rows: the same number as the title bar's "N need you".
+  const needYou = useNeedCount(chiefUi.chief.waiting)
   // The page's own width, not the window's: the sidebar takes some of it.
   const [rootEl, setRootEl] = useState<HTMLElement | null>(null)
   const [narrow, setNarrow] = useState(false)
@@ -738,11 +741,10 @@ export default function HomeDay({
   const chiefButton = dock && chiefOn && narrow && !inGrid && (
     <Button variant="outlined" size="compact" data-day-chief onClick={() => setChiefMode('panel')}>
       <Icon name="ChefHat" size={14} />
-      Chief{chiefUi.chief.waiting > 0 ? ` · ${chiefUi.chief.waiting} waiting` : ''}
+      Chief{needYou > 0 ? ` · ${needYou} waiting` : ''}
     </Button>
   )
 
-  const needYou = chiefUi.chief.waiting
   const workingNow = sessions.filter((s) => s.status === 'working' && !s.record?.archivedAt).length
   const subline = [
     needYou > 0 ? `${needYou} need you` : '',

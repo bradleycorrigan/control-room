@@ -556,12 +556,13 @@ export function home(h: Harness): Section {
         const copied = String(await api.invoke('dev:clipboard-text'))
         await check(
           'Copy for standup puts Done, Today and Blocked on the clipboard',
-          /^• Done: .*Fix the export/m.test(copied) &&
-            /^• Done: .*Wrap up the export/m.test(copied) &&
-            /^• Done: .*Reply to Sam \(#8\)/m.test(copied) &&
+          // One heading per section, then a bullet per line.
+          /^Done\n(• .*\n)*• .*Fix the export/m.test(copied) &&
+            /^Done\n(• .*\n)*• Wrap up the export$/m.test(copied) &&
+            /^Done\n(• .*\n)*• Reply to Sam \(#8\)$/m.test(copied) &&
             !/Wrap up the export \(#/.test(copied) &&
-            /^• Today: .*Fix the broken deploy/m.test(copied) &&
-            /^• Blocked: .*Fix the broken deploy/m.test(copied) &&
+            /^Today\n(• .*\n)*• Fix the broken deploy$/m.test(copied) &&
+            /^Blocked\n(• .*\n)*• Fix the broken deploy$/m.test(copied) &&
             !/checks/.test(copied),
           copied.replace(/\n/g, ' / ')
         )
@@ -1584,35 +1585,41 @@ export function homeLayouts(h: Harness): Section {
                 x.status === 'errored' ||
                 ((x.status === 'ready' || x.status === 'done') && x.unread))
           )
-          // The heading's number is how many rows it lists; none listed, no number.
+          // The heading counts the queue's rows, the same number as the title
+          // bar's "N need you". Unread sessions sit below, uncounted.
+          const pill = Number($('[data-titlebar-need]')?.getAttribute('data-count') ?? '-1')
           const heading = [
             $('[data-widget-body="needs"] .cr-panel-header__title')?.textContent,
             $('[data-widget-body="needs"] .cr-panel-header__sub')?.textContent
           ]
             .filter(Boolean)
             .join(' · ')
+          const queued = $$('[data-needs-item]').filter(
+            (r) => r.getAttribute('data-needs-kind') !== 'unread'
+          )
           await check(
-            'Needs you heading counts the rows it lists (none listed, no number)',
+            'Needs you counts the same rows as the title bar "need you" (none, no number)',
             heading.replace(/\s+/g, ' ').trim() ===
-              (wanted.length > 0 ? `Needs you · ${wanted.length}` : 'Needs you') &&
-              $$('[data-needs-item]').length === wanted.length,
-            `${heading}; expected ${wanted.length}: ${wanted.map((x) => `${x.key}/${x.status}`).join(', ')}; shown ${$$(
-              '[data-needs-item]'
-            )
-              .map((r) => r.getAttribute('data-needs-item'))
-              .join(', ')}`
+              (pill > 0 ? `Needs you · ${pill}` : 'Needs you') && queued.length === pill,
+            `${heading}; title bar ${pill}; rows ${queued.length}`
           )
           const kinds = $$('[data-needs-item]').map((r) => r.getAttribute('data-needs-kind'))
           await check(
-            'waiting rows come before unread ones',
+            'queue rows come before unread ones',
             kinds.indexOf('unread') === -1 ||
-              kinds.lastIndexOf('waiting') < kinds.indexOf('unread'),
+              kinds.findLastIndex((k) => k !== 'unread') < kinds.indexOf('unread'),
             kinds.join(',')
           )
           const unreadOne = wanted.find(
             (x) => (x.status === 'ready' || x.status === 'done') && x.unread
           )
-          if (unreadOne) {
+          const asQueueRow = unreadOne ? $(`[data-needs-live="${unreadOne.key}"]`) : null
+          if (unreadOne && asQueueRow) {
+            await check(
+              'an unread session already in the queue shows once, as its queue row',
+              !$(`[data-needs-item="${unreadOne.key}"]`)
+            )
+          } else if (unreadOne) {
             await check(
               'an unread session shows under Needs you',
               Boolean($(`[data-needs-item="${unreadOne.key}"]`))
@@ -1891,7 +1898,9 @@ export function homeLeftovers(h: Harness): Section {
         await check(
           'Needs you uses the shared header, captions and list rows',
           Boolean($('[data-widget-body="needs"] .cr-panel-header')) &&
-            Boolean($('[data-widget-body="needs"] .cr-caption')) &&
+            // The Unread caption shows only when there are unread rows.
+            Boolean($('[data-widget-body="needs"] .cr-caption')) ===
+              Boolean($('[data-needs-kind="unread"]')) &&
             $$('[data-needs-item].cr-list-row').length === $$('[data-needs-item]').length &&
             $$('[data-needs-item]').length > 0
         )

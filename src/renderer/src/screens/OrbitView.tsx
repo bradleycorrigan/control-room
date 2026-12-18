@@ -24,6 +24,7 @@ import {
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
 import { useProjects } from '../state/useProjects'
+import { useNeedCount } from '../state/useQueue'
 import { useChiefUi } from '../state/useChief'
 import './orbit.css'
 
@@ -118,7 +119,7 @@ function projectLabel(projects: Project[], id: string): string {
 export default function OrbitView({ sessions, onOpenSession }: Props): React.JSX.Element {
   const { projects } = useProjects()
   // The same count as the title bar and Home: what needs you.
-  const needYou = useChiefUi().chief.waiting
+  const needYou = useNeedCount(useChiefUi().chief.waiting)
   const [events, setEvents] = useState<Record<string, number>>({})
   const [links, setLinks] = useState<Record<string, string>>({})
   const [hoverKey, setHoverKey] = useState<string | null>(null)

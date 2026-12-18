@@ -1,4 +1,4 @@
-import type { LiveSession } from '../../../main/store/types'
+import type { LiveSession, SessionStatus } from '../../../main/store/types'
 import type { DayLine, HandledRecord } from '../../../main/days'
 import type { FeedItem } from '../../../main/engine/chiefLogic'
 import { oneLine } from '../../../main/engine/inboxEvents'
@@ -23,6 +23,15 @@ const RANK: Record<QueueKind, number> = {
   plan: 4,
   running: 5,
   done: 6
+}
+
+/** Which dot a row wears: the shared status dot, or a plain one where nothing is running. */
+export const QUEUE_DOT: Partial<Record<QueueKind, SessionStatus>> = {
+  asks: 'needs_attention',
+  review: 'ready',
+  failed: 'errored',
+  draft: 'shell',
+  done: 'done'
 }
 
 /** The short word in the row's first column. */
@@ -102,9 +111,13 @@ const ACTION_KIND: Partial<Record<Proposal['action'], QueueKind>> = {
 
 const quote = (s: string): string => (s ? `“${s}”` : s)
 
+/** What a card's row says: why it failed, once it has, else what it would do. */
+const cardLine = (p: Proposal): string => (p.state === 'failed' && p.result ? p.result : p.what)
+
 function tagForCard(ps: Proposal[]): string[] {
   const p = ps[0]
   if (!p) return []
+  if (p.state === 'failed') return ['failed']
   return [p.action === 'fix' ? 'fix drafted' : 'draft ready']
 }
 
@@ -239,7 +252,7 @@ export function buildQueue(input: QueueInputs): Queue {
         ...base,
         kind: 'draft',
         word: KIND_WORD.draft,
-        what: oneLine(other[0].what, 160),
+        what: oneLine(cardLine(other[0]), 160),
         tags: tagForCard(other),
         at: other[0].createdAt,
         feedIds
@@ -271,7 +284,7 @@ export function buildQueue(input: QueueInputs): Queue {
       liveKey: null,
       projectId: p.projectId ?? null,
       title: p.title,
-      what: oneLine(p.what, 160),
+      what: oneLine(cardLine(p), 160),
       tags: tagForCard([p]),
       at: p.createdAt,
       proposals: [p],

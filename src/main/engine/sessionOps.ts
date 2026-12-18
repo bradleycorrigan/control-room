@@ -10,7 +10,14 @@ import { currentBranch } from './sessionBranch'
 import { removeWorktreeFully, retireSessionsInWorktree } from './sessions'
 import { cleanupBranchFor } from '../exec/gitActions'
 import { cleanupLosses } from '../exec/sessionGit'
-import { forceDeleteBranch, gitStatus, localBranchExists, removeWorktreeClean } from '../exec/git'
+import {
+  branchTip,
+  forceDeleteBranch,
+  gitStatus,
+  localBranchExists,
+  pullRequestsByBranch,
+  removeWorktreeClean
+} from '../exec/git'
 import { isSecretPath } from '../exec/reviewFilter'
 import { resolveProjectPath } from '../exec/files'
 import { noteEffect } from './effectLog'
@@ -141,6 +148,20 @@ export async function cleanupPreview(sessionId: string): Promise<Record<string, 
   const t = await cleanupTarget(sessionId)
   if ('error' in t) return { ok: false, error: t.error }
   const losses = await cleanupLosses(t.dir, t.project.repoPath, t.branch ?? '', t.project.baseRef)
+  // A squash merge leaves the branch's own commits off the default branch, so
+  // they count as unpushed. When the branch still points at the exact commit its
+  // merged pull request ended on, GitHub has every one of them: nothing to lose.
+  let inMergedPr = false
+  if (losses.unpushed > 0 && t.branch) {
+    const pr = (await pullRequestsByBranch(t.project.repoPath)).get(t.branch)
+    if (pr?.state === 'MERGED' && pr.headRefOid) {
+      const tip = await branchTip(t.project.repoPath, t.branch)
+      if (tip === pr.headRefOid) {
+        inMergedPr = true
+        losses.unpushed = 0
+      }
+    }
+  }
   // Which files hold the changes, so the dialog can name them.
   const paths = t.dir && losses.changed > 0 ? (await gitStatus(t.dir)).files.map((f) => f.path) : []
   return {
@@ -151,6 +172,7 @@ export async function cleanupPreview(sessionId: string): Promise<Record<string, 
     inUse: t.inUse,
     files: paths.slice(0, 20),
     keyFiles: paths.filter(isSecretPath),
+    inMergedPr,
     ...losses
   }
 }

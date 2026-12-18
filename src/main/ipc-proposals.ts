@@ -110,7 +110,9 @@ function logHandledEvent(
   else {
     const was = handledRecord(before)
     const rec = handledRecord(after)
-    if (rec && (!was || was.state !== rec.state || was.line !== rec.line)) {
+    // A retry that fails the same way still counts: you pressed it, so log it.
+    const retried = before.running === true && after.state === 'failed'
+    if (rec && (retried || !was || was.state !== rec.state || was.line !== rec.line)) {
       type = after.undone
         ? 'proposal.undone'
         : after.state === 'failed'
