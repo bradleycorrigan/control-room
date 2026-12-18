@@ -54,6 +54,19 @@ if (running()) {
   if (anyLeft()) console.warn('install-app: some Control Room helpers are still running')
 }
 
+// Signed with the local certificate when there is one (npm run signing-cert), so
+// every build is the same app to macOS and "Always Allow" for the Keychain
+// sticks. Without it, the build keeps its ad hoc signature, as before.
+const SIGNING_NAME = 'Control Room Local Signing'
+const identities = spawnSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
+  encoding: 'utf8'
+}).stdout
+if (identities?.includes(SIGNING_NAME)) {
+  step('sign', 'codesign', ['--force', '--deep', '--sign', SIGNING_NAME, built])
+} else {
+  console.log('install-app: no local signing certificate (npm run signing-cert), keeping ad hoc')
+}
+
 console.log('install-app: replacing /Applications/Control Room.app...')
 rmSync(installed, { recursive: true, force: true })
 // ditto, not a plain copy: it keeps the bundle's symlinks, permissions and

@@ -59,6 +59,11 @@ npm run install-app
 `npm run install-app` builds the app, copies it to `/Applications/Control Room.app` and opens it.
 If an older copy is running, it quits that copy first. Run it again whenever you pull new changes.
 
+Optional, once per Mac: `npm run signing-cert` makes a local code-signing certificate ("Control Room
+Local Signing") and trusts it for signing; macOS asks for your password. `install-app` then signs
+every build with it, so macOS sees each new build as the same app and stops asking again for
+"Control Room Safe Storage" after every install. Without it, builds are signed ad hoc as before.
+
 The app isn't signed with an Apple Developer ID. If macOS blocks it the first time, right-click
 **Control Room** in `/Applications`, choose **Open**, then confirm.
 

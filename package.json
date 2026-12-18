@@ -35,6 +35,7 @@
     "generate-tokens-css": "tsx scripts/generate-tokens-css.ts",
     "gate": "node scripts/gate.mjs",
     "gate:focus": "node scripts/gate.mjs --only=pages --focus",
+    "signing-cert": "node scripts/signing-cert.mjs",
     "install-app": "node scripts/install-app.mjs",
     "gate:fast": "node scripts/gate-fast.mjs",
     "build": "npm run typecheck && electron-vite build",
