@@ -160,6 +160,7 @@ import {
   createSession,
   deliverWhenReady,
   forkSession,
+  freeBranchName,
   deleteSession,
   removeWorktreeFully,
   retireSessionsInWorktree,
@@ -609,6 +610,12 @@ export function registerIpcHandlers(): void {
     triggerImmediateTick()
   })
 
+  // The composer's suggested branch, moved on to a free name when an earlier worktree has it.
+  ipcMain.handle('sessions:freeBranch', (_evt, projectId: unknown, branch: unknown) =>
+    typeof projectId === 'string' && typeof branch === 'string'
+      ? freeBranchName(projectId, branch)
+      : { branch: typeof branch === 'string' ? branch : '', takenBy: null }
+  )
   ipcMain.handle('sessions:create', async (_evt, input: CreateSessionInput) => {
     // A fork is only ever made from a stored session, by sessions:fork.
     return createSession({ ...input, fork: undefined })

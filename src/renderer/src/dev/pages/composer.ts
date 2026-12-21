@@ -443,6 +443,37 @@ export function resumeFromNewSessionBox(h: Harness): Section {
           'the box is cleared once it has gone',
           ($<HTMLTextAreaElement>('.home-composer-input')?.value ?? '') === ''
         )
+
+        // A suggested name (a ticket's) whose worktree is taken moves on to a free one.
+        window.dispatchEvent(
+          new CustomEvent('cr:dev-compose-seed', {
+            detail: { prompt: 'Seeded', branch: branchName, title: 'Seeded', jiraProject: '' }
+          })
+        )
+        await until(() => Boolean($('.home-branch-input')), 4000)
+        if (project && !/fixture/.test($('.home-project-chip')?.textContent ?? '')) {
+          await click($('.home-add-project-pill'))
+          await until(() => Boolean(byText('.home-composer-popover-item', project.name)))
+          await click(byText('.home-composer-popover-item', project.name))
+        }
+        const wt = byText('.home-composer .cr-segmented button', 'New worktree')
+        if (wt?.getAttribute('aria-selected') !== 'true') await click(wt)
+        await check(
+          'a suggested branch whose worktree is taken becomes the next free name, and says so',
+          await until(
+            () =>
+              $<HTMLInputElement>('.home-branch-input')?.value === `${branchName}-2` &&
+              ($('[data-composer-taken]')?.textContent ?? '').includes(branchName),
+            5000
+          ),
+          `${$<HTMLInputElement>('.home-branch-input')?.value} / ${$('[data-composer-taken]')?.textContent ?? 'no note'}`
+        )
+        await check(
+          'it still offers the earlier session',
+          Boolean(byText('[data-composer-taken] button', 'Resume that session'))
+        )
+        await key('Escape')
+        await until(() => !$('.home-branch-input'), 3000)
       } finally {
         if ($('.session-detail-header [aria-label^="Close tab"]'))
           await click($('.session-detail-header [aria-label^="Close tab"]'))

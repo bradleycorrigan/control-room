@@ -1002,6 +1002,17 @@ function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [reopenableKey, reopenClosedTab])
 
+  // Checks only: opens the New session sheet pre-filled, as a ticket's Start a session does.
+  useEffect(() => {
+    if (!window.api.isShotMode) return
+    const onSeed = (e: Event): void => {
+      setComposerSeed((e as CustomEvent<ComposerSeed>).detail)
+      setShowNewSessionForm(true)
+    }
+    window.addEventListener('cr:dev-compose-seed', onSeed)
+    return () => window.removeEventListener('cr:dev-compose-seed', onSeed)
+  }, [])
+
   // Dev-only: `npm run shot -- <screen> <theme>` drives this to reach a
   // screen without clicking through the app by hand. Outside a shot run this
   // returns at once: the dev:* handlers only exist in that run, so calling

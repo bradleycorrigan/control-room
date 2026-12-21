@@ -306,6 +306,11 @@ button.pr-card-ticket:hover {
 .session-pr-popover {
   width: 520px;
   max-width: 90vw;
+  padding: var(--space-12);
+}
+/* Room inside the popover: 20px to every edge, not the bare card's 4px. */
+.session-pr-popover .pr-card--bare {
+  padding: var(--space-8);
 }
 .pr-card:not(.pr-card--bare) {
   max-width: 560px;

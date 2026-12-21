@@ -247,6 +247,29 @@ export interface CreateSessionResult {
 }
 
 /** The most recent session that ran in this worktree and wasn't deleted. */
+/**
+ * A branch name whose worktree folder is free in this project: the name as
+ * given, else it with -2, -3… added. A name the composer suggests (from a
+ * ticket) used to fail at Start when an earlier session's worktree had it.
+ * `takenBy` is that earlier session, so you can still resume it instead.
+ */
+export function freeBranchName(
+  projectId: string,
+  branch: string
+): { branch: string; takenBy: string | null } {
+  const project = getState().projects.find((p) => p.id === projectId)
+  const name = branch.trim()
+  if (!project || !name) return { branch: name, takenBy: null }
+  const folder = (b: string): string => `${project.worktreeRoot}/${b.replaceAll('/', '-')}`
+  if (!existsSync(folder(name))) return { branch: name, takenBy: null }
+  const takenBy = sessionInWorktree(folder(name))?.id ?? null
+  for (let n = 2; n <= 50; n++) {
+    const next = `${name}-${n}`
+    if (!existsSync(folder(next))) return { branch: next, takenBy }
+  }
+  return { branch: name, takenBy }
+}
+
 export function sessionInWorktree(worktreePath: string): SessionRecord | null {
   return (
     getState()

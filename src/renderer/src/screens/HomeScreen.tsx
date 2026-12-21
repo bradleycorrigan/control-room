@@ -338,6 +338,11 @@ function Composer({
   // session, offered as the way on. Shown only while the same branch is typed.
   const [existing, setExisting] = useState<{ id: string; branch: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // A suggested branch name (from a ticket) whose worktree an earlier session
+  // has: the composer moves on to a free name and says which one was taken.
+  const [taken, setTaken] = useState<{ branch: string; free: string; id: string | null } | null>(
+    null
+  )
   const attach = useAttachments(setError)
   const attachments = attach.chips
 
@@ -434,6 +439,27 @@ function Composer({
   }, [])
 
   // Resume the earlier session in that worktree and hand it the message typed.
+  // The name the composer suggested, until you change it: only that one is ever
+  // moved on to a free name, never one you typed.
+  const suggested = useRef(initialBranch)
+  useEffect(() => {
+    const pid = selectedProject?.id
+    const name = suggested.current
+    if (!pid || pid === 'general' || !name || !effectiveWorktreeMode) return
+    let live = true
+    void window.api
+      .invoke<{ branch: string; takenBy: string | null }>('sessions:freeBranch', pid, name)
+      .then((r) => {
+        if (!live || r.branch === name) return
+        setBranch((now) => (now === name || now === suggested.current ? r.branch : now))
+        suggested.current = r.branch
+        setTaken({ branch: name, free: r.branch, id: r.takenBy })
+      })
+    return () => {
+      live = false
+    }
+  }, [selectedProject?.id, effectiveWorktreeMode])
+
   const continueExisting = async (id: string): Promise<void> => {
     setBusy(true)
     try {
@@ -988,6 +1014,23 @@ function Composer({
                 ? 'Your message goes to it once it’s ready.'
                 : 'Or pick a different branch name.'}
             </span>
+          </div>
+        )}
+        {!error && taken && effectiveWorktreeMode && branch === taken.free && (
+          <div className="home-composer-existing" data-composer-taken>
+            <span className="home-composer-existing-hint">
+              {`'${taken.branch}' already has a worktree, so this one is '${branch}'.`}
+            </span>
+            {taken.id && (
+              <Button
+                variant="outlined"
+                size="compact"
+                disabled={busy}
+                onClick={() => void continueExisting(taken.id as string)}
+              >
+                Resume that session
+              </Button>
+            )}
           </div>
         )}
         {notice && <p className="home-composer-notice">{notice}</p>}
