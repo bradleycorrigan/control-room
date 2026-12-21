@@ -1402,6 +1402,10 @@ export function sessionHeader(h: Harness): Section {
           /Expected string: "Order placed"/.test($('[data-pr-log]')?.textContent ?? ''),
           $('[data-pr-log]')?.textContent ?? 'no log'
         )
+        const fixRect = $('[data-pr-main="fix"]')?.getBoundingClientRect()
+        const pop = $<HTMLElement>('.session-pr-popover')
+        const pr = pop?.getBoundingClientRect()
+        const before = `fix button ${fixRect ? `${Math.round(fixRect.top)}-${Math.round(fixRect.bottom)} x${Math.round(fixRect.left)}` : 'missing'} of ${window.innerHeight}; popover ${pr ? `${Math.round(pr.top)}-${Math.round(pr.bottom)} x${Math.round(pr.left)}-${Math.round(pr.right)}` : 'none'} max ${pop?.style.maxHeight ?? '-'} client ${pop?.clientHeight} scroll ${pop?.scrollHeight} overflow ${pop ? getComputedStyle(pop).overflowY : '-'}`
         await click($('[data-pr-main="fix"]'))
         await until(() => Boolean($('[data-pr-draft] textarea')), 4000)
         const draftText = $<HTMLTextAreaElement>('[data-pr-draft] textarea')?.value ?? ''
@@ -1410,7 +1414,7 @@ export function sessionHeader(h: Harness): Section {
           /"e2e \(checkout\)" check failed on #42/.test(draftText) &&
             /Expected string: "Order placed"/.test(draftText) &&
             Boolean($('[data-pr-send]')),
-          draftText.slice(0, 200)
+          `${draftText.slice(0, 160)} | before: ${before}; card now ${$('[data-pr-card]') ? 'open' : 'closed'}`
         )
         // Sending types into the session's terminal, which the fixture's shell pane
         // would run as commands: the send itself is left to the user.

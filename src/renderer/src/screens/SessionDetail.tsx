@@ -1200,6 +1200,25 @@ export default function SessionDetail({
           aria-label="Pull request"
           className="session-pr-popover"
         >
+          {/* More than one: a tab each, so the others are always one click away. */}
+          {allPrs.length > 1 && (
+            <div className="session-pr-tabs" data-pr-tabs>
+              <SegmentedControl
+                aria-label="Pull requests"
+                options={allPrs.map(({ pr, target }) => ({
+                  value: target.kind === 'branch' ? 'branch' : pr.url,
+                  label: `#${pr.number}`
+                }))}
+                value={shipTarget.kind === 'branch' ? 'branch' : shipTarget.pr.url}
+                onChange={(v) => {
+                  const next = allPrs.find(({ pr, target }) =>
+                    target.kind === 'branch' ? v === 'branch' : pr.url === v
+                  )
+                  if (next) setShipTarget(next.target)
+                }}
+              />
+            </div>
+          )}
           {shipTarget.kind === 'linked' ? (
             <PrCard
               bare

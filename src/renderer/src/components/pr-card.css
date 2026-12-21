@@ -134,7 +134,8 @@
   opacity: 1;
 }
 .pr-card-check-name {
-  flex: 1;
+  /* The status and time stay beside the name, not out at the far edge. */
+  flex: 0 1 auto;
   min-width: 0;
 }
 .pr-card-check-word {
@@ -312,6 +313,10 @@ button.pr-card-ticket:hover {
 .session-pr-popover .pr-card--bare {
   padding: var(--space-8);
 }
+/* More than one pull request: a tab each, above the card. */
+.session-pr-tabs {
+  padding: var(--space-8) var(--space-8) var(--space-4);
+}
 .pr-card:not(.pr-card--bare) {
   max-width: 560px;
 }
@@ -327,8 +332,14 @@ button.pr-card-ticket:hover {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   column-gap: var(--space-8);
-  padding-block: var(--space-12);
-  border-top: 1px solid var(--border);
+  /* Each step is a box of its own, so a fact or a check never floats loose. */
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  /* A soft step down from the popover, not a black well. */
+  background: color-mix(in srgb, var(--bg-sunken) 40%, transparent);
+}
+.pr-card-step + .pr-card-step {
+  margin-top: var(--space-8);
 }
 .pr-card-step-main {
   display: flex;
@@ -400,4 +411,9 @@ button.pr-card-ticket:hover {
 }
 .pr-card-checks {
   align-self: stretch;
+}
+
+/* The "…" sits with the bordered buttons, so it has the same edge. */
+.pr-card-more-button {
+  border: 1px solid var(--border);
 }

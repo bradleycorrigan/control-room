@@ -110,8 +110,11 @@ export default function Popover({
     if (!anchor || !panel) return
 
     // Measure the panel at its natural size — a max-height left over from the
-    // last placement would otherwise make it look like it fits.
+    // last placement would otherwise make it look like it fits. Clearing it
+    // throws the panel's own scroll back to the top, so keep where it was.
+    const scrolled = panel.scrollTop
     panel.style.maxHeight = ''
+    if (scrolled > 0) requestAnimationFrame(() => (panel.scrollTop = scrolled))
     // Layout size, not the on-screen rect: the opening animation scales the
     // panel, and a scaled measurement would place it a few pixels off.
     const width = panel.offsetWidth
@@ -129,6 +132,9 @@ export default function Popover({
         EDGE_MARGIN,
         Math.min(r.top - 4, window.innerHeight - EDGE_MARGIN - Math.min(height, maxHeight))
       )
+      // Set here as well as through state: React skips an unchanged value, and
+      // the line above cleared it, so the panel ran on past the window's edge.
+      panel.style.maxHeight = `${maxHeight}px`
       setPos({ top, left: Math.max(left, EDGE_MARGIN), maxHeight, side: 'bottom' })
       return
     }
@@ -149,6 +155,7 @@ export default function Popover({
     const left = placement.endsWith('end') ? r.right - width : r.left
     const maxLeft = window.innerWidth - width - EDGE_MARGIN
 
+    panel.style.maxHeight = `${maxHeight}px`
     setPos({
       top: onBottom ? r.bottom + gap : r.top - gap - shown,
       left: maxLeft > EDGE_MARGIN ? Math.min(Math.max(left, EDGE_MARGIN), maxLeft) : EDGE_MARGIN,
@@ -245,13 +252,19 @@ export default function Popover({
       onClose()
     }
     // Capture, so a scroll in any container repositions rather than leaving
-    // the panel floating over unrelated content.
-    window.addEventListener('scroll', place, true)
+    // the panel floating over unrelated content. Not a scroll inside the panel
+    // itself: placing clears its max-height, which threw its own scroll back
+    // to the top, so a tall popover jumped under your pointer as you scrolled.
+    const onScroll = (e: Event): void => {
+      if (panelRef.current?.contains(e.target as Node)) return
+      place()
+    }
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', place)
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('pointerdown', onPointerDown, true)
     return () => {
-      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', place)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('pointerdown', onPointerDown, true)

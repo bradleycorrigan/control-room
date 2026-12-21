@@ -477,7 +477,12 @@ export default function PrCard({
                   {changeLine}
                 </span>
                 {onSeeChanges && (
-                  <Button variant="ghost" size="compact" data-pr-see-changes onClick={onSeeChanges}>
+                  <Button
+                    variant="outlined"
+                    size="compact"
+                    data-pr-see-changes
+                    onClick={onSeeChanges}
+                  >
                     See changes
                   </Button>
                 )}
@@ -612,7 +617,7 @@ export default function PrCard({
                             )}
                             {c.url && (
                               <Button
-                                variant="ghost"
+                                variant="outlined"
                                 size="compact"
                                 onClick={() => void openExternal(c.url!)}
                               >
@@ -654,14 +659,19 @@ export default function PrCard({
                 </Button>
               )}
               <Button
-                variant="ghost"
+                variant="outlined"
                 size="compact"
                 data-popover-initial={hasMain ? undefined : true}
                 onClick={() => void openExternal(pr.url)}
               >
                 Open on GitHub
               </Button>
-              <Button variant="ghost" size="compact" data-pr-slack onClick={() => void copySlack()}>
+              <Button
+                variant="outlined"
+                size="compact"
+                data-pr-slack
+                onClick={() => void copySlack()}
+              >
                 Copy Slack message
               </Button>
               {open && (
@@ -671,6 +681,7 @@ export default function PrCard({
                     label="More pull request actions"
                     size={28}
                     variant="ghost"
+                    className="pr-card-more-button"
                     onClick={() => setMoreOpen((v) => !v)}
                   />
                   <Popover
@@ -716,7 +727,7 @@ export default function PrCard({
                   onChange={(e) => setDraft(e.target.value)}
                 />
                 <div className="pr-card-draft-actions">
-                  <Button variant="ghost" size="compact" onClick={() => setDraft(null)}>
+                  <Button variant="outlined" size="compact" onClick={() => setDraft(null)}>
                     Cancel
                   </Button>
                   <Button
@@ -766,7 +777,7 @@ export default function PrCard({
                 )}
                 {canMove && (
                   <Button
-                    variant="ghost"
+                    variant="outlined"
                     size="compact"
                     data-pr-ticket-move
                     disabled={ticketBusy}
@@ -777,7 +788,7 @@ export default function PrCard({
                 )}
                 {open && (
                   <Button
-                    variant="ghost"
+                    variant="outlined"
                     size="compact"
                     data-pr-ticket-note
                     onClick={() => setNote(`PR ready for review: ${pr.url}`)}
@@ -797,7 +808,7 @@ export default function PrCard({
                     onChange={(e) => setNote(e.target.value)}
                   />
                   <div className="pr-card-draft-actions">
-                    <Button variant="ghost" size="compact" onClick={() => setNote(null)}>
+                    <Button variant="outlined" size="compact" onClick={() => setNote(null)}>
                       Cancel
                     </Button>
                     <Button

@@ -859,6 +859,23 @@ export function prOtherRepo(h: Harness): Section {
           $('[data-pr-main]')?.getAttribute('data-pr-main') === 'fix',
         conflictStatus
       )
+      // With two, the card has a tab each: the other is one click away.
+      const tabs = (): HTMLElement[] => $$<HTMLElement>('[data-pr-tabs] button')
+      await check(
+        'with two PRs the card has a tab for each',
+        tabs().length === 2 &&
+          /#7/.test(tabs()[0]?.textContent ?? '') &&
+          /#8/.test(tabs()[1]?.textContent ?? ''),
+        tabs()
+          .map((t) => t.textContent)
+          .join(' | ') || 'no tabs'
+      )
+      await click(tabs()[1])
+      await check(
+        'a tab switches the card to that PR',
+        await until(() => Boolean($('[data-pr-card="8"]')), 3000),
+        $('[data-pr-card]')?.getAttribute('data-pr-card') ?? 'no card'
+      )
       await key('Escape')
       await check('Escape closes the PR card', await until(() => !$('[data-pr-card]'), 2000))
       // Pages the agent published with the Artifact tool sit after the PRs;
