@@ -443,13 +443,35 @@ async function promptStillWaiting(paneId: string, text: string): Promise<boolean
   return /\[Pasted text/.test(typed) || (firstLine.length > 0 && typed.startsWith(firstLine))
 }
 
-export async function deliverPrompt(
+// One delivery at a time per terminal. A delivery pastes, waits, then presses
+// Enter; two at once (a note to the chief and your message) pasted into the
+// same input line and went as one message.
+const paneQueue = new Map<string, Promise<unknown>>()
+let bufferSeq = 0
+
+export function deliverPrompt(
+  paneId: string,
+  prompt: string
+): Promise<{ ok: boolean; error: string | null }> {
+  const before = paneQueue.get(paneId) ?? Promise.resolve()
+  const mine = before.then(
+    () => deliverNow(paneId, prompt),
+    () => deliverNow(paneId, prompt)
+  )
+  paneQueue.set(paneId, mine)
+  void mine.finally(() => {
+    if (paneQueue.get(paneId) === mine) paneQueue.delete(paneId)
+  })
+  return mine
+}
+
+async function deliverNow(
   paneId: string,
   prompt: string
 ): Promise<{ ok: boolean; error: string | null }> {
   const text = cleanPrompt(prompt)
   if (!text) return { ok: true, error: null }
-  const buffer = `cr-prompt-${Date.now()}`
+  const buffer = `cr-prompt-${Date.now()}-${++bufferSeq}`
   const set = await runTmux(['set-buffer', '-b', buffer, '--', text])
   if (set.code !== 0) {
     // No buffer to paste from: fall back to typing it.

@@ -6,6 +6,7 @@ import type { ReviewQueue } from '../state/useReviewQueue'
 import { OverflowMenu } from './SessionsScreen'
 import ChiefSidebar from './ChiefSidebar'
 import QueueView, { QueueHints } from './QueueView'
+import TicketDraftBox from '../components/TicketDraftBox'
 import { useChiefView, type ChiefViewMode } from '../state/chiefView'
 import { useHandled } from '../state/useHandled'
 import { dayKey } from '../../../main/days'
@@ -176,6 +177,7 @@ export default function ChiefScreen({
               working={status.working}
               startPrompt={null}
               richReplies
+              after={<TicketDraftBox />}
               empty={{
                 title: 'Ask the chief',
                 body: 'Ask about any session, or tell the chief what to watch.',

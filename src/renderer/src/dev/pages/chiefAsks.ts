@@ -323,6 +323,101 @@ export function chiefAsks(h: Harness): Section {
         })
       }
 
+      // Tickets in the chat: unsure of the project, the chief drafts and you check;
+      // made tickets show as one box; a ticket named in a reply is a rich chip.
+      {
+        const latestIs = async (words: string): Promise<boolean> => {
+          const last = JSON.parse(await lastUsers()) as string[]
+          return (last[last.length - 1] ?? '').startsWith(words.slice(0, 40))
+        }
+        const say = async (words: string): Promise<void> => {
+          for (let i = 0; i < 3; i++) {
+            await api.invoke('chief:ask', words)
+            if (
+              (await pollFor(() => latestIs(words), 6000)) &&
+              (await wait(1500), await latestIs(words))
+            )
+              return
+          }
+        }
+        await say('make tickets for box check one and box check two')
+        const unsure = await call('make_ticket', {
+          title: 'Box check one',
+          user_asked: 'make tickets for box check one and box check two'
+        })
+        await call('make_ticket', {
+          title: 'Box check two',
+          user_asked: 'make tickets for box check one and box check two'
+        })
+        await check(
+          'not sure of the project, the chief drafts instead of making it',
+          /draft they check in the chat/.test(unsure),
+          unsure.slice(0, 160)
+        )
+        await check(
+          'the chat shows one box to check both, with Make waiting for a project',
+          await until(
+            () =>
+              $$('[data-draft-row]').length === 2 &&
+              Boolean($<HTMLButtonElement>('[data-draft-make]')?.disabled),
+            6000
+          ),
+          `${$$('[data-draft-row]').length} rows`
+        )
+        const pick = $<HTMLSelectElement>('[data-draft-project]')
+        if (pick) {
+          pick.value = 'PROJ'
+          pick.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        await wait(200)
+        await click($('[data-draft-make]'))
+        await check(
+          'Make makes them, and the draft box goes',
+          await until(() => !$('[data-ticket-draft]'), 15000),
+          `${$$('[data-draft-row]').length} rows left`
+        )
+        const receiptRows = (): string[] =>
+          $$('[data-receipt-row]').map((r) => r.getAttribute('data-receipt-row') ?? '')
+        await check(
+          'the chat shows the made tickets in a receipt box',
+          await until(
+            () => Boolean($('[data-ticket-receipt]')) && receiptRows().length >= 1,
+            20000
+          ),
+          receiptRows().join(',')
+        )
+
+        await say('make a PROJ ticket called box check sure')
+        const sure = await call('make_ticket', {
+          title: 'Box check sure',
+          project: 'PROJ',
+          user_asked: 'make a PROJ ticket called box check sure'
+        })
+        await check(
+          'sure of the project, the chief makes it at once with no draft',
+          /Doing it now/.test(sure) && !$('[data-ticket-draft]'),
+          sure.slice(0, 160)
+        )
+
+        await say('what is the state of PROJ-101')
+        await until(() => Boolean($('[data-chief-ticket-chip="PROJ-101"]')), 8000)
+        const chip = $<HTMLElement>('[data-chief-ticket-chip="PROJ-101"]')
+        await check(
+          'a ticket in a reply is a chip with its key and what it is about',
+          Boolean(chip) &&
+            /PROJ-101/.test(chip?.textContent ?? '') &&
+            (chip?.textContent ?? '').length > 10,
+          chip?.textContent ?? 'no chip'
+        )
+        chip?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+        await check(
+          'hovering it shows its details and next steps',
+          await until(() => Boolean($('[data-ticket-card="PROJ-101"]')), 2000),
+          $('[data-ticket-card="PROJ-101"]')?.textContent?.slice(0, 120) ?? 'no card'
+        )
+        chip?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+      }
+
       if (made?.startedSessionId) await api.invoke('sessions:archive', made.startedSessionId)
       await api.invoke('dev:fake-claude', 'fixture-rec-working', false)
       await api.invoke('dev:proposals-reset')

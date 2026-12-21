@@ -94,3 +94,70 @@
   gap: var(--space-8);
   margin-top: var(--space-8);
 }
+
+/* A ticket chip: its key in mono, then what it is about; its card floats below. */
+.cr-ticket-chip-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+}
+.cr-chief-chip-key {
+  font-family: var(--font-mono);
+}
+.cr-ticket-hover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--layer-popover);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  width: 360px;
+  padding: var(--space-16);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  white-space: normal;
+  text-align: left;
+}
+.cr-ticket-hover-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-muted);
+}
+.cr-ticket-hover-key {
+  font-family: var(--font-mono);
+}
+.cr-ticket-hover-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.cr-ticket-hover-title {
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: 600;
+}
+.cr-ticket-hover-facts {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--space-4) var(--space-12);
+}
+.cr-ticket-hover-label {
+  color: var(--text-muted);
+}
+.cr-ticket-hover-error {
+  color: var(--status-error);
+}
+.cr-ticket-hover-actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.cr-ticket-hover-open {
+  margin-left: auto;
+}

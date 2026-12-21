@@ -30,6 +30,7 @@ import { startMcpServer, type McpServer, type McpTool } from './mcpHttp'
 import {
   addComment,
   assignIssue,
+  jiraStatus,
   assignablePeople,
   loadOneIssue,
   moveToSprint,
@@ -791,12 +792,14 @@ function all(): McpTool[] {
     },
     {
       name: 'make_ticket',
-      description: 'Propose a Jira ticket, optionally linked to a session.',
+      description:
+        'Make a Jira ticket, optionally linked to a session. Call it once per ticket. Pass project (a Jira key from the tickets tool, such as PROJ) when the user named it or it is plain from context. When you are not sure of the project, leave it out: the user then checks a draft in the chat (project, sprint, assignee, titles) and makes them from there.',
       inputSchema: obj(
         {
           user_asked: askedArg,
           title: { type: 'string' },
           description: { type: 'string' },
+          project: { type: 'string', description: 'The Jira project key, such as PROJ.' },
           session: sessionArg
         },
         ['title']
@@ -805,6 +808,10 @@ function all(): McpTool[] {
         const title = text(a.title, 120).trim()
         if (!title) throw new Error('Give the ticket a title.')
         const k = a.session ? resolve(a.session) : null
+        const projects = jiraStatus().projects
+        const named = text(a.project, 20).trim().toUpperCase()
+        // Sure of the project: it runs when asked. Not sure: it waits as a draft you check.
+        const sure = named !== '' && projects.includes(named)
         return propose(
           {
             action: 'ticket',
@@ -812,11 +819,17 @@ function all(): McpTool[] {
             sessionId: k?.record.id ?? null,
             title,
             dot: 'idle',
-            what: k ? `for ${k.record.title}` : 'a new ticket',
+            what: k ? `for ${k.record.title}` : sure ? `a new ${named} ticket` : 'a new ticket',
             payload: text(a.description, 2000).trim() || title,
-            reason: 'Drafted by the chief.'
+            reason: 'Drafted by the chief.',
+            ...(sure ? { jiraProject: named } : {})
           },
-          a
+          a,
+          sure
+            ? undefined
+            : named
+              ? `${named} is not one of their Jira projects, so it is a draft they check in the chat`
+              : 'no project was given, so it is a draft they check in the chat (project, sprint, assignee, titles)'
         )
       }
     },

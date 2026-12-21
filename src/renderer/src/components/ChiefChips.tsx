@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
+import TicketHoverCard from './TicketHoverCard'
 import { StatusDot } from './primitives'
 import { STATUS_WORDS } from '../lib/statusWords'
 import { relativeTime } from '../lib/format-time'
@@ -28,7 +30,19 @@ export function SessionChip({
   )
 }
 
-/** A ticket key from your board, with its status word. Opens the ticket's panel. */
+/** A ticket's title cut to a few words, so a chip names what it is about. */
+function shortTitle(summary: string, max = 28): string {
+  const t = summary.trim()
+  if (t.length <= max) return t
+  const cut = t.slice(0, max)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:-]+$/, '')}…`
+}
+
+/**
+ * A ticket from your board, by its key and what it is about. Hovering or
+ * focusing it shows its details and next steps; clicking opens its panel.
+ */
 export function TicketChip({
   ticket,
   onOpen
@@ -36,17 +50,50 @@ export function TicketChip({
   ticket: KnownTicket
   onOpen: () => void
 }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // A short wait both ways: passing over a chip doesn't flash a card, and the
+  // pointer can cross the gap into the card without it closing.
+  const later = (next: boolean, ms: number): void => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setOpen(next), ms)
+  }
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
   return (
-    <button
-      type="button"
-      className="cr-tag cr-chief-chip"
-      data-chief-ticket-chip={ticket.key}
-      title={`Open ${ticket.key}`}
-      onClick={onOpen}
+    <span
+      className="cr-ticket-chip-wrap"
+      onMouseEnter={() => later(true, 300)}
+      onMouseLeave={() => later(false, 150)}
+      onFocus={() => later(true, 0)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) later(false, 0)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation()
+          setOpen(false)
+        }
+      }}
     >
-      <span className="cr-chief-chip-name">{ticket.key}</span>
-      <span className="cr-chief-chip-word">{ticket.status.toLowerCase()}</span>
-    </button>
+      <button
+        type="button"
+        className="cr-tag cr-chief-chip"
+        data-chief-ticket-chip={ticket.key}
+        aria-expanded={open}
+        onClick={onOpen}
+      >
+        <span className="cr-chief-chip-name cr-chief-chip-key">{ticket.key}</span>
+        <span className="cr-chief-chip-word">
+          {ticket.summary ? shortTitle(ticket.summary) : ticket.status.toLowerCase()}
+        </span>
+      </button>
+      {open && <TicketHoverCard ticket={ticket} onOpen={onOpen} />}
+    </span>
   )
 }
 

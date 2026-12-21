@@ -1378,3 +1378,169 @@
   justify-content: center;
   gap: var(--space-8);
 }
+
+/* ---- Tickets the chief made: one box, a row each ---- */
+.cr-receipt {
+  margin: var(--space-8) 0;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.cr-receipt-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+}
+.cr-receipt-title {
+  margin: 0;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: 600;
+}
+.cr-receipt-when {
+  font-family: var(--font-mono);
+  font-size: var(--text-meta-size);
+  color: var(--text-muted);
+}
+.cr-receipt-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--border);
+}
+.cr-receipt-open {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 120px 110px;
+  align-items: center;
+  gap: var(--space-16);
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-16);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body-size);
+  text-align: left;
+  cursor: pointer;
+}
+.cr-receipt-open:hover {
+  background: var(--surface-raised);
+}
+.cr-receipt-key {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--text-muted);
+}
+.cr-receipt-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cr-receipt-status,
+.cr-receipt-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-caption-size);
+  color: var(--text-muted);
+}
+.cr-receipt-who {
+  justify-content: flex-end;
+}
+/* A row's own action shows on hover and focus, over its assignee. */
+.cr-receipt-row-action {
+  position: absolute;
+  right: var(--space-16);
+  opacity: 0;
+}
+.cr-receipt-row:hover .cr-receipt-row-action,
+.cr-receipt-row-action:focus-visible {
+  opacity: 1;
+}
+.cr-receipt-error {
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  color: var(--status-error);
+  font-size: var(--text-caption-size);
+}
+.cr-receipt-foot {
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-top: 1px solid var(--border);
+}
+
+/* ---- Tickets the chief drafted but wasn't sure of: check, then make ---- */
+.cr-draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  margin: var(--space-8) 0;
+  padding: var(--space-16);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.cr-draft-title {
+  margin: 0;
+  font-size: var(--text-heading-size);
+  line-height: var(--text-heading-line);
+  font-weight: 600;
+}
+.cr-draft-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.cr-draft-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  height: 32px;
+  padding: 0 var(--space-4) 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-label-size);
+  color: var(--text-muted);
+}
+.cr-draft-field select {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+}
+.cr-draft-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.cr-draft-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.cr-draft-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body-size);
+}
+.cr-draft-error {
+  margin: 0;
+  color: var(--status-error);
+  font-size: var(--text-caption-size);
+}
+.cr-draft-actions {
+  display: flex;
+  gap: var(--space-8);
+}

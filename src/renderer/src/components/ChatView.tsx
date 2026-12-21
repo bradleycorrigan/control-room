@@ -66,6 +66,8 @@ interface Props {
    * tickets, files and offered choices as parts. For the chief's own chat.
    */
   richReplies?: boolean
+  /** Something of the page's own, after the last message: the chief's ticket drafts. */
+  after?: React.ReactNode
   /** Show the transcript only: no message box, nothing is sent. */
   readOnly?: boolean
   /** Forks the session from one of Claude's replies (its transcript uuid). Left out where it can't fork. */
@@ -223,7 +225,12 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
     } else if (item.kind === 'compacted' || item.kind === 'app') {
       // The work before a summary (or an app note) belongs to the turn before it.
       flush(false)
-      out.push(item)
+      const last = out[out.length - 1]
+      // Notes that arrive one after another read as one: tickets made one by
+      // one share a single box.
+      if (item.kind === 'app' && last?.kind === 'app' && !last.more && !item.more)
+        out[out.length - 1] = { ...last, lines: [...last.lines, ...item.lines] }
+      else out.push(item)
     } else turn.push(item)
   }
   flush(true)
@@ -266,6 +273,7 @@ export default function ChatView({
   empty,
   readOnly = false,
   richReplies = false,
+  after,
   onFork,
   onShowTerminal,
   files,
@@ -610,6 +618,7 @@ export default function ChatView({
               }}
             />
           ))}
+          {after}
           {mine.map((p) => (
             <PromptCard key={p.id} prompt={p} />
           ))}

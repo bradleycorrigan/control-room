@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import type { AppNoteLine } from '../../../main/exec/chatTranscript'
 import { relativeTime } from '../lib/format-time'
+import TicketReceipt, { type MadeTicket } from './TicketReceipt'
+
+/** The line the app writes when a ticket card ran: "Made PROJ-101: its title". */
+const MADE = /^Made ([A-Z][A-Z0-9]+-\d+): (.+)$/
 
 /** Asks App to open a session in a tab (handled in useAppWindowEvents). */
 function openSession(sessionId: string): void {
@@ -23,9 +27,18 @@ export default function AppNoteRow({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const when = at ? relativeTime(Date.parse(at)) : ''
+  // "Made PROJ-101: its title" lines are tickets the chief made: one box for them.
+  const made: MadeTicket[] = []
+  const rest = lines.filter((l) => {
+    const m = MADE.exec(l.text)
+    if (m) made.push({ key: m[1], title: m[2] })
+    return !m
+  })
+  if (made.length > 0 && rest.length === 0 && !more) return <TicketReceipt made={made} at={at} />
   return (
     <div className="cr-chat-app" data-app-note>
-      {lines.map((l, i) => {
+      {made.length > 0 && <TicketReceipt made={made} at={at} />}
+      {rest.map((l, i) => {
         const inner = (
           <>
             <span className="cr-chat-app-mark" aria-hidden="true" />

@@ -22,21 +22,39 @@ export interface KnownTicket {
   key: string
   status: string
   category: string
+  summary: string
+  project: string
+  assignee: string | null
+  assignedToMe: boolean
+  sprint: string | null
+  priority: string | null
 }
 
 export interface ChiefKnown {
   prs: KnownPr[]
   tickets: Map<string, KnownTicket>
   projects: Project[]
+  /** The board's running sprint, for "add to the sprint". */
+  activeSprint: { id: number; name: string } | null
 }
 
-const EMPTY: ChiefKnown = { prs: [], tickets: new Map(), projects: [] }
+const EMPTY: ChiefKnown = { prs: [], tickets: new Map(), projects: [], activeSprint: null }
 const MAX_AGE_MS = 60_000
 
 let current: ChiefKnown = EMPTY
 let loadedAt = 0
 let inflight: Promise<void> | null = null
 let signature = ''
+let lastSessions: LiveSession[] = []
+
+/** Reads the board again now: after a ticket changes here, so every chip and box shows it. */
+export function refreshChiefKnown(): Promise<void> {
+  if (inflight) return inflight
+  inflight = load(lastSessions).finally(() => {
+    inflight = null
+  })
+  return inflight
+}
 const listeners = new Set<(k: ChiefKnown) => void>()
 
 async function load(sessions: LiveSession[]): Promise<void> {
@@ -89,9 +107,25 @@ async function load(sessions: LiveSession[]): Promise<void> {
   const board = await loadJiraBoard().catch(() => null)
   if (board && board.ok) {
     for (const i of board.value.issues)
-      tickets.set(i.key.toUpperCase(), { key: i.key, status: i.status, category: i.statusCategory })
+      tickets.set(i.key.toUpperCase(), {
+        key: i.key,
+        status: i.status,
+        category: i.statusCategory,
+        summary: i.summary,
+        project: i.project,
+        assignee: i.assignee,
+        assignedToMe: i.assignedToMe,
+        sprint: i.sprint?.name ?? null,
+        priority: i.priority
+      })
   }
-  current = { prs, tickets, projects }
+  const active = board && board.ok ? board.value.sprints.find((s) => s.state === 'active') : null
+  current = {
+    prs,
+    tickets,
+    projects,
+    activeSprint: active ? { id: active.id, name: active.name } : null
+  }
   loadedAt = Date.now()
   listeners.forEach((l) => l(current))
 }
@@ -105,6 +139,7 @@ export function useChiefKnown(sessions: LiveSession[]): ChiefKnown {
   const [known, setKnown] = useState(current)
   const sig = sessions.map((s) => s.record?.id ?? '').join(',')
   useEffect(() => {
+    lastSessions = sessions
     listeners.add(setKnown)
     const stale = Date.now() - loadedAt > MAX_AGE_MS || sig !== signature
     if (stale && !inflight && sessions.length > 0) {

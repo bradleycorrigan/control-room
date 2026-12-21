@@ -194,6 +194,9 @@ function clean(raw: unknown, now: number): ProposalCandidate | null {
     createdAt: typeof c.createdAt === 'number' ? Math.min(c.createdAt, now) : now,
     ...(c.manual ? { manual: true } : {}),
     ...(c.reportBack === true ? { reportBack: true } : {}),
+    ...(typeof c.jiraProject === 'string' && /^[A-Z][A-Z0-9]{0,19}$/.test(c.jiraProject)
+      ? { jiraProject: c.jiraProject }
+      : {}),
     ...(c.inBrief ? { inBrief: true } : {})
   }
 }

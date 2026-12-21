@@ -90,6 +90,8 @@ export interface Proposal {
   byChief?: boolean
   /** Start: the user wants to hear back, so the new session is watched once it exists. */
   reportBack?: boolean
+  /** Ticket: the Jira project the chief chose. Unset when it wasn't sure, and you pick it in the draft. */
+  jiraProject?: string
   /** The user asked the chief for this in chat, so the app runs it without a tap. */
   asked?: boolean
   /** The app has taken an asked proposal to run, so no second window runs it again. */

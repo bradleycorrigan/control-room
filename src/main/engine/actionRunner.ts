@@ -29,8 +29,18 @@ import { createIssue, issueTypes, jiraStatus, linkSessionToTicket, loadBoard } f
 
 /** What the renderer can add to a run: choices only a screen holds. */
 export interface RunHints {
-  /** The New ticket form's remembered project and type. */
-  ticket?: { project?: string; typeId?: string }
+  /**
+   * The New ticket form's remembered project and type; or, from the chat's
+   * draft box (`draft`), the project, title, sprint and assignee you picked.
+   */
+  ticket?: {
+    project?: string
+    typeId?: string
+    draft?: boolean
+    title?: string
+    sprintId?: number | null
+    assignToMe?: boolean
+  }
   /** Clean-up: the choice made in the dialog, or the line to show when it was declined. */
   cleanup?: { choice?: 'aside' | 'discard' | 'force'; declined?: string }
 }
@@ -66,7 +76,15 @@ function hintsOf(raw: unknown): RunHints {
   if (h.ticket && typeof h.ticket === 'object')
     out.ticket = {
       ...(isStr(h.ticket.project) ? { project: h.ticket.project } : {}),
-      ...(isStr(h.ticket.typeId) ? { typeId: h.ticket.typeId } : {})
+      ...(isStr(h.ticket.typeId) ? { typeId: h.ticket.typeId } : {}),
+      ...(h.ticket.draft === true ? { draft: true } : {}),
+      ...(isStr(h.ticket.title) && h.ticket.title.trim()
+        ? { title: h.ticket.title.trim().slice(0, 250) }
+        : {}),
+      ...(typeof h.ticket.sprintId === 'number' || h.ticket.sprintId === null
+        ? { sprintId: h.ticket.sprintId }
+        : {}),
+      ...(typeof h.ticket.assignToMe === 'boolean' ? { assignToMe: h.ticket.assignToMe } : {})
     }
   if (h.cleanup && typeof h.cleanup === 'object')
     out.cleanup = {
@@ -135,7 +153,11 @@ async function runClose(p: Proposal, actor: EventActor): Promise<Done> {
 async function runTicket(p: Proposal, hints: RunHints): Promise<Done> {
   const status = jiraStatus()
   if (!status.configured) return { ok: false, result: 'Jira is not set up.' }
-  const wanted = hints.ticket?.project ?? ''
+  // Your pick in the draft box wins; then the project the chief chose; then the form's last one.
+  const t = hints.ticket
+  const wanted = (t?.draft ? t.project : (p.jiraProject ?? t?.project)) ?? ''
+  if (t?.draft && !status.projects.includes(wanted))
+    return { ok: false, result: 'Choose a project first.' }
   const project = status.projects.includes(wanted) ? wanted : status.projects[0]
   if (!project) return { ok: false, result: 'No Jira project to make it in.' }
   const [types, board] = await Promise.all([issueTypes(project), loadBoard()])
@@ -150,13 +172,13 @@ async function runTicket(p: Proposal, hints: RunHints): Promise<Done> {
   const made = await createIssue({
     project,
     issueTypeId: type.id,
-    summary: p.title,
+    summary: t?.draft && t.title ? t.title : p.title,
     descriptionWiki: p.payload,
     priority: priorities.includes('Medium') ? 'Medium' : (priorities[0] ?? null),
     parentKey: null,
     labels: [],
-    sprintId: null,
-    assignToMe: true,
+    sprintId: t?.draft ? (t.sprintId ?? null) : null,
+    assignToMe: t?.draft ? t.assignToMe !== false : true,
     estimate: null
   })
   if (!made.ok) return { ok: false, result: made.error }
