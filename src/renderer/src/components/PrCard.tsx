@@ -494,7 +494,49 @@ export default function PrCard({
         <li className="pr-card-step" data-pr-step="pr">
           <StepBadge n={changeLine ? 2 : 1} done={prDone} />
           <div className="pr-card-step-main">
-            <h3 className="pr-card-step-title">Pull request</h3>
+            <div className="pr-card-step-head">
+              <h3 className="pr-card-step-title">Pull request</h3>
+              {open && (
+                <div ref={moreRef} className="pr-card-more">
+                  <IconButton
+                    icon="MoreHorizontal"
+                    label="More pull request actions"
+                    size={24}
+                    variant="ghost"
+                    onClick={() => setMoreOpen((v) => !v)}
+                  />
+                  <Popover
+                    open={moreOpen}
+                    onClose={() => setMoreOpen(false)}
+                    anchorRef={moreRef}
+                    placement="bottom-end"
+                    aria-label="Pull request actions"
+                  >
+                    <MenuItems
+                      onPicked={() => setMoreOpen(false)}
+                      items={[
+                        ...(isDraft
+                          ? []
+                          : [
+                              {
+                                label: 'Convert to draft',
+                                icon: 'FilePen' as const,
+                                onClick: () => void finish('draft')
+                              }
+                            ]),
+                        {
+                          label: 'Close pull request',
+                          icon: 'CircleX' as const,
+                          danger: true,
+                          group: 'end',
+                          onClick: () => void finish('close')
+                        }
+                      ]}
+                    />
+                  </Popover>
+                </div>
+              )}
+            </div>
             {open && (
               <div className="pr-card-status" data-pr-status>
                 {!snap.loaded && !chips && <Skeleton shape="row" height={18} width={220} />}
@@ -674,47 +716,6 @@ export default function PrCard({
               >
                 Copy Slack message
               </Button>
-              {open && (
-                <div ref={moreRef} className="pr-card-more">
-                  <IconButton
-                    icon="MoreHorizontal"
-                    label="More pull request actions"
-                    size={28}
-                    variant="ghost"
-                    className="pr-card-more-button"
-                    onClick={() => setMoreOpen((v) => !v)}
-                  />
-                  <Popover
-                    open={moreOpen}
-                    onClose={() => setMoreOpen(false)}
-                    anchorRef={moreRef}
-                    placement="bottom-end"
-                    aria-label="Pull request actions"
-                  >
-                    <MenuItems
-                      onPicked={() => setMoreOpen(false)}
-                      items={[
-                        ...(isDraft
-                          ? []
-                          : [
-                              {
-                                label: 'Convert to draft',
-                                icon: 'FilePen' as const,
-                                onClick: () => void finish('draft')
-                              }
-                            ]),
-                        {
-                          label: 'Close pull request',
-                          icon: 'CircleX' as const,
-                          danger: true,
-                          group: 'end',
-                          onClick: () => void finish('close')
-                        }
-                      ]}
-                    />
-                  </Popover>
-                </div>
-              )}
             </div>
             {draft !== null && (
               <div className="pr-card-draft" data-pr-draft>

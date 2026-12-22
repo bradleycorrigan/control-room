@@ -1,7 +1,7 @@
 // A finished cycle in numbers and in words. Pure, so
 // scripts/verify-pure-logic.ts can check it.
 
-import { spanText } from './cycleTimeline'
+import { spentText } from './cycleWork'
 
 export interface RecapTicket {
   key: string
@@ -18,8 +18,8 @@ export interface Recap {
   finished: RecapTicket[]
   carrying: RecapTicket[]
   withSession: number
-  /** The middle time from starting a ticket to finishing it; null when Jira's history doesn't say. */
-  typicalMs: number | null
+  /** The middle count of working days from starting a ticket to finishing it; null when Jira's history doesn't say. */
+  typicalDays: number | null
   /** Most finished first. */
   people: { name: string | null; count: number }[]
 }
@@ -46,7 +46,7 @@ export function buildRecap(input: {
     finished,
     carrying: input.tickets.filter((t) => t.statusCategory !== 'done'),
     withSession: finished.filter((t) => input.hasSession(t.key)).length,
-    typicalMs:
+    typicalDays:
       times.length === 0 ? null : times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2,
     people: [...counts]
       .map(([name, count]) => ({ name, count }))
@@ -77,7 +77,7 @@ export function recapForSlack(r: Recap): string {
   const line = (t: RecapTicket): string => `• ${t.key} ${t.summary}`
   return [
     `*${r.name}*: ${r.finished.length} of ${total} finished${r.dates ? `, ${r.dates}` : ''}`,
-    ...(r.typicalMs !== null ? [`Typical time to finish: ${spanText(r.typicalMs)}`] : []),
+    ...(r.typicalDays !== null ? [`Typical time to finish: ${spentText(r.typicalDays)}`] : []),
     ...(r.finished.length ? ['', '*Finished*', ...r.finished.map(line)] : []),
     ...(r.carrying.length ? ['', '*Carrying over*', ...r.carrying.map(line)] : [])
   ].join('\n')

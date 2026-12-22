@@ -492,7 +492,7 @@ export function backlog(h: Harness): Section {
         const age = here?.textContent?.trim() ?? ''
         await check(
           'the status bar under the title marks where the ticket is and for how long',
-          /(so far|ago|now)$/i.test(age) &&
+          /(\dh|days?|ago|now)$/i.test(age) &&
             $$('.backlog-drawer .ticket-path-step').length >= 3 &&
             !$('.backlog-drawer-crumbs .backlog-age'),
           age || 'no current step'

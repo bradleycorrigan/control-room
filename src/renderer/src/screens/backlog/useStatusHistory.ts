@@ -6,6 +6,8 @@ export interface StatusHistory {
   /** Each ticket's status changes; undefined for one Jira hasn't answered for. */
   movesFor: (key: string) => StatusMove[] | undefined
   loading: boolean
+  /** Nothing has come back yet. */
+  first: boolean
   error: string | null
 }
 
@@ -46,6 +48,7 @@ export function useStatusHistory(
   return {
     movesFor: (key) => state.moves[key],
     loading: Boolean(ask) && state.ask !== ask,
+    first: Boolean(ask) && state.ask === '',
     error: state.error
   }
 }

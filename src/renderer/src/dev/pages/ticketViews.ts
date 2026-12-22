@@ -77,26 +77,67 @@ export function ticketViews(h: Harness): Section {
       // ---- The Cycle view ----
       await click($('[aria-label="Cycle view"]'))
       await until(() => $$('.cycle-lane--ticket').length > 0, 3000)
-      const inCycle = before.issues.filter((i) => i.sprint?.id === 1)
+      const now = (await load()).issues
+      const inCycle = now.filter((i) => i.sprint?.id === 1)
+      const closedDone = $('[data-cycle-group="done"] .backlog-group-toggle')
+      if (closedDone) await click(closedDone)
       await check(
-        'the Cycle view has a lane per ticket in the cycle, with bars and a line for today',
+        'the Cycle view has a row per ticket in the cycle, with bars and how long a ticket usually takes',
         $$('.cycle-lane--ticket').length === inCycle.length &&
-          (await until(() => $$('.cycle-track .cycle-bar').length >= 3, 3000)) &&
-          Boolean($('.cycle-today-line')) &&
-          $$('.cycle-day--today').length === 1,
-        `${$$('.cycle-lane--ticket').length} lanes of ${inCycle.length}, ${$$('.cycle-track .cycle-bar').length} bars`
+          (await until(() => $$('.cycle-spent .cycle-bar').length >= 2, 3000)) &&
+          (await until(
+            () => /Usually \d+ days?/.test($('[data-cycle-usual]')?.textContent ?? ''),
+            3000
+          )),
+        `${$$('.cycle-lane--ticket').length} rows of ${inCycle.length}, ${$$('.cycle-spent .cycle-bar').length} bars, ${$('[data-cycle-usual]')?.textContent}`
       )
+      const groupOf = (k: string): string =>
+        $(`.cycle-lane--ticket[data-issue="${k}"]`)
+          ?.closest('[data-cycle-group]')
+          ?.getAttribute('data-cycle-group') ?? 'none'
       await check(
-        'a blocked ticket says since when',
-        await until(
-          () =>
-            /Blocked since \w{3} \d/.test(
-              $('.cycle-lane--ticket[data-issue="TEAM-201"]')?.textContent ?? ''
-            ),
-          3000
-        ),
-        $('.cycle-lane--ticket[data-issue="TEAM-201"]')?.textContent ?? 'no lane'
+        'a blocked ticket waits on others and says for how long',
+        groupOf('TEAM-201') === 'others' &&
+          /Blocked for (\d+ days?|under a day)/.test(
+            $('.cycle-lane--ticket[data-issue="TEAM-201"]')?.textContent ?? ''
+          ),
+        `${groupOf('TEAM-201')}: ${$('.cycle-lane--ticket[data-issue="TEAM-201"]')?.textContent ?? 'no row'}`
       )
+      await api.invoke('jira:link', 'fixture-rec-waiting', 'PROJ-101')
+      await api.invoke('jira:link', 'fixture-rec-ready', 'PROJ-102')
+      await ctx.goTo('home')
+      await wait(300)
+      await ctx.goTo('backlog')
+      await wait(600)
+      await click($('[aria-label="Cycle view"]'))
+      const rowText = (k: string): string =>
+        $(`.cycle-lane--ticket[data-issue="${k}"]`)?.textContent ?? 'no row'
+      await check(
+        'a waiting session or a failed check puts a ticket under Needs you, with the way in',
+        (await until(() => groupOf('PROJ-101') === 'you' && groupOf('PROJ-102') === 'you', 6000)) &&
+          /Open session/.test(rowText('PROJ-101')) &&
+          /1 check failed.*Open PR/.test(rowText('PROJ-102')),
+        `${groupOf('PROJ-101')}: ${rowText('PROJ-101')} | ${groupOf('PROJ-102')}: ${rowText('PROJ-102')}`
+      )
+      await api.invoke('jira:link', 'fixture-rec-waiting', null)
+      await api.invoke('jira:link', 'fixture-rec-ready', null)
+      await ctx.goTo('home')
+      await wait(300)
+      await ctx.goTo('backlog')
+      await wait(600)
+      await click($('[aria-label="Cycle view"]'))
+      await until(() => groupOf('PROJ-102') !== 'you' && groupOf('PROJ-102') !== 'none', 4000)
+      const figures = $('.cycle-facts')?.textContent ?? ''
+      await click(byText('.backlog-sidebar button', 'Unassigned'))
+      await wait(400)
+      await check(
+        'the figures at the top follow the filter',
+        ($('.cycle-facts')?.textContent ?? '') !== figures &&
+          ($('.cycle-facts')?.textContent ?? '').includes(`of ${$$('.cycle-lane--ticket').length}`),
+        `${figures} | ${$('.cycle-facts')?.textContent ?? ''}`
+      )
+      await click(byText('.backlog-sidebar button', 'Everyone'))
+      await wait(400)
       await click($('.cycle-lane--ticket[data-issue="PROJ-102"] .cycle-lane-title'))
       await check(
         'a click on a lane opens its ticket',
@@ -105,8 +146,70 @@ export function ticketViews(h: Harness): Section {
           2000
         )
       )
+
+      // ---- Changing status with the ticket open: nothing jumps ----
+      const first = await statusOf('PROJ-102')
+      const widths = (): string =>
+        $$('.ticket-path-step')
+          .map((el) => Math.round(el.getBoundingClientRect().width))
+          .join(',')
+      const top = (sel: string): number => Math.round($(sel)?.getBoundingClientRect().top ?? -1)
+      const cycleRow = '.cycle-lane--ticket[data-issue="PROJ-102"]'
+      const step = (name: string): HTMLElement | undefined =>
+        $$<HTMLElement>('button.ticket-path-step').find((el) => el.textContent?.startsWith(name))
+      const was0 = { widths: widths(), top: top(cycleRow), group: groupOf('PROJ-102') }
+      const to = first === 'In Progress' ? 'To Do' : 'In Progress'
+      await click(step(to))
+      await until(() => ($('.ticket-path [aria-current]')?.textContent ?? '').startsWith(to), 2000)
+      await wait(400)
+      await check(
+        'a status change keeps every step the same width and the row where it was',
+        new Set(
+          widths()
+            .split(',')
+            .map((w) => Math.round(Number(w) / 2))
+        ).size === 1 &&
+          widths() === was0.widths &&
+          top(cycleRow) === was0.top &&
+          (await statusOf('PROJ-102')) === to,
+        `${was0.widths} at ${was0.top}, then ${widths()} at ${top(cycleRow)}, ${await statusOf('PROJ-102')}`
+      )
       await key('Escape')
       await until(() => !$('.backlog-drawer'), 2000)
+      await check(
+        'and it moves to its new group when the ticket closes',
+        await until(() => groupOf('PROJ-102') !== was0.group, 2000),
+        `${was0.group}, then ${groupOf('PROJ-102')}`
+      )
+      await api.invoke('jira:move', 'PROJ-102', first)
+      await refreshTickets()
+
+      // The list does the same.
+      await click($('[aria-label="List view"]'))
+      await until(() => Boolean(row('PROJ-102')), 2000)
+      await click(row('PROJ-102'))
+      await until(() => $$('.ticket-path-step').length > 0, 2000)
+      const lane = (): string =>
+        row('PROJ-102')?.closest('[data-lane]')?.getAttribute('data-lane') ?? 'none'
+      const from = { lane: lane(), top: Math.round(row('PROJ-102')!.getBoundingClientRect().top) }
+      await click(step(to))
+      await until(() => ($('.ticket-path [aria-current]')?.textContent ?? '').startsWith(to), 2000)
+      await wait(400)
+      const during = {
+        lane: lane(),
+        top: Math.round(row('PROJ-102')?.getBoundingClientRect().top ?? -1)
+      }
+      await key('Escape')
+      await until(() => !$('.backlog-drawer'), 2000)
+      await check(
+        'the list holds the row still too, then moves it when the ticket closes',
+        during.lane === from.lane &&
+          during.top === from.top &&
+          (await until(() => lane() !== from.lane, 2000)),
+        `${JSON.stringify(from)}, open ${JSON.stringify(during)}, closed ${lane()}`
+      )
+      await api.invoke('jira:move', 'PROJ-102', first)
+      await refreshTickets()
 
       // ---- A small window, with a real number of tickets ----
       await click($('[aria-label="List view"]'))
@@ -174,6 +277,12 @@ export function ticketViews(h: Harness): Section {
           2000
         ),
         recap()
+      )
+      await click(byText('[data-cycle-recap] button', 'Day by day'))
+      await check(
+        'the recap opens the cycle day by day',
+        await until(() => $$('[data-calendar-issue] .cycle-bar').length >= 2, 2000),
+        `${$$('[data-calendar-issue]').length} rows`
       )
       await key('Escape')
       await until(() => !$('[data-cycle-recap]'), 2000)

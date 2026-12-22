@@ -69,6 +69,16 @@ import {
   timelineBars
 } from '../src/renderer/src/screens/backlog/cycleTimeline'
 import {
+  barScale,
+  cycleGroupOf,
+  daysText,
+  daysWorked,
+  heldPlaces,
+  usualDays,
+  weekdaysBetween,
+  workStretches
+} from '../src/renderer/src/screens/backlog/cycleWork'
+import {
   buildRecap,
   recapForSlack,
   type RecapTicket
@@ -1100,10 +1110,7 @@ check(
     periods.map((p) => p.status).join() === 'To Do,In Progress,Done' && periods[2].to === null,
     JSON.stringify(periods)
   )
-  check(
-    'time to finish runs from the first work',
-    timeToFinish(periods, category) === 2 * 86_400_000
-  )
+  check('time to finish runs from the first work', timeToFinish(periods, category) === 2)
   const days = cycleDays(at(14), at(25), at(18))
   check('cycle days leave out weekends', days.length === 10, String(days.length))
   check(
@@ -1164,10 +1171,76 @@ check(
     recap.finished.length === 2 &&
       recap.carrying.length === 1 &&
       recap.withSession === 1 &&
-      recap.typicalMs === null &&
+      recap.typicalDays === null &&
       recap.people[0].name === 'Sam' &&
       recap.dates === '14 to 25 December',
     JSON.stringify(recap)
+  )
+  check(
+    'working days leave out the weekend',
+    Math.abs(weekdaysBetween(at(18), at(21)) - 1) < 1e-9 &&
+      weekdaysBetween(at(19, 0), at(20, 23)) === 0,
+    String(weekdaysBetween(at(18), at(21)))
+  )
+  const spent = workStretches(
+    [
+      { status: 'To Do', from: at(7), to: at(8) },
+      { status: 'In Progress', from: at(8), to: at(9) },
+      { status: 'Blocked', from: at(9), to: at(11) },
+      { status: 'In Progress', from: at(11), to: null }
+    ],
+    category,
+    at(15)
+  )
+  check(
+    'time spent starts when work does, and keeps blocked time apart',
+    spent.map((s) => `${s.kind} ${Math.round(s.days)}`).join() ===
+      'progress 1,blocked 2,progress 2' && Math.round(daysWorked(spent)) === 5,
+    JSON.stringify(spent)
+  )
+  check(
+    'usual time: the middle one, and nothing under ten finished tickets',
+    usualDays([1, 2, 3, 4, 5, 6, 7, 8, 9]) === null &&
+      usualDays([1, 2, 3, 4, 5, 6, 7, 8, 9, 30]) === 5.5
+  )
+  check(
+    'one very old ticket does not flatten every other bar',
+    barScale([2, 90], 4) === 16 && barScale([2, 9], 4) === 9 && barScale([], null) === 5
+  )
+  check('days are said whole', [0.2, 0.8, 3.6].map(daysText).join() === 'under a day,1 day,4 days')
+  const whose = (
+    kind: Parameters<typeof cycleGroupOf>[0]['kind'],
+    session: string | null = null,
+    prNeedsYou = false
+  ): string => cycleGroupOf({ kind, session, prNeedsYou })
+  check(
+    'whose move: yours when a session or pull request waits on you, others when in review or blocked',
+    [
+      whose('progress', 'needs_attention'),
+      whose('review', null, true),
+      whose('review', 'ready'),
+      whose('blocked'),
+      whose('progress', 'ready'),
+      whose('progress', 'working'),
+      whose('progress'),
+      whose('todo'),
+      whose('done', 'needs_attention')
+    ].join() === 'you,you,others,others,you,moving,moving,todo,done'
+  )
+  check(
+    'held places: a ticket that changed group stays put, a new one joins its own, a gone one leaves',
+    JSON.stringify(
+      heldPlaces(
+        [
+          { id: 'moving', keys: ['A', 'B', 'C'] },
+          { id: 'done', keys: [] }
+        ],
+        [
+          { id: 'moving', keys: ['D', 'A'] },
+          { id: 'done', keys: ['B'] }
+        ]
+      ).map((g) => g.keys)
+    ) === '[["A","B","D"],[]]'
   )
   const slack = recapForSlack(recap)
   check(

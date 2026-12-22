@@ -1385,7 +1385,8 @@ export function registerShotScreens(deps: ShotDeps): void {
     ['backlog-small', 'List']
   ] as const) {
     registerShotScreen(name, async () => {
-      await window.api.invoke('sessions:rename', 'fixture-rec-waiting', 'PROJ-102 Review tests')
+      await window.api.invoke('jira:link', 'fixture-rec-waiting', 'PROJ-102')
+      await window.api.invoke('jira:link', 'fixture-rec-ready', 'TEAM-201')
       if (name === 'backlog-small')
         await window.api.invoke('dev:window-size', { width: 900, height: 700 })
       await fullTickets(view, 6)
@@ -1412,6 +1413,16 @@ export function registerShotScreens(deps: ShotDeps): void {
     setView('backlog')
     await new Promise((r) => setTimeout(r, 1200))
     document.querySelector<HTMLElement>('[data-cycle-clear] button')?.click()
+    await new Promise((r) => setTimeout(r, 900))
+    document.querySelector<HTMLElement>('.cycle-recap-toggle')?.click()
+    await new Promise((r) => setTimeout(r, 300))
+  })
+  // The Cycle view beside an open ticket.
+  registerShotScreen('backlog-cycle-open', async () => {
+    await window.api.invoke('jira:link', 'fixture-rec-waiting', 'PROJ-102')
+    await window.api.invoke('jira:link', 'fixture-rec-ready', 'TEAM-201')
+    await fullTickets('Cycle', 6)
+    document.querySelector<HTMLElement>('.cycle-lane--ticket .cycle-lane-title')?.click()
     await new Promise((r) => setTimeout(r, 900))
   })
   registerShotScreen('backlog-drawer', async () => {

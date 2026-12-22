@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Button, Modal } from '../../components/primitives'
+import { Button, Icon, Modal } from '../../components/primitives'
 import type { JiraIssue, JiraSprint } from '../../api'
 import { Avatar, StatusGlyph } from '../backlogGlyphs'
 import { burnup, burnupPoints } from './burnup'
+import { CycleCalendar } from './CycleCalendar'
 import { Figure } from './CycleView'
-import { spanText, statusPeriods, timeToFinish } from './cycleTimeline'
+import { statusPeriods, timeToFinish } from './cycleTimeline'
+import { spentText } from './cycleWork'
 import { buildRecap, recapForSlack } from './recap'
 import { useStatusHistory } from './useStatusHistory'
 
@@ -36,6 +38,7 @@ export function CycleRecap({
 }): React.JSX.Element {
   const [now] = useState(() => Date.now())
   const history = useStatusHistory(tickets)
+  const [calendar, setCalendar] = useState(false)
   const recap = buildRecap({
     name: cycle.name,
     startDate: cycle.startDate,
@@ -78,8 +81,8 @@ export function CycleRecap({
           {recap.withSession > 0 && (
             <Figure value={String(recap.withSession)} label="had a session" />
           )}
-          {recap.typicalMs !== null && (
-            <Figure value={spanText(recap.typicalMs)} label="typical time to finish" />
+          {recap.typicalDays !== null && (
+            <Figure value={spentText(recap.typicalDays)} label="typical time to finish" />
           )}
         </div>
         {line && (
@@ -93,6 +96,28 @@ export function CycleRecap({
             <line x1={0} y1={1} x2={600} y2={1} />
             <polyline points={burnupPoints(line, 600, 118)} />
           </svg>
+        )}
+        {line && (
+          <section>
+            <button
+              type="button"
+              className="cycle-recap-toggle"
+              aria-expanded={calendar}
+              onClick={() => setCalendar((v) => !v)}
+            >
+              <Icon name={calendar ? 'ChevronDown' : 'ChevronRight'} size={14} />
+              Day by day
+            </button>
+            {calendar && (
+              <CycleCalendar
+                cycle={cycle}
+                tickets={tickets}
+                history={history}
+                categoryOf={categoryOf}
+                now={now}
+              />
+            )}
+          </section>
         )}
         <div className="cycle-recap-columns">
           {recap.people.length > 0 && (

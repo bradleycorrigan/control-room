@@ -53,7 +53,8 @@ import { CycleStrip, PlanningBar } from './backlog/CyclePlanning'
 import { CompleteCycle } from './backlog/CompleteCycle'
 import { CycleRecap } from './backlog/CycleRecap'
 import { CycleView } from './backlog/CycleView'
-import { cycleOrder } from './backlog/cycleTimeline'
+import type { CycleGroupId } from './backlog/cycleWork'
+import { useCyclePlaces } from './backlog/useCyclePlaces'
 import { statusKind } from './backlogStatus'
 import { hoursToDays, parseEstimateHours } from './backlog/cyclePlan'
 import { byStuckLongest } from './backlog/ticketAge'
@@ -921,10 +922,32 @@ export default function BacklogScreen({
     })
   }, [justDone, settleKey, view, allTickets])
   // "Stuck longest": inside every group, the tickets that have sat in their status longest first.
-  const visible = useMemo(() => {
+  const settled = useMemo(() => {
     const left = narrowed.filter((i) => !doneNow.some((d) => d.key === i.key))
     return sort === 'stuck' ? left.sort(byStuckLongest) : left
   }, [narrowed, sort, doneNow])
+  // While a ticket is open, the list keeps every row where it was, so changing
+  // the ticket's status never moves the row you're working from. Rows settle
+  // when it closes, or when you change the view.
+  const [held, setHeld] = useState<{ view: string; items: JiraIssue[] } | null>(null)
+  const holding = view === 'list' && openKey !== null
+  if (holding && held?.view !== settleKey && settled.length > 0)
+    setHeld({ view: settleKey, items: settled })
+  if (!holding && held) setHeld(null)
+  /** Each held ticket as it was: what decides its group. */
+  const heldAs = useMemo(
+    () => new Map((holding && held?.view === settleKey ? held.items : []).map((i) => [i.key, i])),
+    [holding, held, settleKey]
+  )
+  const visible = useMemo(() => {
+    if (heldAs.size === 0) return settled
+    const live = new Map(allTickets.map((i) => [i.key, i]))
+    const gone = new Set(doneNow.map((d) => d.key))
+    return [
+      ...settled.filter((i) => !heldAs.has(i.key)),
+      ...[...heldAs.keys()].flatMap((k) => (gone.has(k) ? [] : (live.get(k) ?? [])))
+    ]
+  }, [settled, heldAs, allTickets, doneNow])
 
   // The Cycle view's cycle: the one picked, else the current one, else the next.
   const shownCycle = useMemo(() => {
@@ -942,24 +965,38 @@ export default function BacklogScreen({
     () => allTickets.filter((i) => shownCycle && i.sprint?.id === shownCycle.id),
     [allTickets, shownCycle]
   )
-  // Its lanes keep finished tickets, whatever "Hide done" says: they are half the story.
-  const cycleLanes = useMemo(
+  // It keeps finished tickets, whatever "Hide done" says: they are half the story.
+  const cycleTickets = useMemo(
     () =>
-      cycleOrder(
-        shownCycleAll.filter(
-          (i) =>
-            matches(i, q) &&
-            assignedTo(i, people) &&
-            (!epicFilter || (i.parent?.key ?? NO_EPIC) === epicFilter)
-        )
-      ),
-    [shownCycleAll, q, people, epicFilter]
+      view === 'cycle'
+        ? shownCycleAll.filter(
+            (i) =>
+              matches(i, q) &&
+              assignedTo(i, people) &&
+              (!epicFilter || (i.parent?.key ?? NO_EPIC) === epicFilter)
+          )
+        : [],
+    [view, shownCycleAll, q, people, epicFilter]
   )
+  const cyclePlaces = useCyclePlaces({
+    issues: cycleTickets,
+    open: openKey !== null,
+    sessionsFor,
+    prFor: (recordId) => prs[recordId] ?? null,
+    categoryOf,
+    now: minute
+  })
+  const [cycleClosed, setCycleClosed] = useState<CycleGroupId[]>(['done'])
+  const cycleKeys = cyclePlaces.groups
+    .filter((g) => !cycleClosed.includes(g.id))
+    .flatMap((g) => g.tickets.map((t) => t.issue.key))
+    .join(' ')
 
   /** Splits tickets into groups by status (your columns), epic or cycle. */
   const groupInto = useCallback(
     (items: JiraIssue[], by: GroupBy): Lane[] => {
       const visible = items
+      const as = (i: JiraIssue): JiraIssue => heldAs.get(i.key) ?? i
       if (by === 'epic') {
         const map = new Map<string, Lane>()
         for (const epic of board?.epics ?? []) {
@@ -972,13 +1009,14 @@ export default function BacklogScreen({
           })
         }
         for (const issue of visible) {
-          const id = issue.parent?.key ?? ''
+          const parent = as(issue).parent
+          const id = parent?.key ?? ''
           const lane = map.get(id) ?? {
             id: id || 'none',
-            title: issue.parent ? issue.parent.summary : 'No epic',
-            hint: issue.parent?.key,
+            title: parent ? parent.summary : 'No epic',
+            hint: parent?.key,
             items: [],
-            value: { kind: 'epic' as const, key: issue.parent?.key ?? null }
+            value: { kind: 'epic' as const, key: parent?.key ?? null }
           }
           lane.items.push(issue)
           map.set(id, lane)
@@ -1007,15 +1045,13 @@ export default function BacklogScreen({
             id: sp.state === 'active' ? 'current' : `sprint-${sp.id}`,
             title: sp.state === 'active' ? 'Current cycle' : sp.name,
             hint: sp.state === 'active' ? sp.name : 'Upcoming',
-            items: visible.filter((i) => i.sprint?.id === sp.id),
+            items: visible.filter((i) => as(i).sprint?.id === sp.id),
             value: { kind: 'cycle' as const, sprintId: sp.id }
           })),
           {
             id: 'backlog',
             title: 'Backlog',
-            items: visible.filter(
-              (i) => !i.sprint || !sprints.some((sp) => sp.id === i.sprint!.id)
-            ),
+            items: visible.filter((i) => !sprints.some((sp) => sp.id === as(i).sprint?.id)),
             value: { kind: 'cycle', sprintId: null }
           }
         ]
@@ -1027,11 +1063,11 @@ export default function BacklogScreen({
         .map(({ c, category }) => ({
           id: c.name,
           title: c.name,
-          items: visible.filter((i) => c.statuses.includes(i.status)),
+          items: visible.filter((i) => c.statuses.includes(as(i).status)),
           value: { kind: 'column' as const, column: c, category }
         }))
     },
-    [board, sprints, shownColumns, categoryOf]
+    [board, sprints, shownColumns, categoryOf, heldAs]
   )
   // Tickets whose status, epic, cycle or assignee changed since the last
   // load (from Jira, or another screen) glow for a moment, so you see what moved.
@@ -1173,7 +1209,7 @@ export default function BacklogScreen({
 
   // Top-to-bottom order on screen, for stepping through tickets in the panel.
   const order = useMemo(() => {
-    if (view === 'cycle') return cycleLanes.map((i) => i.key)
+    if (view === 'cycle') return cycleKeys ? cycleKeys.split(' ') : []
     if (view === 'list') {
       const listed = shownLanes
         .filter((l) => !collapsed.includes(l.id))
@@ -1191,7 +1227,7 @@ export default function BacklogScreen({
             l.items.filter((i) => c.statuses.includes(i.status)).map((i) => i.key)
           )
     )
-  }, [view, shownLanes, boardLanes, shownColumns, collapsed, subLanesFor, cycleLanes, doneNow])
+  }, [view, shownLanes, boardLanes, shownColumns, collapsed, subLanesFor, cycleKeys, doneNow])
 
   const step = useCallback(
     (delta: number) => {
@@ -1214,6 +1250,8 @@ export default function BacklogScreen({
     async (key: string, values: LaneValue[], boardColumn?: JiraColumn) => {
       const issue = board?.issues.find((i) => i.key === key)
       if (!issue) return
+      // Dropped somewhere on purpose, so it goes there even while a ticket is open.
+      setHeld((h) => h && { ...h, items: h.items.filter((i) => i.key !== key) })
       const next = { ...issue }
       const writes: (() => Promise<JiraResult<JiraIssue>>)[] = []
       const laneColumn = values.find((v) => v?.kind === 'column')
@@ -2334,6 +2372,7 @@ export default function BacklogScreen({
           openIssue ? 'backlog--peek' : '',
           tight ? 'backlog--tight' : '',
           room === 'tiny' ? 'backlog--icons' : '',
+          `backlog--room-${room}`,
           ...ROW_COLS.filter((c) => !rowColumns.has(c)).map((c) => `backlog--no-${c}`)
         ].join(' ')}
       >
@@ -2741,15 +2780,19 @@ export default function BacklogScreen({
           <EmptyState
             icon="CalendarClock"
             title="No cycle yet"
-            body="Make one in Jira, and its tickets show here day by day."
+            body="Make one in Jira, and its tickets show here."
           />
         )}
         {board && view === 'cycle' && shownCycle && (
           <CycleView
             cycle={shownCycle}
-            issues={cycleLanes}
-            all={shownCycleAll}
-            categoryOf={categoryOf}
+            places={cyclePlaces}
+            collapsed={cycleClosed}
+            onToggle={(id) =>
+              setCycleClosed((cur) =>
+                cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+              )
+            }
             now={minute}
             {...rowProps}
           />

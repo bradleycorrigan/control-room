@@ -44,7 +44,8 @@ export function LaneTitle({
   collapsed,
   onToggle,
   nested = false,
-  showWork = !nested
+  showWork = !nested,
+  note
 }: {
   lane: Lane
   collapsed?: boolean
@@ -52,6 +53,8 @@ export function LaneTitle({
   nested?: boolean
   /** The estimated work left in the group, at the end of its line. */
   showWork?: boolean
+  /** Something else to say there instead. */
+  note?: string
 }): React.JSX.Element {
   const Tag = nested ? 'h3' : 'h2'
   const work = showWork ? formatWork(hoursLeft(lane.items)) : ''
@@ -99,6 +102,7 @@ export function LaneTitle({
           {work} left
         </span>
       )}
+      {note && <span className="backlog-group-work">{note}</span>}
     </Tag>
   )
 }

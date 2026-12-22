@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import {
   getPullRequestDetails,
   getPullRequestStatus,
@@ -97,29 +97,74 @@ export function markPullRequestFinished(
   publish(e, { ...e.snap, finished })
 }
 
+/** Tells `listener` about changes; the last one to stop listening stops the reads. */
+function listen(key: string, listener: () => void): () => void {
+  const e = entryFor(key)
+  e.listeners.add(listener)
+  return () => {
+    e.listeners.delete(listener)
+    if (e.listeners.size === 0 && e.timer) {
+      clearInterval(e.timer)
+      e.timer = null
+    }
+  }
+}
+
+/** Reads the PR now, and every minute while anyone is listening. */
+function keepFresh(sessionId: string, ref: number | string): void {
+  const e = entryFor(keyOf(sessionId, ref))
+  void read(sessionId, ref)
+  if (!e.timer) e.timer = setInterval(() => void read(sessionId, ref), 60_000)
+}
+
+/**
+ * Which of these pull requests wait on you: a check failed, or a reviewer
+ * asked for changes. By session id.
+ */
+export function usePullRequestsNeedingYou(
+  prs: readonly { sessionId: string; number: number }[]
+): Set<string> {
+  const ask = prs
+    .map((p) => keyOf(p.sessionId, p.number))
+    .sort()
+    .join('\n')
+  const keys = useMemo(() => (ask ? ask.split('\n') : []), [ask])
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = keys.map((k) => listen(k, listener))
+      return () => stops.forEach((stop) => stop())
+    },
+    [keys]
+  )
+  const waiting = useSyncExternalStore(subscribe, () =>
+    keys
+      .filter((k) => {
+        const chips = entryFor(k).snap.status?.chips
+        return Boolean(chips && (chips.failed > 0 || /change/i.test(chips.review?.label ?? '')))
+      })
+      .join('\n')
+  )
+  useEffect(() => {
+    for (const k of keys) {
+      const cut = k.lastIndexOf('|')
+      keepFresh(k.slice(0, cut), Number(k.slice(cut + 1)))
+    }
+  }, [keys])
+  return useMemo(
+    () => new Set(waiting ? waiting.split('\n').map((k) => k.slice(0, k.lastIndexOf('|'))) : []),
+    [waiting]
+  )
+}
+
 /** The PR's shared snapshot. `ref` is the number for the branch's own PR, the address for another repo's. */
 export function usePullRequest(sessionId: string, ref: number | string, active = true): PrSnapshot {
   const key = keyOf(sessionId, ref)
   const snap = useSyncExternalStore(
-    (listener) => {
-      const e = entryFor(key)
-      e.listeners.add(listener)
-      return () => {
-        e.listeners.delete(listener)
-        if (e.listeners.size === 0 && e.timer) {
-          clearInterval(e.timer)
-          e.timer = null
-        }
-      }
-    },
+    (listener) => listen(key, listener),
     () => entryFor(key).snap
   )
   useEffect(() => {
-    if (!active) return undefined
-    const e = entryFor(key)
-    void read(sessionId, ref)
-    if (!e.timer) e.timer = setInterval(() => void read(sessionId, ref), 60_000)
-    return undefined
+    if (active) keepFresh(sessionId, ref)
   }, [key, sessionId, ref, active])
   return snap
 }

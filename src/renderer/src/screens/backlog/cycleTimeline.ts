@@ -1,10 +1,10 @@
-// Where each ticket was on each day of a cycle: the Cycle view's bars, and the
+// Where each ticket was on each day of a cycle: the recap's calendar, and the
 // time per step in the ticket panel. Pure, so scripts/verify-pure-logic.ts can
 // check it.
 
 import type { StatusMove } from '../../../../main/exec/jiraActivity'
 import { statusKind, type StatusKind } from '../backlogStatus'
-import { ageSource } from './ticketAge'
+import { weekdaysBetween } from './cycleWork'
 
 const DAY = 86_400_000
 
@@ -125,7 +125,7 @@ export function timelineBars(
   return out
 }
 
-/** Time spent in any of these statuses, or null when the ticket was never in them. */
+/** Working days spent in any of these statuses, or null when the ticket was never in them. */
 export function timeIn(
   periods: readonly StatusPeriod[],
   statuses: readonly string[],
@@ -133,10 +133,10 @@ export function timeIn(
 ): number | null {
   const mine = periods.filter((p) => statuses.includes(p.status))
   if (mine.length === 0) return null
-  return mine.reduce((sum, p) => sum + Math.max(0, (p.to ?? now) - p.from), 0)
+  return mine.reduce((sum, p) => sum + weekdaysBetween(p.from, p.to ?? now), 0)
 }
 
-/** From the first time work started to when it was done; null when either is unknown. */
+/** Working days from the first time work started to when it was done; null when either is unknown. */
 export function timeToFinish(
   periods: readonly StatusPeriod[],
   categoryOf: (status: string) => string
@@ -144,7 +144,7 @@ export function timeToFinish(
   const start = periods.find((p) => categoryOf(p.status) === 'indeterminate')
   const last = periods[periods.length - 1]
   if (!start || !last || categoryOf(last.status) !== 'done') return null
-  return last.from - start.from
+  return weekdaysBetween(start.from, last.from)
 }
 
 /** "3 days", "1 day", "5h", "under 1h". */
@@ -154,33 +154,4 @@ export function spanText(ms: number): string {
   if (hours < 24) return `${Math.floor(hours)}h`
   const days = Math.floor(hours / 24)
   return `${days} day${days === 1 ? '' : 's'}`
-}
-
-const ORDER: StatusKind[] = [
-  'done',
-  'cancelled',
-  'review',
-  'progress',
-  'blocked',
-  'todo',
-  'backlog'
-]
-
-/** The order the Cycle view's lanes sit in: finished first, not started last, oldest first in each. */
-export function cycleOrder<
-  T extends {
-    key: string
-    status: string
-    statusCategory: string
-    statusChanged?: string | null
-    updated: string
-  }
->(issues: readonly T[]): T[] {
-  const rank = (i: T): number => ORDER.indexOf(statusKind(i.status, i.statusCategory))
-  return [...issues].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      ageSource(a).since.localeCompare(ageSource(b).since) ||
-      a.key.localeCompare(b.key, undefined, { numeric: true })
-  )
 }

@@ -1300,6 +1300,8 @@ export function sessionHeader(h: Harness): Section {
               getComputedStyle(createBtn).fontSize === '12px',
             `${createBtn.getBoundingClientRect().height}px/${getComputedStyle(createBtn).fontSize}`
           )
+        await api.invoke('jira:link', 'fixture-rec-ready', 'PROJ-101')
+        await wait(300)
         await click(chip())
         await until(() => Boolean($('[data-pr-card="42"]')), 4000)
         await until(() => /1 check failed/.test($('[data-pr-status]')?.textContent ?? ''), 6000)
@@ -1350,6 +1352,27 @@ export function sessionHeader(h: Harness): Section {
             Boolean(steps[1]?.querySelector('[data-pr-slack]')),
           steps.map((el) => el.textContent?.slice(0, 60)).join(' | ')
         )
+        const rowTops = $$('.pr-card-actions > *').map((el) => {
+          const box = el.getBoundingClientRect()
+          return Math.round(box.top + box.height / 2)
+        })
+        await check(
+          'the pull request buttons share one row, with the "…" menu up beside the title',
+          rowTops.length >= 3 &&
+            new Set(rowTops).size === 1 &&
+            Boolean($('.pr-card-step-head [aria-label="More pull request actions"]')),
+          rowTops.join(', ')
+        )
+        await until(() => Boolean($('button[data-pr-ticket]')), 4000)
+        const ticketChip = $('[data-pr-ticket]')?.getBoundingClientRect()
+        const besideChip = $('[data-pr-ticket-note]')?.getBoundingClientRect()
+        await check(
+          'the ticket is as tall as the button beside it',
+          Boolean(ticketChip && besideChip) &&
+            Math.abs(ticketChip!.height - besideChip!.height) < 1,
+          `ticket ${ticketChip?.height}, button ${besideChip?.height}`
+        )
+        await api.invoke('jira:link', 'fixture-rec-ready', null)
         const bodyEl = $('[data-pr-body]')
         await check(
           'the description sits under the header, collapsed, with Show more',

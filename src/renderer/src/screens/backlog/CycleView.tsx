@@ -1,270 +1,296 @@
-import { useEffect, useRef, useState } from 'react'
-import { StatusDot } from '../../components/primitives'
-import { STATUS_WORDS } from '../../components/primitives/Badge'
-import { type JiraIssue, type JiraSprint } from '../../api'
+import { Button } from '../../components/primitives'
+import { openExternal, type JiraSprint } from '../../api'
 import { Avatar } from '../backlogGlyphs'
-import { statusKind, type StatusKind } from '../backlogStatus'
-import { formatWork, hoursLeft } from './cyclePlan'
-import {
-  cycleDays,
-  dayPosition,
-  spanText,
-  statusPeriods,
-  timelineBars,
-  type TimelineBar
-} from './cycleTimeline'
-import { StatusCircle } from './ListRows'
+import { statusKind } from '../backlogStatus'
+import { CycleLegend } from './CycleCalendar'
+import { formatWork, hoursLeft, workingDays } from './cyclePlan'
+import { barScale, daysText, wholeDays, type CycleGroupId } from './cycleWork'
+import { BranchMark, LaneTitle, SessionChip, StatusCircle } from './ListRows'
 import { cycleDates } from './recap'
 import { RowActions, daysLeftText, ticketHandlers } from './shared'
-import { useStatusHistory } from './useStatusHistory'
-
-const LEGEND: [StatusKind, string][] = [
-  ['progress', 'In progress'],
-  ['review', 'In review'],
-  ['blocked', 'Blocked'],
-  ['done', 'Done']
-]
-
-const kindOf = (i: JiraIssue): StatusKind => statusKind(i.status, i.statusCategory)
-const dayName = (t: number): string =>
-  new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
+import type { CyclePlaces, CycleTicket } from './useCyclePlaces'
 
 /**
- * One cycle, day by day: a lane per ticket, with a bar for each stretch of
- * time it spent being worked on, in review or blocked. The figures at the
- * top are the whole cycle's; the lanes follow the filters.
+ * One cycle by what happens next: what needs you, what waits on others, what
+ * is moving. Each bar is the working days since work began, against how long a
+ * ticket usually takes.
  */
 export function CycleView({
   cycle,
-  issues,
-  all,
-  categoryOf,
+  places,
+  collapsed,
+  onToggle,
   now,
   ...p
 }: {
   cycle: JiraSprint
-  /** The lanes, in order. */
-  issues: JiraIssue[]
-  /** Every ticket in the cycle, whatever the filters say. */
-  all: JiraIssue[]
-  categoryOf: (status: string) => string
+  places: CyclePlaces
+  collapsed: CycleGroupId[]
+  onToggle: (id: CycleGroupId) => void
   now: number
 } & RowActions): React.JSX.Element {
-  const history = useStatusHistory(all)
-  const headRef = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(800)
-  useEffect(() => {
-    const el = headRef.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  const end = cycle.endDate ? Date.parse(cycle.endDate) : NaN
-  const planned = cycle.startDate ? Date.parse(cycle.startDate) : NaN
-  const start = Number.isFinite(planned)
-    ? planned
-    : Number.isFinite(end)
-      ? end - 14 * 86_400_000
-      : NaN
-  const days = Number.isFinite(start)
-    ? cycleDays(start, Number.isFinite(end) ? end : start + 14 * 86_400_000, now)
-    : []
-  const running = days.length > 0 && now >= days[0] && now < days[days.length - 1] + 86_400_000
-  const today = running ? dayPosition(now, days) : null
-  const todayIndex = running
-    ? Math.min(days.length - 1, days.filter((d) => d <= now).length - 1)
-    : -1
-  // As many day names as fit: today's always, and none so close it touches.
-  const every = Math.max(1, Math.ceil((days.length * 54) / Math.max(width, 1)))
-  const named = (i: number): boolean =>
-    i === todayIndex ||
-    (i % every === 0 && (every === 1 || todayIndex < 0 || Math.abs(i - todayIndex) >= every))
+  const { groups, usual } = places
+  const all = groups.flatMap((g) => g.tickets)
+  const count = (category: string): number =>
+    all.filter((t) => t.issue.statusCategory === category).length
+  const barred = groups.filter((g) => g.id !== 'todo' && g.id !== 'done').flatMap((g) => g.tickets)
+  const scale = barScale(
+    barred.map((t) => t.days),
+    usual
+  )
+  const mark = usual !== null && barred.length > 0 ? wholeDays(usual) : null
 
   const left = cycle.state === 'active' ? daysLeftText(cycle.endDate, now) : null
-  const work = formatWork(hoursLeft(all))
-  const done = all.filter((i) => i.statusCategory === 'done').length
-  const notStarted = all.filter((i) => i.statusCategory === 'new').length
+  const over = left?.text === 'Ended'
+  const daysLeft = left && !over ? workingDays(new Date(now).toISOString(), cycle.endDate) : null
   const dates = cycleDates(cycle.startDate, cycle.endDate)
-
-  const lanes = issues.map((issue) => {
-    const periods = statusPeriods(issue, history.movesFor(issue.key), now)
-    return { issue, periods, bars: timelineBars(periods, days, now, categoryOf) }
-  })
-  // The one that has been in progress longest gets said out loud.
-  const longest = lanes
-    .filter((l) => ['progress', 'review'].includes(kindOf(l.issue)) && l.periods.length > 0)
-    .sort((a, b) => since(a.periods) - since(b.periods))[0]
-
-  const note = ({ issue, periods }: (typeof lanes)[number]): React.ReactNode => {
-    if (issue.statusCategory === 'done') return null
-    const session = p.sessionsFor(issue)[0]?.session
-    if (session) {
-      return (
-        <button
-          type="button"
-          className="cycle-note cycle-note--session"
-          title={`Open session: ${session.record?.title ?? ''}`}
-          onClick={(e) => {
-            e.stopPropagation()
-            p.onOpenSession(session.key)
-          }}
-        >
-          <StatusDot
-            status={session.status}
-            size={8}
-            read={!session.unread}
-            aria-label={session.unread ? 'unread' : undefined}
-          />
-          <span className="cycle-note-word">{STATUS_WORDS[session.status]}</span>
-        </button>
-      )
-    }
-    if (periods.length === 0) return null
-    if (kindOf(issue) === 'blocked') {
-      return (
-        <span className="cycle-note cycle-note--blocked">
-          Blocked since {dayName(since(periods))}
-        </span>
-      )
-    }
-    if (longest?.issue === issue && now - since(periods) >= 3 * 86_400_000) {
-      return <span className="cycle-note">{spanText(now - since(periods))}, longest here</span>
-    }
-    return null
-  }
+  const kinds = [...new Set(barred.flatMap((t) => t.stretches.map((s) => s.kind)))]
 
   return (
     <div className="cycle-view" data-cycle-view={cycle.id}>
       <section className="cycle-facts" aria-label={cycle.name}>
         <div className="cycle-facts-name">
           <h2>{cycle.name}</h2>
-          {(dates || left) && <p>{[dates, left?.text].filter(Boolean).join(', ')}</p>}
+          {(dates || over) && <p>{[dates, over ? 'ended' : ''].filter(Boolean).join(', ')}</p>}
         </div>
-        <Figure value={`${done} of ${all.length}`} label="done" />
-        {work && <Figure value={work} label="of work left" />}
-        {notStarted > 0 && <Figure value={String(notStarted)} label="not started" />}
+        <Figure value={`${count('done')} of ${all.length}`} label="done" />
+        {daysLeft !== null && (
+          <Figure
+            value={String(daysLeft)}
+            label={daysLeft === 1 ? 'working day left' : 'working days left'}
+          />
+        )}
+        <Figure value={String(count('indeterminate'))} label="started" extra />
+        {count('new') > 0 && <Figure value={String(count('new'))} label="not started" extra />}
       </section>
 
-      {history.error && (
+      {places.historyError && (
         <p className="cycle-view-note" role="status">
           Jira didn’t send the history, so each bar starts at the ticket’s last move.
         </p>
       )}
-      {days.length === 0 ? (
-        <p className="cycle-view-note">
-          {cycle.name} has no dates yet, so there are no days to show.
-        </p>
-      ) : (
-        <div
-          className={
-            today !== null && today > 0.8 ? 'cycle-chart cycle-chart--late' : 'cycle-chart'
-          }
-        >
-          <div className="cycle-lane cycle-lane--head">
+      {all.length === 0 && <p className="cycle-view-note">No tickets here.</p>}
+
+      <div className="cycle-chart">
+        {mark !== null && (
+          <div className="cycle-lane cycle-usual" aria-hidden="true">
             <span />
-            <div className="cycle-track" ref={headRef}>
-              {days.map((d, i) =>
-                named(i) ? (
-                  <span
-                    key={d}
-                    className={i === todayIndex ? 'cycle-day cycle-day--today' : 'cycle-day'}
-                    style={{ left: `${(i / days.length) * 100}%` }}
-                  >
-                    {dayName(d)}
-                  </span>
-                ) : null
-              )}
+            <div className="cycle-track">
+              <span
+                className="cycle-usual-mark"
+                data-cycle-usual={mark}
+                style={{ left: `${Math.min(1, mark / scale) * 100}%` }}
+              >
+                <span>
+                  Usually {mark} day{mark === 1 ? '' : 's'}
+                </span>
+              </span>
             </div>
           </div>
-          {lanes.map((lane) => {
-            const { issue, bars } = lane
-            const selected = p.openKey === issue.key
-            const picked = p.selected.includes(issue.key)
-            return (
-              <div
-                key={issue.key}
-                className={[
-                  'cycle-lane cycle-lane--ticket',
-                  issue.statusCategory === 'done' ? 'cycle-lane--done' : '',
-                  selected || picked ? 'cycle-lane--selected' : ''
-                ].join(' ')}
-                data-issue={issue.key}
-                data-nav-item=""
-                aria-current={selected || undefined}
-                aria-selected={picked || undefined}
-                {...ticketHandlers(issue, p)}
-              >
-                <div className="cycle-lane-name">
-                  <StatusCircle
-                    issue={issue}
-                    selecting={p.selected.length > 0}
-                    onFinish={p.onFinish}
+        )}
+        {groups.map((g) => {
+          if (g.tickets.length === 0) return null
+          const plain = g.id === 'todo' || g.id === 'done'
+          const closed = collapsed.includes(g.id)
+          return (
+            <section key={g.id} className="cycle-group" data-cycle-group={g.id}>
+              <LaneTitle
+                lane={{
+                  id: g.id,
+                  title: g.title,
+                  items: g.tickets.map((t) => t.issue),
+                  value: null
+                }}
+                collapsed={closed}
+                onToggle={() => onToggle(g.id)}
+                showWork={false}
+                note={g.id === 'todo' ? estimateNote(g.tickets) : undefined}
+              />
+              {!closed &&
+                g.tickets.map((t) => (
+                  <CycleRow
+                    key={t.issue.key}
+                    ticket={t}
+                    group={g.id}
+                    plain={plain}
+                    scale={scale}
+                    usual={mark}
+                    row={p}
                   />
-                  <span className="cycle-lane-title" title={`${issue.key} ${issue.summary}`}>
-                    {issue.summary}
-                  </span>
-                  <Avatar name={issue.assignee} />
-                </div>
-                <div className="cycle-track">
-                  {bars.map((b) => (
-                    <span
-                      key={`${b.from}-${b.status}`}
-                      className={`cycle-bar cycle-bar--${b.kind}`}
-                      style={{ left: `${b.left * 100}%`, width: `calc(${b.width * 100}% - 2px)` }}
-                      title={barTitle(b, now)}
-                    />
-                  ))}
+                ))}
+            </section>
+          )
+        })}
+      </div>
+      {kinds.length > 1 && <CycleLegend kinds={kinds} />}
+    </div>
+  )
+}
+
+/** "About 1d 2h, 2 without an estimate": estimates are rough, so it says so. */
+function estimateNote(tickets: CycleTicket[]): string | undefined {
+  const work = formatWork(hoursLeft(tickets.map((t) => t.issue)))
+  if (!work) return undefined
+  const without = tickets.filter((t) => !t.issue.estimate).length
+  return `About ${work}${without ? `, ${without} without an estimate` : ''}`
+}
+
+function CycleRow({
+  ticket,
+  group,
+  plain,
+  scale,
+  usual,
+  row: p
+}: {
+  ticket: CycleTicket
+  group: CycleGroupId
+  /** No bar: it hasn't started, or it's done. */
+  plain: boolean
+  scale: number
+  usual: number | null
+  row: RowActions
+}): React.JSX.Element {
+  const { issue, stretches, days } = ticket
+  const selected = p.openKey === issue.key
+  const picked = p.selected.includes(issue.key)
+  // A bar past the end of the scale is squeezed to fit; its count still says how long.
+  const full = Math.max(scale, days)
+  const long = usual !== null && wholeDays(days) > usual
+  return (
+    <div
+      className={[
+        'cycle-lane cycle-lane--ticket',
+        plain ? 'cycle-lane--plain' : '',
+        issue.statusCategory === 'done' ? 'cycle-lane--done' : '',
+        selected || picked ? 'cycle-lane--selected' : ''
+      ].join(' ')}
+      data-issue={issue.key}
+      data-nav-item=""
+      aria-current={selected || undefined}
+      aria-selected={picked || undefined}
+      {...ticketHandlers(issue, p)}
+    >
+      <div className="cycle-lane-name">
+        <StatusCircle issue={issue} selecting={p.selected.length > 0} onFinish={p.onFinish} />
+        <span className="cycle-lane-title" title={`${issue.key} ${issue.summary}`}>
+          {issue.summary}
+        </span>
+        {plain && <span className="backlog-row-key">{issue.key}</span>}
+        <Avatar name={issue.assignee} />
+      </div>
+      {!plain && (
+        <>
+          <div className="cycle-track">
+            {stretches.length > 0 && (
+              <div className="cycle-spent">
+                {stretches.map((s, n) => (
                   <span
-                    className="cycle-note-slot"
-                    style={{
-                      left: `${Math.max(today ?? 0, ...bars.map((b) => b.left + b.width)) * 100}%`
-                    }}
-                  >
-                    {note(lane)}
-                  </span>
-                </div>
+                    key={n}
+                    className={`cycle-bar cycle-bar--${s.kind}`}
+                    style={{ width: `calc(${(s.days / full) * 100}% - 2px)` }}
+                    title={`${s.status}, ${daysText(s.days)}`}
+                  />
+                ))}
+                <span
+                  className={long ? 'cycle-spent-days cycle-spent-days--long' : 'cycle-spent-days'}
+                  title={long ? `Usually ${usual} day${usual === 1 ? '' : 's'}` : undefined}
+                >
+                  {daysText(days)}
+                </span>
               </div>
-            )
-          })}
-          {today !== null && (
-            <div className="cycle-lane cycle-today" aria-hidden="true">
-              <span />
-              <div className="cycle-track">
-                <span className="cycle-today-line" style={{ left: `${today * 100}%` }} />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {days.length > 0 && (
-        <div className="cycle-legend">
-          {LEGEND.map(([kind, word]) => (
-            <span key={kind}>
-              <span className={`cycle-bar cycle-bar--${kind}`} aria-hidden="true" />
-              {word}
-            </span>
-          ))}
-        </div>
+            )}
+          </div>
+          <CycleState ticket={ticket} group={group} row={p} />
+        </>
       )}
     </div>
   )
 }
 
-const since = (periods: { from: number }[]): number => periods[periods.length - 1].from
-
-function barTitle(b: TimelineBar, now: number): string {
-  if (b.kind === 'done' || b.kind === 'cancelled') return `${b.status} on ${dayName(b.from)}`
-  return b.to === null
-    ? `${b.status} since ${dayName(b.from)}, ${spanText(now - b.from)}`
-    : `${b.status}, ${dayName(b.from)} to ${dayName(b.to)}, ${spanText(b.to - b.from)}`
+/** Why a ticket is in its group, and the one button that moves it on. */
+function CycleState({
+  ticket,
+  group,
+  row: p
+}: {
+  ticket: CycleTicket
+  group: CycleGroupId
+  row: RowActions
+}): React.JSX.Element {
+  const { issue, pr, prNeedsYou } = ticket
+  const entries = p.sessionsFor(issue)
+  const session = entries[0]?.session
+  const kind = statusKind(issue.status, issue.statusCategory)
+  const mark = (
+    <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} words />
+  )
+  const chip = <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
+  const state =
+    prNeedsYou && pr ? (
+      mark
+    ) : group === 'you' ? (
+      chip
+    ) : kind === 'blocked' ? (
+      <span className="cycle-state-blocked">Blocked for {daysText(ticket.daysHere)}</span>
+    ) : kind === 'review' ? (
+      pr || issue.pullRequests ? (
+        mark
+      ) : (
+        <span>In review</span>
+      )
+    ) : session ? (
+      chip
+    ) : (
+      <span>No session</span>
+    )
+  return (
+    <div className="cycle-state">
+      {state}
+      {group === 'you' && (
+        <span className="cycle-state-action">
+          {prNeedsYou && pr ? (
+            <Button
+              variant="outlined"
+              size="compact"
+              onClick={(e) => {
+                e.stopPropagation()
+                void openExternal(pr.url)
+              }}
+            >
+              Open PR
+            </Button>
+          ) : session ? (
+            <Button
+              variant="outlined"
+              size="compact"
+              onClick={(e) => {
+                e.stopPropagation()
+                p.onOpenSession(session.key)
+              }}
+            >
+              Open session
+            </Button>
+          ) : null}
+        </span>
+      )}
+    </div>
+  )
 }
 
 /** A number with its label under it, for the top of the Cycle view and the recap. */
-export function Figure({ value, label }: { value: string; label: string }): React.JSX.Element {
+export function Figure({
+  value,
+  label,
+  extra = false
+}: {
+  value: string
+  label: string
+  /** Left out when the view is narrow. */
+  extra?: boolean
+}): React.JSX.Element {
   return (
-    <div className="cycle-figure">
+    <div className={extra ? 'cycle-figure cycle-figure--extra' : 'cycle-figure'}>
       <strong>{value}</strong>
       <span>{label}</span>
     </div>

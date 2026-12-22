@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { createSubtask, statusHistory } from './exec/jira'
+import { createSubtask, recentlyFinished, statusHistory } from './exec/jira'
 
 /**
  * IPC handlers added in the backlog round. Registered from registerIpcHandlers
@@ -11,6 +11,7 @@ export function registerBacklogIpc(): void {
     (_evt, project: string, parentKey: string, summary: string) =>
       createSubtask(project, parentKey, summary)
   )
+  ipcMain.handle('backlog:recentlyFinished', () => recentlyFinished())
   ipcMain.handle('backlog:statusHistory', (_evt, items: unknown) =>
     statusHistory(
       (Array.isArray(items) ? items : []).filter(

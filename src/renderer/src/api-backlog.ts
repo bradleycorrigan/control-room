@@ -1,4 +1,4 @@
-import type { JiraIssue, JiraResult } from '../../main/exec/jira'
+import type { FinishedTicket, JiraIssue, JiraResult } from '../../main/exec/jira'
 import type { StatusMove } from '../../main/exec/jiraActivity'
 
 // New renderer wrappers for the backlog round. Existing Jira calls live in
@@ -23,4 +23,9 @@ export function loadStatusHistory(
   items: { key: string; updated: string }[]
 ): Promise<JiraResult<Record<string, StatusMove[]>>> {
   return window.api.invoke<JiraResult<Record<string, StatusMove[]>>>('backlog:statusHistory', items)
+}
+
+/** The team's latest finished tickets, with when each changed status. */
+export function loadRecentlyFinished(): Promise<JiraResult<FinishedTicket[]>> {
+  return window.api.invoke<JiraResult<FinishedTicket[]>>('backlog:recentlyFinished')
 }

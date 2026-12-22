@@ -4208,9 +4208,10 @@
 
 /* ---- Where a ticket is on its way to done (the panel) ---- */
 .ticket-path {
+  position: relative;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 2px;
+  gap: 0;
   margin: 0;
   padding: 3px;
   border-radius: var(--radius-md);
@@ -4220,13 +4221,18 @@
 
 .ticket-path-step,
 .ticket-path-step.backlog-next-status-option {
+  /* Every step the same width, whatever it says, so none of them move. */
+  position: relative;
   flex: 1 1 0;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 0;
   min-width: 0;
   height: auto;
-  padding: 5px 6px;
+  padding: 5px 5px 5px 6px;
+  text-align: left;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -4246,31 +4252,31 @@ button.ticket-path-step:hover {
   color: var(--text);
 }
 
-.ticket-path-step[aria-current] {
-  flex: 0 0 auto;
+/* The highlight slides from step to step. */
+.ticket-path-here {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
+  transition: transform 200ms var(--motion-easing);
 }
 
-.ticket-path-step svg {
-  margin-top: 2px;
-}
-
-/* Steps still ahead are quiet; only where it is now has the colour. */
-.ticket-path-step.backlog-next-status-option svg {
-  color: var(--text-muted);
-}
-
-.ticket-path-words {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+@media (prefers-reduced-motion: reduce) {
+  .ticket-path-here {
+    transition: none;
+  }
 }
 
 .ticket-path-name,
 .ticket-path-note {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ticket-path-name {
+  font-weight: 500;
 }
 
 .ticket-path-note {
@@ -4280,7 +4286,6 @@ button.ticket-path-step:hover {
 
 .ticket-path-step[aria-current] .ticket-path-name {
   color: var(--text);
-  font-weight: 600;
 }
 
 /* ---- The Cycle view ---- */
@@ -4337,28 +4342,143 @@ button.ticket-path-step:hover {
 }
 
 .cycle-chart {
-  --cycle-name: minmax(0, 320px);
-  --cycle-gutter: 0px;
+  --cycle-words: 76px;
+  padding-top: 20px;
+  --cycle-cols: minmax(0, 5fr) minmax(0, 5fr) minmax(220px, 3fr);
   position: relative;
 }
 
-/* Today is near the right edge: leave room for the words after it. */
-.cycle-chart--late {
-  --cycle-gutter: 148px;
+.backlog--room-mid .cycle-chart {
+  --cycle-cols: minmax(0, 1fr) minmax(0, 1fr) 128px;
 }
 
-.backlog--tight .cycle-chart {
-  --cycle-name: minmax(0, 180px);
+.backlog--room-tight .cycle-chart {
+  --cycle-cols: minmax(0, 1fr) minmax(0, 1fr) 118px;
+}
+
+.backlog--room-tiny .cycle-chart {
+  --cycle-cols: minmax(0, 1fr) minmax(0, 1fr) 112px;
+}
+
+.backlog--room-mid .cycle-state-action,
+.backlog--room-tight .cycle-state-action,
+.backlog--room-tiny .cycle-state-action,
+.backlog--room-tight .cycle-figure--extra,
+.backlog--room-tiny .cycle-figure--extra {
+  display: none;
+}
+
+.cycle-group + .cycle-group {
+  margin-top: var(--space-16);
 }
 
 .cycle-lane {
   display: grid;
-  grid-template-columns: var(--cycle-name) minmax(0, 2fr);
+  grid-template-columns: var(--cycle-cols);
   align-items: center;
   column-gap: var(--space-16);
-  padding-right: calc(var(--cycle-gutter) + var(--space-8));
-  min-height: 34px;
+  padding-right: var(--space-12);
+  min-height: 36px;
   border-radius: var(--radius-md);
+}
+
+.cycle-lane.cycle-lane--plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cycle-lane--plain .cycle-lane-title {
+  flex: 0 1 auto;
+}
+
+.cycle-lane--plain .backlog-row-key {
+  flex: 1;
+}
+
+/* The bars share the track with the words after them. */
+.cycle-spent {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding-right: var(--cycle-words);
+}
+
+.cycle-spent .cycle-bar {
+  position: static;
+  flex: none;
+  min-width: 3px;
+}
+
+/* On the page's own colour, so the "usually" line never runs through it. */
+.cycle-spent-days {
+  flex: none;
+  margin: 0 calc(-1 * var(--cycle-words)) 0 2px;
+  padding: 0 var(--space-4);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-spent-days--long {
+  color: var(--status-attention);
+  font-weight: 500;
+}
+
+.cycle-lane--ticket:hover .cycle-spent-days,
+.cycle-lane--selected .cycle-spent-days {
+  background: var(--surface-raised);
+}
+
+.cycle-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  white-space: nowrap;
+}
+
+.cycle-state-blocked {
+  color: var(--status-attention);
+}
+
+.cycle-state-action {
+  margin-left: auto;
+}
+
+/* How long a ticket usually takes: one dashed line behind every bar. */
+.cycle-usual {
+  position: absolute;
+  inset: 0;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.cycle-usual .cycle-track {
+  margin-right: var(--cycle-words);
+}
+
+.cycle-usual-mark {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  border-left: 1px dashed var(--border-strong);
+}
+
+.cycle-usual-mark > span {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .cycle-lane--ticket {
@@ -4415,11 +4535,6 @@ button.ticket-path-step:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.cycle-day--today {
-  color: var(--text);
-  font-weight: 600;
-}
-
 .cycle-bar {
   position: absolute;
   top: 9px;
@@ -4446,57 +4561,6 @@ button.ticket-path-step:hover {
 
 .cycle-bar--cancelled {
   background-color: var(--text-muted);
-}
-
-.cycle-note-slot {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  padding-left: var(--space-8);
-  white-space: nowrap;
-}
-
-.cycle-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-caption-size);
-}
-
-.cycle-note--session {
-  color: var(--text);
-  cursor: pointer;
-}
-
-.cycle-note--session:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.cycle-note--blocked {
-  color: var(--status-attention);
-}
-
-/* Today: one line down every lane, over the bars and never in the way. */
-.cycle-today {
-  position: absolute;
-  inset: 34px 0 0;
-  pointer-events: none;
-}
-
-.cycle-today-line {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--text-muted);
 }
 
 .cycle-legend {
@@ -4642,6 +4706,41 @@ button.ticket-path-step:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The cycle day by day, looking back. */
+.cycle-calendar {
+  margin-top: var(--space-8);
+}
+
+.cycle-calendar-lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  column-gap: var(--space-16);
+  min-height: 34px;
+}
+
+.cycle-calendar-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  font-size: var(--text-label-size);
+}
+
+.cycle-recap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-label-size);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .cycle-recap-actions {

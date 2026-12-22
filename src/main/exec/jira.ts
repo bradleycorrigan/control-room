@@ -1598,6 +1598,88 @@ export async function statusHistory(
   })
 }
 
+/** A ticket finished lately, with just enough to say how long it took. */
+export interface FinishedTicket {
+  key: string
+  status: string
+  updated: string
+  created: string
+  statusChanged: string | null
+  moves: StatusMove[]
+}
+
+let finishedCache: { projects: string; at: number; value: FinishedTicket[] } | null = null
+
+/** The last 60 tickets finished in your projects, for how long one usually takes. */
+export async function recentlyFinished(): Promise<JiraResult<FinishedTicket[]>> {
+  const ask = async (
+    found: Omit<FinishedTicket, 'moves'>[]
+  ): Promise<JiraResult<FinishedTicket[]>> => {
+    const history = await statusHistory(found)
+    if (!history.ok) return history
+    return { ok: true, value: found.map((t) => ({ ...t, moves: history.value[t.key] ?? [] })) }
+  }
+  const store = fixtureStore()
+  if (store) return { ok: true, value: fixtureFinished() }
+  const conn = connection()
+  if ('error' in conn) return { ok: false, error: conn.error }
+  const projects = (readConfig()?.projects ?? []).map((p) => `"${p}"`).join(', ')
+  if (!projects) return { ok: true, value: [] }
+  if (finishedCache?.projects === projects && Date.now() - finishedCache.at < 3_600_000)
+    return { ok: true, value: finishedCache.value }
+  const found = await attempt(async () =>
+    (
+      await searchIssues(
+        conn,
+        `project in (${projects}) AND issuetype != Epic AND statusCategory = Done AND statusCategoryChangedDate >= -90d ORDER BY statusCategoryChangedDate DESC`,
+        60,
+        'status,updated,created,statuscategorychangedate'
+      )
+    )
+      .slice(0, 60)
+      .map((raw) => {
+        const f = raw.fields as unknown as {
+          status?: { name?: string }
+          updated?: string
+          created?: string
+          statuscategorychangedate?: string
+        }
+        return {
+          key: raw.key,
+          status: f.status?.name ?? '',
+          updated: f.updated ?? '',
+          created: f.created ?? '',
+          statusChanged: f.statuscategorychangedate ?? null
+        }
+      })
+  )
+  if (!found.ok) return found
+  const value = await ask(found.value)
+  if (value.ok) finishedCache = { projects, at: Date.now(), value: value.value }
+  return value
+}
+
+/** Twelve made-up finished tickets that took about a working week or less each. */
+function fixtureFinished(): FinishedTicket[] {
+  const day = 86_400_000
+  return Array.from({ length: 12 }, (_, n) => {
+    const done = Date.now() - (n + 2) * day
+    const started = done - (3 + (n % 5)) * day
+    const at = (t: number): string => new Date(t).toISOString()
+    return {
+      key: `PROJ-${900 + n}`,
+      status: 'Done',
+      updated: at(done),
+      created: at(started - day),
+      statusChanged: at(done),
+      moves: [
+        { at: at(started), from: 'To Do', to: 'In Progress' },
+        { at: at(done), from: 'In Progress', to: 'Done' }
+      ]
+    }
+  })
+}
+
 /** Status changes for many tickets in one call. Tickets Jira leaves out are left out here too. */
 async function bulkHistory(conn: Conn, keys: string[]): Promise<Map<string, StatusMove[]>> {
   const out = new Map<string, StatusMove[]>()

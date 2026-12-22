@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { type JiraColumn, type JiraIssue } from '../../api'
-import { StatusGlyph } from '../backlogGlyphs'
 import { statusKind } from '../backlogStatus'
-import { spanText, statusPeriods, timeIn } from './cycleTimeline'
+import { statusPeriods, timeIn } from './cycleTimeline'
+import { spentText, weekdaysBetween } from './cycleWork'
 import { type StatusOption } from './shared'
 import { useStatusHistory } from './useStatusHistory'
 
@@ -56,6 +56,14 @@ export function TicketPath({
 
   return (
     <div className="backlog-next-status ticket-path" role="group" aria-label="Move to">
+      <span
+        className="ticket-path-here"
+        aria-hidden="true"
+        style={{
+          width: `calc((100% - 6px) / ${steps.length})`,
+          transform: `translateX(${(at - from) * 100}%)`
+        }}
+      />
       {steps.map(({ step, names, current }, n) => {
         const past = from + n < at
         const spent = past ? timeIn(periods, names, now) : null
@@ -64,27 +72,22 @@ export function TicketPath({
             ? step.category === 'done'
               ? now - last.from < 3_600_000
                 ? 'Just now'
-                : `${spanText(now - last.from)} ago`
-              : `${spanText(now - last.from)} so far`
+                : `${spentText(weekdaysBetween(last.from, now))} ago`
+              : now - last.from < 3_600_000
+                ? 'Just now'
+                : spentText(weekdaysBetween(last.from, now))
             : 'Now'
           : past
             ? spent !== null
-              ? spanText(spent)
+              ? spentText(spent)
               : moves
                 ? 'Skipped'
                 : 'Earlier'
             : 'Move here'
         const body = (
           <>
-            {past && spent !== null ? (
-              <StatusGlyph name="Passed" category="done" size={12} />
-            ) : (
-              <StatusGlyph name={step.name} category={step.category} size={12} />
-            )}
-            <span className="ticket-path-words">
-              <span className="ticket-path-name">{step.name}</span>
-              <span className="ticket-path-note">{note}</span>
-            </span>
+            <span className="ticket-path-name">{step.name}</span>
+            <span className="ticket-path-note">{note}</span>
           </>
         )
         return current ? (
