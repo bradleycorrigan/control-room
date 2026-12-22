@@ -7,6 +7,7 @@ import { run } from './exec/run'
 import { resolveClaudeBinary } from './exec/claude'
 import { headlessHaikuArgs } from './exec/ticketDraft'
 import { lastAssistantMessage } from './exec/handoffNote'
+import { sessionTicketLinks } from './exec/jira'
 import { inboxView } from './engine/inbox'
 import { dayKey, type DayLine } from './days'
 import { addWatches, noteChief } from './engine/chiefEvents'
@@ -31,6 +32,8 @@ import {
   mergeOffers,
   orderPrs,
   parseDrafts,
+  staleLineProposals,
+  type Brief,
   type DraftEntry,
   type Proposal,
   type ProposalAction,
@@ -354,10 +357,22 @@ export function candidateForLine(line: DayLine, now: number): ProposalCandidate 
   }
 }
 
+/** Whether a line already has a session: its own, or one linked to its ticket. */
+function lineSessions(): (line: DayLine) => boolean {
+  const links = sessionTicketLinks()
+  const tickets = new Set(
+    getState()
+      .sessions.filter((s) => !s.deletedAt && links[s.id])
+      .map((s) => links[s.id])
+  )
+  return (l) => l.sessionIds.length > 0 || Boolean(l.ticketKey && tickets.has(l.ticketKey))
+}
+
 /** Open Today lines with no session: each is a start, an ask or a plain note. */
 function planLines(now: number): DayLine[] {
   const day = getState().days?.[dayKey(new Date(now))]
-  return (day?.lines ?? []).filter((l) => !l.done && l.sessionIds.length === 0 && l.text.trim())
+  const hasSession = lineSessions()
+  return (day?.lines ?? []).filter((l) => !l.done && !hasSession(l) && l.text.trim())
 }
 
 function appendMessage(message: ChiefMessage): ChiefMessage {
@@ -464,16 +479,19 @@ function setLineKind(date: string, lineId: string, kind: PlanKind): boolean {
 }
 
 /**
- * Keeps waiting plan items in step with today's lines. A line ticked done (on
- * Today or anywhere) takes its waiting start or ask away, from the list and
- * from every brief. A line whose kind no longer matches its waiting item (made
+ * Keeps waiting plan items in step with today's lines. A line that is done,
+ * has a session, or was left on an earlier day takes its waiting start or ask
+ * away, from the list and from every brief. A line whose kind no longer matches its waiting item (made
  * before lines had kinds, or the wording changed) gets the right one.
  */
 export function syncLineProposals(date: string = dayKey(new Date())): void {
   const lines = getState().days?.[date]?.lines ?? []
   const byId = new Map(lines.map((l) => [l.id, l]))
   const waiting = list().filter((p) => p.lineId && isLive(p) && byId.has(p.lineId))
-  const done = new Set(waiting.filter((p) => byId.get(p.lineId!)!.done).map((p) => p.id))
+  const today = getState().days?.[dayKey(new Date())]?.lines ?? []
+  const lineHasSession = lineSessions()
+  const taken = new Set(today.filter(lineHasSession).map((l) => l.id))
+  const done = new Set(staleLineProposals(list(), today, (id) => taken.has(id)))
   if (done.size > 0) {
     save(list().filter((p) => !done.has(p.id)))
     mutate((d) => {
@@ -491,6 +509,55 @@ export function syncLineProposals(date: string = dayKey(new Date())): void {
     const kind = kindOfLine(line)
     if (want(kind) !== p.action) setLineKind(date, line.id, kind)
   }
+}
+
+/**
+ * A line ticked done, or not done after all, from its row in the plan. The row
+ * stays in the brief so you can undo it: a done line sits with the notes (which
+ * need nothing run), and one put back gets its start or ask again.
+ */
+export function moveLineInBriefs(date: string, lineId: string, done: boolean): void {
+  if (!done) {
+    const line = getState().days?.[date]?.lines.find((l) => l.id === lineId)
+    if (!line || kindOfLine(line) === 'note' || lineSessions()(line)) return
+    const now = Date.now()
+    const cand = candidateForLine(line, now)
+    if (!cand) return
+    const next = mergeOffers(list(), [cand], now, ['start', 'ask'])
+    const made = next.find((p) => isLive(p) && keyOf(p) === keyOf(cand))
+    save(next)
+    if (made)
+      editBriefs((b) => {
+        if (!b.notes?.includes(lineId)) return false
+        b.notes = b.notes.filter((id) => id !== lineId)
+        b.plan = [...b.plan.filter((id) => id !== made.id), made.id]
+        return true
+      })
+    return
+  }
+  const ids = new Set(
+    list()
+      .filter((p) => p.lineId === lineId && isLive(p))
+      .map((p) => p.id)
+  )
+  editBriefs((b) => {
+    if (!b.plan.some((id) => ids.has(id))) return false
+    b.plan = b.plan.filter((id) => !ids.has(id))
+    b.notes = [...(b.notes ?? []).filter((id) => id !== lineId), lineId]
+    return true
+  })
+}
+
+/** Changes every brief in the chat; tells the windows when one changed. */
+function editBriefs(change: (b: Brief) => boolean): void {
+  let touched = false
+  mutate((d) => {
+    for (const msgs of Object.values(d.chief ?? {}))
+      for (const m of msgs) if (m.brief && change(m.brief)) touched = true
+  })
+  if (!touched) return
+  for (const win of BrowserWindow.getAllWindows())
+    win.webContents.send('chief:changed', getState().chief ?? {})
 }
 
 // ---- handlers ---------------------------------------------------------------
@@ -649,6 +716,8 @@ export function registerProposalsIpc(): void {
     const scope = Array.isArray(scopeRaw)
       ? scopeRaw.filter((a): a is ProposalAction => ACTIONS.includes(a as ProposalAction))
       : undefined
+    // A session linked on Tickets, or a new day, can settle a line without the day changing.
+    syncLineProposals()
     const before = list()
     const next = mergeOffers(before, candidates, now, scope)
     if (JSON.stringify(next) !== JSON.stringify(before)) {

@@ -189,8 +189,10 @@
 }
 
 .day-mark-done {
+  box-sizing: border-box;
+  flex-shrink: 0;
   padding: 0 var(--space-8);
-  height: 22px;
+  height: var(--tag-h);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: none;
@@ -264,12 +266,13 @@
   align-items: flex-start;
   border-radius: var(--radius-row);
 }
+/* The dot, ticket key and Mark done? all sit on the title's first line: each is
+   20px tall and starts 8px down, the same as the first line of text. */
 .day-line > .day-dot-button,
+.day-line > .day-key,
 .day-line > .day-mark-done {
+  align-self: flex-start;
   margin-top: var(--space-8);
-}
-.day-line > .day-mark-done {
-  margin-top: var(--space-7);
 }
 .day-line--new,
 .day-line--editing {

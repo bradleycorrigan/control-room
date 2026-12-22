@@ -398,9 +398,30 @@ export function registerShotScreens(deps: ShotDeps): void {
     setPaletteOpen(false)
     await new Promise((r) => setTimeout(r, 800))
     if (brief) {
-      await (
+      const call = (
         window as unknown as { api: { invoke: (c: string, ...a: unknown[]) => Promise<unknown> } }
-      ).api.invoke('proposals:brief', 'morning')
+      ).api.invoke
+      // A plain line, one linked to a ticket, one whose ticket is done, one ticked off.
+      const date = new Date().toLocaleDateString('en-CA')
+      const line = (id: string, text: string, ticketKey?: string): Record<string, unknown> => ({
+        id,
+        text,
+        done: false,
+        sessionIds: [],
+        ticketKey,
+        createdAt: Date.now()
+      })
+      await call('days:save', date, {
+        lines: [
+          line('sb-1', 'fix the nightly emails erroring every day'),
+          line('sb-2', 'look into further gaps raised by the partner team', 'PROJ-103'),
+          line('sb-3', 'fix the totals on the March report', 'PROJ-104'),
+          line('sb-4', 'report for payments and the refund field')
+        ],
+        notes: ''
+      })
+      await call('proposals:brief', 'morning')
+      await call('days:mark', date, { done: { lineId: 'sb-4', done: true } })
       await new Promise((r) => setTimeout(r, 900))
     }
   }

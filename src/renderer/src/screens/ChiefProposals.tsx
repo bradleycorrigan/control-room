@@ -3,6 +3,8 @@ import { Button } from '../components/primitives'
 import { archiveSession, copyText, getDay } from '../api'
 import { relativeTime } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
+import { useChiefKnown } from '../state/useChiefKnown'
+import { StatusGlyph } from './backlogGlyphs'
 import { seeChanges } from '../components/useSessionActions'
 import { dayKey, type ChiefMessage } from '../../../main/engine/chiefLogic'
 import type { DayLine } from '../../../main/days'
@@ -294,9 +296,32 @@ function KindMenu({
   )
 }
 
+const markLine = (date: string, lineId: string, done: boolean): void =>
+  void window.api.invoke('days:mark', date, { done: { lineId, done } })
+
+/** The ticket a plan row's Today line is linked to: its status and key, and a way in. */
+function PlanTicket({ ticketKey }: { ticketKey: string }): React.JSX.Element {
+  const ui = useChiefUi()
+  const ticket = useChiefKnown(ui.sessions).tickets.get(ticketKey.toUpperCase())
+  return (
+    <button
+      type="button"
+      className="chief-plan-ticket cr-tag"
+      data-chief-plan-ticket={ticketKey}
+      title={ticket ? `${ticket.status}: ${ticket.summary}` : `Open ${ticketKey}`}
+      onClick={() => ui.openTicket?.(ticketKey)}
+    >
+      {ticket && <StatusGlyph name={ticket.status} category={ticket.category} size={12} />}
+      {ticketKey}
+    </button>
+  )
+}
+
 /** A brief: what happened, then a plan you tick. Nothing runs until "Do the N ticked". */
 export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.Element | null {
-  const pr = useChiefUi().chief.proposals
+  const ui = useChiefUi()
+  const pr = ui.chief.proposals
+  const { tickets } = useChiefKnown(ui.sessions)
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   const [said, setSaid] = useState('')
   const dayLines = useDayLines(message.at)
@@ -309,7 +334,14 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
   const notes = (brief.notes ?? [])
     .map((id) => dayLines.find((l) => l.id === id))
     .filter((l): l is DayLine => Boolean(l))
-  const ticked = items.filter((p) => isLive(p) && !off.has(p.id))
+  const ticketOf = (p: Proposal): string | undefined =>
+    p.lineId ? dayLines.find((l) => l.id === p.lineId)?.ticketKey : undefined
+  // Its ticket is already done in Jira: offer to tick it off, not to start it.
+  const ticketDone = (p: Proposal): boolean => {
+    const key = ticketOf(p)
+    return Boolean(key && tickets.get(key.toUpperCase())?.category === 'done')
+  }
+  const ticked = items.filter((p) => isLive(p) && !off.has(p.id) && !ticketDone(p))
   const toggle = (id: string): void =>
     setOff((s) => {
       const next = new Set(s)
@@ -339,6 +371,8 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
             {items.map((p) => {
               const live = isLive(p)
               const fromLine = (p.action === 'start' || p.action === 'ask') && p.lineId
+              const ticket = ticketOf(p)
+              const finished = ticketDone(p)
               return (
                 <li
                   key={p.id}
@@ -348,14 +382,19 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
                 >
                   {live ? (
                     <label className="chief-plan-label">
-                      <input
-                        type="checkbox"
-                        data-chief-plan-tick
-                        checked={!off.has(p.id)}
-                        disabled={pr.busy.has(p.id)}
-                        onChange={() => toggle(p.id)}
-                      />
-                      <span className="chief-plan-text">{fromLine ? p.title : planLine(p)}</span>
+                      {!finished && (
+                        <input
+                          type="checkbox"
+                          data-chief-plan-tick
+                          checked={!off.has(p.id)}
+                          disabled={pr.busy.has(p.id)}
+                          onChange={() => toggle(p.id)}
+                        />
+                      )}
+                      <span className="chief-plan-body">
+                        <span className="chief-plan-text">{fromLine ? p.title : planLine(p)}</span>
+                        {ticket && <PlanTicket ticketKey={ticket} />}
+                      </span>
                     </label>
                   ) : (
                     <span className="chief-plan-label chief-plan-done">
@@ -364,6 +403,17 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
                   )}
                   {live ? (
                     <span className="chief-plan-end">
+                      {fromLine && !finished && (
+                        <Button
+                          variant="ghost"
+                          size="compact"
+                          data-chief-plan-mark
+                          disabled={pr.busy.has(p.id)}
+                          onClick={() => markLine(date, p.lineId as string, true)}
+                        >
+                          Done
+                        </Button>
+                      )}
                       {fromLine && (
                         <KindMenu
                           date={date}
@@ -372,15 +422,26 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
                           title={p.title}
                         />
                       )}
-                      <Button
-                        variant="outlined"
-                        size="compact"
-                        data-chief-plan-run
-                        disabled={pr.busy.has(p.id)}
-                        onClick={() => void pr.approve(p)}
-                      >
-                        {primaryLabel(p)}
-                      </Button>
+                      {finished ? (
+                        <Button
+                          variant="outlined"
+                          size="compact"
+                          data-chief-plan-mark
+                          onClick={() => markLine(date, p.lineId as string, true)}
+                        >
+                          Mark done
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outlined"
+                          size="compact"
+                          data-chief-plan-run
+                          disabled={pr.busy.has(p.id)}
+                          onClick={() => void pr.approve(p)}
+                        >
+                          {primaryLabel(p)}
+                        </Button>
+                      )}
                     </span>
                   ) : (
                     p.action === 'start' &&
@@ -401,20 +462,34 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
             })}
             {notes.map((l) => (
               <li key={l.id} className="chief-plan-row" data-chief-plan-note={l.id}>
-                <label className={`chief-plan-label${l.done ? ' chief-plan-done' : ''}`}>
-                  <input
-                    type="checkbox"
-                    data-chief-note-tick
-                    checked={l.done}
-                    onChange={() =>
-                      void window.api.invoke('days:mark', date, {
-                        done: { lineId: l.id, done: !l.done }
-                      })
-                    }
-                  />
-                  <span className="chief-plan-text">{l.text.trim()}</span>
-                </label>
-                {!l.done && (
+                {l.done ? (
+                  <span className="chief-plan-label chief-plan-done">
+                    <span className="chief-plan-text">Done · {l.text.trim()}</span>
+                  </span>
+                ) : (
+                  <label className="chief-plan-label">
+                    <input
+                      type="checkbox"
+                      data-chief-note-tick
+                      checked={false}
+                      onChange={() => markLine(date, l.id, true)}
+                    />
+                    <span className="chief-plan-body">
+                      <span className="chief-plan-text">{l.text.trim()}</span>
+                      {l.ticketKey && <PlanTicket ticketKey={l.ticketKey} />}
+                    </span>
+                  </label>
+                )}
+                {l.done ? (
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    data-chief-line-undo
+                    onClick={() => markLine(date, l.id, false)}
+                  >
+                    Undo
+                  </Button>
+                ) : (
                   <span className="chief-plan-end">
                     <KindMenu date={date} lineId={l.id} current="note" title={l.text.trim()} />
                   </span>

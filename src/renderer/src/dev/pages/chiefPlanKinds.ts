@@ -182,10 +182,16 @@ export function chiefPlanKinds(h: Harness): Section {
         lines: (await lines(date)).map((l) => (l.id === 'pk-d' ? { ...l, done: true } : l)),
         notes: ''
       })
-      await until(() => !$$('[data-chief-brief] .chief-plan-text').some((n) => (n.textContent ?? '').includes(DONE_LINE)), 4000)
-      const waitingForLine = (await api.invoke<{ lineId?: string; state: string }[]>('proposals:list')).filter(
-        (p) => p.lineId === 'pk-d' && p.state === 'open'
+      await until(
+        () =>
+          !$$('[data-chief-brief] .chief-plan-text').some((n) =>
+            (n.textContent ?? '').includes(DONE_LINE)
+          ),
+        4000
       )
+      const waitingForLine = (
+        await api.invoke<{ lineId?: string; state: string }[]>('proposals:list')
+      ).filter((p) => p.lineId === 'pk-d' && p.state === 'open')
       await check(
         'a line ticked done on Today leaves the plan, in every brief',
         waitingForLine.length === 0 &&
@@ -208,6 +214,58 @@ export function chiefPlanKinds(h: Harness): Section {
         loose.length === 0,
         loose.map((n) => n.textContent).join(' | ')
       )
+
+      // Marked done from the plan, and a line's ticket.
+      const TICKET_LINE = 'fix the backfill gap'
+      await api.invoke('days:save', date, {
+        lines: [
+          ...(await lines(date)),
+          {
+            id: 'pk-t',
+            text: TICKET_LINE,
+            done: false,
+            sessionIds: [],
+            ticketKey: 'PROJ-103',
+            createdAt: Date.now()
+          }
+        ],
+        notes: ''
+      })
+      await api.invoke('proposals:brief', 'away')
+      await until(() => Boolean(rowOf(TICKET_LINE)), 4000)
+      const chip = (): HTMLElement | null | undefined =>
+        rowOf(TICKET_LINE)?.querySelector<HTMLElement>('[data-chief-plan-ticket="PROJ-103"]')
+      await check(
+        'a line linked to a ticket on Home shows its key and status in the plan',
+        await until(() => Boolean(chip()?.querySelector('svg')), 6000),
+        chip()?.outerHTML.slice(0, 200) ?? 'no key'
+      )
+      await click(rowOf(TICKET_LINE)?.querySelector<HTMLElement>('[data-chief-plan-mark]') ?? null)
+      await until(() => /^Done · /.test(rowOf(TICKET_LINE)?.textContent ?? ''), 4000)
+      await check(
+        'Mark done in the plan ticks the Today line and leaves one line with Undo',
+        (await lines(date)).find((l) => l.id === 'pk-t')?.done === true &&
+          buttons(rowOf(TICKET_LINE)).join(',') === 'Undo',
+        `${rowOf(TICKET_LINE)?.textContent ?? 'no row'}`
+      )
+      await click(word(rowOf(TICKET_LINE), 'Undo') ?? null)
+      await until(() => buttons(rowOf(TICKET_LINE)).includes('Start session'), 4000)
+      await check(
+        'and Undo puts the line and its Start session back',
+        (await lines(date)).find((l) => l.id === 'pk-t')?.done === false &&
+          buttons(rowOf(TICKET_LINE)).includes('Start session'),
+        buttons(rowOf(TICKET_LINE)).join(',')
+      )
+      // Linking a session to the ticket, on Tickets or anywhere, settles the line.
+      await api.invoke('jira:link', 'fixture-rec-done', 'PROJ-103')
+      await api.invoke('proposals:brief', 'away')
+      await wait(600)
+      await check(
+        'a line whose ticket already has a session is not offered a start',
+        !rowOf(TICKET_LINE),
+        rowOf(TICKET_LINE)?.textContent ?? ''
+      )
+      await api.invoke('jira:link', 'fixture-rec-done', null)
 
       // Clean up: close the session the start made.
       await click($$<HTMLElement>('[data-chief-undo]').pop() ?? null)

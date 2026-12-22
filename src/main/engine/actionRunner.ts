@@ -311,7 +311,13 @@ async function runStart(p: Proposal): Promise<Done> {
   await noteEffect('sessions:create', input)
   const r = await createSession(input)
   if (!r.ok || !r.record) return { ok: false, result: r.error ?? 'Failed: not started' }
-  if (p.lineId) markDay(dayKey(new Date()), { link: { lineId: p.lineId, sessionId: r.record.id } })
+  if (p.lineId) {
+    const today = dayKey(new Date())
+    // The line's ticket goes with it, as it does when you start one from Home.
+    const key = getState().days?.[today]?.lines.find((l) => l.id === p.lineId)?.ticketKey
+    if (key) linkSessionToTicket(r.record.id, key)
+    markDay(today, { link: { lineId: p.lineId, sessionId: r.record.id } })
+  }
   return {
     ok: true,
     result: `Started ${p.title}`,

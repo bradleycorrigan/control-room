@@ -456,6 +456,20 @@ export function home(h: Harness): Section {
             !wrapped?.classList.contains('day-line--done'),
           wrapped?.textContent ?? 'no line'
         )
+        {
+          // Mark done? sits on the title's line, level with the dot (it was 28px low)
+          const mid = (el: Element | null | undefined): number => {
+            const r = el?.getBoundingClientRect()
+            return r ? r.top + r.height / 2 : NaN
+          }
+          const dotMid = mid(wrapped?.querySelector('.day-dot-button'))
+          const askMid = mid(wrapped?.querySelector('[data-day-mark-done]'))
+          await check(
+            'Mark done? is level with the line dot',
+            Math.abs(dotMid - askMid) <= 1.5,
+            `dot ${dotMid.toFixed(1)}, Mark done? ${askMid.toFixed(1)}`
+          )
+        }
         await check(
           'with one session still working, the most urgent status wins',
           dotOf(lineWith('Keep the lights on')) === 'working' &&

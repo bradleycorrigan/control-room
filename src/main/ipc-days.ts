@@ -10,7 +10,7 @@ import {
   type DayLine
 } from './days'
 import { isPlanKind } from './engine/planKind'
-import { syncLineProposals } from './ipc-proposals'
+import { moveLineInBriefs, syncLineProposals } from './ipc-proposals'
 
 function clean(raw: unknown): DayDoc | null {
   const d = raw as Partial<DayDoc> | null
@@ -90,6 +90,8 @@ export function markDay(date: unknown, change: unknown): boolean {
     d.days = { ...(d.days ?? {}), [date]: { ...day, lines } }
   })
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('days:changed', date)
+  if (c.done && typeof c.done.lineId === 'string' && typeof c.done.done === 'boolean')
+    moveLineInBriefs(date, c.done.lineId, c.done.done)
   syncLineProposals(date)
   return true
 }

@@ -13,6 +13,7 @@ import {
   parseDrafts,
   parseMergeRequest,
   primaryLabel,
+  staleLineProposals,
   standupText,
   type GenInput,
   type Proposal,
@@ -405,6 +406,49 @@ check('"emerge 5" is not one', parseMergeRequest('emerge 5') === null)
     'the standup copy lists what happened and the plan',
     text.includes('DMS pushed #641') && text.includes('Merge #552, then #641'),
     text
+  )
+}
+
+{
+  // The plan keeps only today's open lines that have no session yet.
+  const start = (id: string, over: Partial<Proposal> = {}): Proposal => ({
+    id,
+    action: 'start',
+    target: id,
+    lineId: id,
+    sessionId: null,
+    title: id,
+    dot: 'idle',
+    what: '',
+    payload: id,
+    reason: '',
+    covers: [],
+    createdAt: NOW,
+    drafted: 'template',
+    state: 'open',
+    ...over
+  })
+  const gone = staleLineProposals(
+    [
+      start('open'),
+      start('ticked'),
+      start('has-session'),
+      start('yesterday'),
+      start('running', { lineId: 'has-session', running: true }),
+      start('typed', { lineId: 'yesterday', manual: true }),
+      start('sent', { lineId: 'yesterday', state: 'sent' })
+    ],
+    [
+      { id: 'open', done: false },
+      { id: 'ticked', done: true },
+      { id: 'has-session', done: false }
+    ],
+    (id) => id === 'has-session'
+  )
+  check(
+    'lines that are done, have a session or belong to an earlier day leave the plan; running, typed and handled ones stay',
+    gone.join(',') === 'ticked,has-session,yesterday',
+    gone.join(',')
   )
 }
 

@@ -472,6 +472,27 @@ export function mergeOffers(
   return kept
 }
 
+/**
+ * Waiting starts and asks whose Today line no longer wants them: the line is
+ * done, already has a session, or isn't on today's list (it belongs to an
+ * earlier day; a line you carried over has its own). One that is running, or
+ * that you typed yourself, stays.
+ */
+export function staleLineProposals(
+  list: Proposal[],
+  todayLines: readonly { id: string; done: boolean }[],
+  hasSession: (lineId: string) => boolean
+): string[] {
+  const byId = new Map(todayLines.map((l) => [l.id, l]))
+  return list
+    .filter((p) => {
+      if (!p.lineId || !isLive(p) || p.running || p.manual) return false
+      const line = byId.get(p.lineId)
+      return !line || line.done || hasSession(line.id)
+    })
+    .map((p) => p.id)
+}
+
 // ---- asking the model for wording -------------------------------------------
 
 export interface DraftEntry {
