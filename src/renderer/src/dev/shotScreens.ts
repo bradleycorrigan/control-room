@@ -1708,6 +1708,41 @@ export function registerShotScreens(deps: ShotDeps): void {
     setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-waiting')?.key ?? null)
     await new Promise((r) => setTimeout(r, 800))
   })
+  // A long turn under way: Claude's notes on the way, with its steps between.
+  registerShotScreen('session-chat-live', async () => {
+    try {
+      sessionStorage.setItem('cr-session-view', 'chat')
+    } catch {
+      // shot runs have storage; nothing to do without it
+    }
+    const said = (text: string): object => ({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'text', text }] }
+    })
+    const ran = (id: string, description: string): object => ({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'pwd', description } }]
+      }
+    })
+    await window.api.invoke('dev:chat-lines', 'fixture-working', [
+      said(
+        'The diff looks right, but `strict: false` has gone from `config.yaml`. I’m checking whether that is already the default.'
+      ),
+      ran('shot-1', 'Search the docs'),
+      said('Nothing to worry about: the docs say `strict` defaults to false. Next, the tests.'),
+      ran('shot-2', 'Run the tests'),
+      ran('shot-3', 'Read the failures'),
+      said('Three tests fail, and all three are mine: I added a field after the last run.'),
+      ran('shot-4', 'Run the three failing tests again')
+    ])
+    setView('sessions')
+    setPaletteOpen(false)
+    const list = sessions.length > 0 ? sessions : await listSessions()
+    setOpenSessionKey(list.find((s) => s.claudeSessionId === 'fixture-working')?.key ?? null)
+    await new Promise((r) => setTimeout(r, 1200))
+  })
   registerShotScreen('session-chat', async () => {
     try {
       sessionStorage.setItem('cr-session-view', 'chat')

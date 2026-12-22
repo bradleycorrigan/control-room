@@ -280,6 +280,11 @@
   white-space: nowrap;
 }
 
+/* Between two notes of the turn Claude is on: quieter than the notes. */
+.cr-chat-work[data-live] .cr-chat-work-headline {
+  color: inherit;
+}
+
 .cr-chat-work-tally {
   flex-shrink: 0;
 }

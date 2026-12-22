@@ -538,23 +538,38 @@ export function chatView(h: Harness): Section {
         $('[data-chat-view]') ? 'chat still showing' : 'no terminal'
       )
 
-      // While Claude works, the folded line shows its latest note as plain
-      // words: the working session's note has **bold** and `code` in it.
+      // While Claude works, each note it writes on the way shows in full, like
+      // a reply, with one line for the steps between two notes.
       await openSessionByTitle('Working session')
       await click(byText('.session-detail-actions .cr-segmented__option', 'Chat'))
-      await until(() => Boolean($('[data-chat-work] .cr-chat-work-headline')), 4000)
-      const headline = $('[data-chat-work] .cr-chat-work-headline')?.textContent ?? ''
+      const notes = (): HTMLElement[] =>
+        $$<HTMLElement>('[data-chat-view] > .cr-chat-scroll > [data-chat-claude]')
+      const noteOf = (words: string): HTMLElement | undefined =>
+        notes().find((n) => (n.textContent ?? '').includes(words))
+      await until(() => Boolean(noteOf('status tests')), 4000)
       await check(
-        'the live work line shows Claude’s latest note without markdown marks',
-        headline.includes('status tests') && !/[*`]/.test(headline),
-        headline || 'no work line'
+        'while Claude works, its note shows in full above the steps, not folded into a line',
+        Boolean(noteOf('status tests')) &&
+          !/[*`]/.test(noteOf('status tests')?.textContent ?? '') &&
+          Boolean($('[data-chat-work][data-live]')),
+        notes()
+          .map((n) => n.textContent)
+          .join(' | ') || 'no notes'
       )
       // Every kind of tool has its own glyph; opened, the working session's
       // steps show all seven.
       {
-        await click($('[data-chat-work] .cr-chat-work-summary'))
+        for (const line of $$('[data-chat-work] .cr-chat-work-summary')) {
+          line.scrollIntoView({ block: 'center' })
+          await wait(200)
+          await click(line)
+        }
         await until(() => Boolean($('[data-chat-work] .cr-chat-tools-more')), 2000)
-        await click($('[data-chat-work] .cr-chat-tools-more'))
+        for (const more of $$('[data-chat-work] .cr-chat-tools-more')) {
+          more.scrollIntoView({ block: 'center' })
+          await wait(200)
+          await click(more)
+        }
         const kinds = new Set(
           $$<HTMLElement>('[data-chat-work] .cr-chat-tool').map((r) => r.dataset.toolKind)
         )
@@ -568,6 +583,13 @@ export function chatView(h: Harness): Section {
         const links = $$<HTMLElement>('[data-chat-work] [data-chat-file-link]')
         const at = (name: string): HTMLElement | null =>
           links.find((l) => (l.textContent ?? '').includes(name)) ?? null
+        // With every step open the chat is taller than the window: bring the
+        // link to the middle, or the click lands off the page.
+        const showLink = async (name: string): Promise<void> => {
+          at(name)?.scrollIntoView({ block: 'center' })
+          await wait(200)
+        }
+        await showLink('status.js')
         await click(at('status.js'))
         await until(() => Boolean($('.cr-chat-viewer [data-code-editor]')), 4000)
         await wait(300)
@@ -581,6 +603,7 @@ export function chatView(h: Harness): Section {
         await key('Escape')
         await until(() => !$('.cr-chat-viewer'), 2000)
         // An edit has no line number of its own: the line is where its new text sits.
+        await showLink('index.js')
         await click(at('index.js'))
         await until(() => Boolean($('.cr-chat-viewer [data-code-editor]')), 4000)
         await wait(300)
@@ -593,6 +616,77 @@ export function chatView(h: Harness): Section {
         )
         await key('Escape')
         await until(() => !$('.cr-chat-viewer'), 2000)
+      }
+
+      // Two more notes with a step after each: every one stays on screen, the
+      // step Claude is on is named, and the turn folds once it ends.
+      {
+        const said = (text: string): object => ({
+          type: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text }] }
+        })
+        const ran = (id: string, description: string): object => ({
+          type: 'assistant',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'tool_use', id, name: 'Bash', input: { command: 'pwd', description } }
+            ]
+          }
+        })
+        await api.invoke('dev:chat-lines', 'fixture-working', [
+          said('Checkpoint one: the parser drops empty lines.'),
+          ran('dev-check-1', 'Run the parser tests'),
+          said('Checkpoint two: fixed, now checking the callers.'),
+          ran('dev-check-2', 'Look for other callers')
+        ])
+        const lines = (): string[] =>
+          $$<HTMLElement>('[data-chat-work][data-live] .cr-chat-work-headline').map(
+            (h) => h.textContent ?? ''
+          )
+        await until(() => lines().join() === 'Look for other callers', 6000)
+        await check(
+          'every note stays on screen, and only the newest line says what Claude is doing',
+          Boolean(noteOf('status tests') && noteOf('Checkpoint one') && noteOf('Checkpoint two')) &&
+            lines().join() === 'Look for other callers',
+          `${notes().length} notes; lines ${lines().join(' | ')}`
+        )
+        // Opening the steps above left the chat scrolled up, which holds the turn open.
+        if ($('.cr-chat-jump')) await click($('.cr-chat-jump'))
+        await until(() => !$('.cr-chat-jump'), 3000)
+        await api.invoke('dev:set-fixture-status', 'working.json', 'idle')
+        await check(
+          'the turn folds to one line once Claude stops',
+          await until(() => !noteOf('Checkpoint one') && !$('[data-chat-work][data-live]'), 8000),
+          `${notes().length} notes; ${$$('[data-chat-work][data-live]').length} live lines`
+        )
+        await api.invoke('dev:set-fixture-status', 'working.json', 'busy')
+        await until(() => Boolean($('[data-chat-working]') && noteOf('Checkpoint two')), 8000)
+        const scroller = $<HTMLElement>('.cr-chat-scroll')
+        const tall = scroller?.style.maxHeight ?? ''
+        if (scroller) {
+          scroller.style.maxHeight = '160px'
+          await wait(300)
+          scroller.scrollTop = 0
+          await wait(300)
+        }
+        await api.invoke('dev:set-fixture-status', 'working.json', 'idle')
+        await until(() => !$('[data-chat-working]'), 8000)
+        await wait(600)
+        await check(
+          'scrolled up to read, the turn stays open when Claude stops',
+          Boolean(noteOf('Checkpoint one')),
+          `${notes().length} notes; scrollTop ${scroller?.scrollTop} of ${scroller?.scrollHeight}`
+        )
+        await click($('.cr-chat-jump'))
+        await check(
+          'and folds once you go back to the latest',
+          await until(() => !noteOf('Checkpoint one'), 4000),
+          `${notes().length} notes`
+        )
+        if (scroller) scroller.style.maxHeight = tall
+        await api.invoke('dev:set-fixture-status', 'working.json', 'busy')
+        await until(() => Boolean($('[data-chat-working]')), 8000)
       }
 
       // While Claude works, a message you send joins a queue above the box:

@@ -108,8 +108,10 @@ type Work = {
   steps: (Said | Tools)[]
   from: string | null
   to: string | null
-  /** The turn Claude is on right now: everything so far is work, even its last words. */
+  /** One run of steps in the turn Claude is on now, between two of its notes. */
   live: boolean
+  /** The step Claude is on, for the newest run while it works. */
+  now: ToolEntry | null
 }
 type Item = Exclude<ChatEntry, ToolEntry | TurnMark> | Tools | Work
 
@@ -179,10 +181,11 @@ function group(entries: ChatEntry[]): (Item | TurnMark)[] {
  * Each turn's work folded into one line. A turn is what follows one of your
  * messages; its work is everything up to its last tool call, and what Claude
  * says after that is its reply, shown in full. A turn with no tool calls is
- * all reply. While Claude is working, the whole current turn is work: its
- * latest words may be a note on the way, not the answer.
+ * all reply. The turn you are watching (`unfolded`) stays open: each note
+ * Claude writes on the way shows as a reply does, with one line between notes
+ * for the steps it took.
  */
-function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
+function fold(items: (Item | TurnMark)[], unfolded: boolean, working: boolean): Item[] {
   const out: Item[] = []
   let turn: Item[] = []
   let asked: string | null = null
@@ -190,11 +193,23 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
     const lastTool = turn.map((i) => i.kind).lastIndexOf('tools')
     if (lastTool === -1) {
       out.push(...turn)
+    } else if (last && unfolded) {
+      turn.forEach((item, i) => {
+        if (item.kind !== 'tools') {
+          out.push(item)
+          return
+        }
+        out.push({
+          kind: 'work',
+          id: `w-${item.id}`,
+          steps: [item],
+          from: null,
+          to: null,
+          live: true,
+          now: working && i === turn.length - 1 ? item.tools[item.tools.length - 1] : null
+        })
+      })
     } else {
-      const live = last && working
-      // Words after the last tool call show as a reply even while Claude
-      // works. Folding them into the live work line made the finished reply
-      // jump out of it when the turn ended: the "clips and then comes in".
       const steps = turn.slice(0, lastTool + 1) as (Said | Tools)[]
       const times = steps
         .flatMap((s) => (s.kind === 'tools' ? s.tools.map((t) => t.at) : [s.at]))
@@ -205,7 +220,8 @@ function fold(items: (Item | TurnMark)[], working: boolean): Item[] {
         steps,
         from: asked ?? times[0] ?? null,
         to: times[times.length - 1] ?? null,
-        live
+        live: false,
+        now: null
       })
       out.push(...turn.slice(lastTool + 1))
     }
@@ -396,15 +412,23 @@ export default function ChatView({
   const sendingNow = waiting.some((m) => m.state === 'sent')
   // No manual useMemo: the React Compiler memoizes these, and a manual one
   // around values derived from `landed` stops it compiling the component.
-  const items = fold(group(entries ?? []), working && !sendingNow)
+  const live = working && !sendingNow
+  // The turn you watched folds once it ends, but not while Claude is asking
+  // you something, nor while you are scrolled up reading it.
+  const [unfolded, setUnfolded] = useState(live)
+  const asking = mine.length > 0 || Boolean(choice.choice)
+  const keepOpen = live || (unfolded && !sendingNow && (asking || !follow.atBottom))
+  if (keepOpen !== unfolded) setUnfolded(keepOpen)
+  const items = fold(group(entries ?? []), keepOpen, live)
   // Content that gets shorter at the bottom eases away instead of jumping.
   const settleRef = useEaseShrink(scrollRef, follow.atBottom)
   const rows = withDays(items)
   // Only the newest reply offers its choices, and only until you answer.
   const lastAssistant = items.map((i) => i.kind).lastIndexOf('assistant')
   const lastUser = items.map((i) => i.kind).lastIndexOf('user')
+  const lastWork = items.map((i) => i.kind).lastIndexOf('work')
   const offerFor =
-    richReplies && !readOnly && waiting.length === 0 && lastAssistant > lastUser
+    richReplies && !readOnly && waiting.length === 0 && lastAssistant > Math.max(lastUser, lastWork)
       ? items[lastAssistant].id
       : null
   // While Claude works the message joins the queue; otherwise it goes.
@@ -1386,20 +1410,6 @@ const ToolGroup = memo(function ToolGroup({
   )
 })
 
-/**
- * The first line of a note as plain words, for a one-line summary: no `**`,
- * backticks, heading marks or list bullets, and a link shows as its text.
- */
-function plainLine(text: string): string | null {
-  const line = text.split('\n').find((l) => l.trim())
-  if (!line) return null
-  return line
-    .replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|>\s*)/, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*|__|`/g, '')
-    .trim()
-}
-
 function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`
 }
@@ -1434,8 +1444,9 @@ function Tally({ tools }: { tools: ToolEntry[] }): React.JSX.Element {
 }
 
 /**
- * A turn's work as one line: how long it took and what it did, or while
- * Claude is on it, its latest note. Opens to every note and tool call.
+ * A turn's work as one line: how long it took and what it did. While Claude
+ * is on the turn, one line per run of steps, the newest saying what it is
+ * doing now. Opens to every note and tool call.
  */
 const WorkBlock = memo(function WorkBlock({
   work,
@@ -1447,15 +1458,20 @@ const WorkBlock = memo(function WorkBlock({
   const [open, setOpen] = useState(false)
   const tools = work.steps.flatMap((s) => (s.kind === 'tools' ? s.tools : []))
   const failed = tools.filter((t) => t.failed).length
-  const note = [...work.steps].reverse().find((s): s is Said => s.kind === 'assistant')
   const time = took(work.from, work.to)
   const headline = work.live
-    ? (plainLine(note?.text ?? '') ?? 'Working')
+    ? work.now && [work.now.label, work.now.detail].filter(Boolean).join(' ')
     : time
       ? `Worked for ${time}`
       : 'Worked'
   return (
-    <div className="cr-chat-work" data-chat-work data-open={open || undefined} data-new={isNew}>
+    <div
+      className="cr-chat-work"
+      data-chat-work
+      data-live={work.live || undefined}
+      data-open={open || undefined}
+      data-new={isNew}
+    >
       <button
         type="button"
         className="cr-chat-work-summary"
@@ -1463,7 +1479,7 @@ const WorkBlock = memo(function WorkBlock({
         onClick={() => setOpen((o) => !o)}
       >
         <Icon name="ChevronRight" size={14} className="cr-chat-work-chevron" />
-        <span className="cr-chat-work-headline">{headline}</span>
+        {headline && <span className="cr-chat-work-headline">{headline}</span>}
         {tools.length > 0 && <Tally tools={tools} />}
         {failed > 0 && <span className="cr-chat-tool-failed">{failed} failed</span>}
       </button>
