@@ -614,10 +614,9 @@ export function sessionHeader(h: Harness): Section {
       await wait(400)
       {
         const filtersRect = $('.backlog-filters')?.getBoundingClientRect()
-        // One line: the tabs and the menus group share a row (a wrap drops the
-        // menus a full row below). The row's own height includes its 12px
-        // bottom padding, so height alone can't tell one line from two.
-        const tabsTop = $('.backlog-filter-tabs')?.getBoundingClientRect().top ?? NaN
+        // One line: the title, the menus and New ticket share a row.
+        const title = $('.backlog-title')?.getBoundingClientRect()
+        const middle = title ? title.top + title.height / 2 : NaN
         const menusRect = $('.backlog-filter-menus')?.getBoundingClientRect()
         await check(
           'the filter row stays on one line with the ticket panel open',
@@ -625,12 +624,12 @@ export function sessionHeader(h: Harness): Section {
             filtersRect &&
             menusRect &&
             filtersRect.height > 0 &&
-            Math.abs(menusRect.top - tabsTop) < 8 &&
+            Math.abs(menusRect.top + menusRect.height / 2 - middle) < 8 &&
             filtersRect.height < 60
           ),
-          `height ${Math.round(filtersRect?.height ?? 0)}, tabs top ${Math.round(tabsTop)}, menus top ${Math.round(menusRect?.top ?? 0)}`
+          `height ${Math.round(filtersRect?.height ?? 0)}, title middle ${Math.round(middle)}, menus top ${Math.round(menusRect?.top ?? 0)}`
         )
-        const tabs = $$('.backlog-filter-tabs .backlog-filter')
+        const tabs = $$('.backlog-filter-menus .backlog-menu-button, .backlog-view-option')
         const outside = tabs.filter((t) => {
           const r = t.getBoundingClientRect()
           return (
@@ -641,7 +640,7 @@ export function sessionHeader(h: Harness): Section {
           )
         })
         await check(
-          'every tab button stays fully visible in the row, none clipped',
+          'every header control stays fully visible in the row, none clipped',
           tabs.length > 0 && outside.length === 0,
           `${outside.length} of ${tabs.length} clipped or out of bounds`
         )

@@ -1,6 +1,6 @@
 // Page checks: cycles.
 
-import { api, wait, click, until, byText, $, $$, type Section } from './helpers'
+import { api, wait, click, until, key, byText, $, $$, type Section } from './helpers'
 import type { Harness } from './harness'
 
 export function currentCycleCompletes(h: Harness): Section {
@@ -130,6 +130,16 @@ export function completingCycle(h: Harness): Section {
           (await until(() => /kestrel/.test($('[data-no-cycle]')?.textContent ?? ''), 3000)),
         `ticked ${startTicked}; ${$('[data-no-cycle]')?.textContent ?? 'no prompt'}`
       )
+      await check(
+        'completing a cycle opens its recap: what finished, what carries over, and planning the next',
+        await until(() => {
+          const recap = $('[data-cycle-recap]')?.textContent ?? ''
+          return /finished/.test(recap) && /Carrying over/.test(recap) && /Plan kestrel/.test(recap)
+        }, 2000),
+        $('[data-cycle-recap]')?.textContent ?? 'no recap'
+      )
+      await key('Escape')
+      await until(() => !$('[data-cycle-recap]'), 2000)
       await click(byText('[data-no-cycle] button', 'Start kestrel'))
       await click(byText('.cr-confirm-actions button', 'Start kestrel'))
       await until(() => !$('[data-no-cycle]'), 3000)

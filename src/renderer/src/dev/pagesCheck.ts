@@ -74,6 +74,7 @@ import { devContainers, editorAndSetup, settings } from './pages/settings'
 import { sidebarOpenTabs } from './pages/sidebar'
 import { sidebarConsistency } from './pages/sidebarConsistency'
 import { scrollingFullScreenAgent, terminalFocusRing, terminalSettings } from './pages/terminal'
+import { ticketViews } from './pages/ticketViews'
 import { ticketBarFilter, ticketPanelFields, ticketSidebar } from './pages/tickets'
 
 export type { PagesCheckContext } from './pages/helpers'
@@ -197,6 +198,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     dbtLineage(h),
     ticketSidebar(h),
     ticketPanelFields(h),
+    ticketViews(h),
     sessionNotes(h),
     promptSnippets(h),
     inlineRenameAndArchive(h)

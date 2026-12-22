@@ -4,24 +4,20 @@
  * in it (backlog.css has the grid; IssueRow sets each title's end).
  */
 export const ROW_COLS = [
+  'session',
+  'pr',
   'status',
-  'type',
   'epic',
   'cycle',
   'estimate',
-  'subtasks',
-  'session',
-  'pr',
-  'slack',
   'age',
-  'updated',
   'avatar'
 ] as const
 
 export type RowCol = (typeof ROW_COLS)[number]
 
-/** The grid column the title starts in: after pick, priority, key, status mark and "carries over". */
-export const TITLE_COL = 6
+/** The grid column the title starts in: after pick, priority, status mark and "carries over". */
+export const TITLE_COL = 5
 
 /**
  * Where a title's grid column ends: just before the first shown column that
@@ -30,5 +26,5 @@ export const TITLE_COL = 6
  */
 export function titleColumnEnd(shown: ReadonlySet<RowCol>, has: (c: RowCol) => boolean): number {
   const first = ROW_COLS.findIndex((c) => shown.has(c) && has(c))
-  return first < 0 ? TITLE_COL + ROW_COLS.length + 2 : TITLE_COL + 1 + first
+  return first < 0 ? TITLE_COL + ROW_COLS.length + 1 : TITLE_COL + 1 + first
 }

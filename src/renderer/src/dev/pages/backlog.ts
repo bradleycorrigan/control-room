@@ -135,8 +135,9 @@ export function backlog(h: Harness): Section {
       await check(
         'and showing it lands on Everyone with the ticket',
         Boolean(row('TEAM-202')) &&
-          $('.backlog-filter-tabs [aria-checked="true"]')?.textContent?.startsWith('Everyone') ===
-            true
+          $('[aria-label="Whose tickets"] [aria-checked="true"]')?.textContent?.startsWith(
+            'Everyone'
+          ) === true
       )
       await key('Escape')
 
@@ -181,7 +182,7 @@ export function backlog(h: Harness): Section {
       await click($('.backlog-menu-button[aria-label^="Filter"]'))
       await click(byText('.backlog-filter-menu button', 'Clear filters'))
       {
-        const chip = row('PROJ-101')?.querySelector<HTMLElement>('.backlog-pill--accent')
+        const chip = row('PROJ-101')?.querySelector<HTMLElement>('.backlog-pill--epic')
         await click(chip, ['alt'])
         await check(
           '⌥-clicking an epic chip filters to that epic',
@@ -196,7 +197,7 @@ export function backlog(h: Harness): Section {
 
       await check(
         'values sit in pills: the epic, priority, estimate',
-        Boolean(row('PROJ-101')?.querySelector('.backlog-pill--accent')) &&
+        Boolean(row('PROJ-101')?.querySelector('.backlog-pill--epic')) &&
           Boolean(row('PROJ-101')?.querySelector('[aria-label="High priority"]')) &&
           [...(row('PROJ-101')?.querySelectorAll<HTMLElement>('.backlog-pill') ?? [])].some(
             (p) => p.textContent === '4h'
@@ -486,12 +487,15 @@ export function backlog(h: Harness): Section {
         ($('.backlog-drawer')?.getAttribute('aria-label') ?? '').startsWith(firstKey ?? '?')
       )
       {
-        // The age moved out of the header to the line under the title, in full.
-        const age = $('.backlog-drawer-byline .backlog-age')?.textContent?.trim() ?? ''
+        // Under the title: one step per column, saying how long it's been in this one.
+        const here = $('.backlog-drawer .ticket-path [aria-current="step"]')
+        const age = here?.textContent?.trim() ?? ''
         await check(
-          'the age sits on the meta line under the title and reads "Nd in <status>"',
-          /^\d+d in .+/.test(age) && !$('.backlog-drawer-crumbs .backlog-age'),
-          age || 'no age on the meta line'
+          'the status bar under the title marks where the ticket is and for how long',
+          /(so far|ago|now)$/i.test(age) &&
+            $$('.backlog-drawer .ticket-path-step').length >= 3 &&
+            !$('.backlog-drawer-crumbs .backlog-age'),
+          age || 'no current step'
         )
         // Top row: only controls. Second row: the crumbs, key in full, at the panel's width.
         const head = $<HTMLElement>('.backlog-drawer-header')
@@ -1294,7 +1298,7 @@ export function backlog(h: Harness): Section {
         await until(() =>
           ['TEAM-202', 'PROJ-102'].every((k) =>
             /Partner dashboards/.test(
-              row(k)?.querySelector('.backlog-pill--accent')?.textContent ?? ''
+              row(k)?.querySelector('.backlog-pill--epic')?.textContent ?? ''
             )
           )
         )
@@ -1376,14 +1380,12 @@ export function backlog(h: Harness): Section {
         )
         await check(
           'and the saved view stays selected, marked as changed, with Save and Reset',
-          Boolean(
-            $('.backlog-filter-tabs .backlog-view-tab--selected .backlog-view-tab-changed')
-          ) &&
-            Boolean(byText('.backlog-filter-tabs .backlog-view-tab-action', 'Save')) &&
-            Boolean(byText('.backlog-filter-tabs .backlog-view-tab-action', 'Reset')),
+          Boolean($('.backlog-view-tab--selected .backlog-view-tab-changed')) &&
+            Boolean(byText('.backlog-view-tab-action', 'Save')) &&
+            Boolean(byText('.backlog-view-tab-action', 'Reset')),
           $('.backlog-view-tab--selected')?.textContent ?? 'no view selected'
         )
-        await click(byText('.backlog-filter-tabs .backlog-view-tab-action', 'Reset'))
+        await click(byText('.backlog-view-tab-action', 'Reset'))
         await check(
           'Reset puts the view back as saved',
           rows().length === mineCount && !$('.backlog-view-tab-changed'),
@@ -1683,13 +1685,13 @@ export function backlog(h: Harness): Section {
         await key('Escape')
         await until(() => !$('.backlog-drawer'))
 
-        // A card's pick check sits in its bottom-right corner: it takes no room
-        // in the top row (so priority starts at the edge) and covers nothing.
+        // A card's pick check has its own place in the top row, after the key,
+        // so it covers nothing.
         const hit = (x: DOMRect, y: DOMRect): boolean =>
           x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom
         const clashes = $$<HTMLElement>('.backlog-card').filter((card) => {
           const pick = card.querySelector('.backlog-card-pick')
-          if (!pick || pick.closest('.backlog-card-top')) return true
+          if (!pick || !pick.closest('.backlog-card-top')) return true
           const box = pick.getBoundingClientRect()
           // The summary's box spans the card; what must stay clear is its text,
           // line by line.
@@ -1703,12 +1705,12 @@ export function backlog(h: Harness): Section {
             : []
           return (
             [...card.querySelectorAll('.backlog-card-top > *, .backlog-pill')].some(
-              (el) => el !== pick && hit(box, el.getBoundingClientRect())
+              (el) => !el.contains(pick) && hit(box, el.getBoundingClientRect())
             ) || lines.some((line) => hit(box, line))
           )
         })
         await check(
-          "a board card's pick check takes no room in its top row and covers nothing",
+          "a board card's pick check sits in its top row and covers nothing",
           $$('.backlog-card .backlog-card-pick').length > 0 && clashes.length === 0,
           clashes.map((c) => c.dataset.issue).join(', ') ||
             `${$$('.backlog-card .backlog-card-pick').length} checks`
@@ -1743,7 +1745,7 @@ export function backlog(h: Harness): Section {
         // Meta columns: every row puts each value at the same x, at volume too.
         await api.invoke('dev:jira-filler', 60)
         await refreshTickets()
-        const cells = ['type', 'estimate', 'session', 'pr', 'slack', 'age', 'updated', 'avatar']
+        const cells = ['session', 'pr', 'status', 'epic', 'cycle', 'estimate', 'age', 'avatar']
         const spread = (): string[] =>
           cells.flatMap((c) => {
             const xs = $$<HTMLElement>(`.backlog-row .backlog-cell--${c}`).map((el) =>
@@ -1751,9 +1753,9 @@ export function backlog(h: Harness): Section {
             )
             return new Set(xs).size > 1 ? [`${c}: ${[...new Set(xs)].join('/')}`] : []
           })
-        const emptyCellsKept = $$('.backlog-row').every(
-          (r) => r.querySelectorAll('.backlog-cell').length >= 8
-        )
+        const emptyCellsKept =
+          new Set($$('.backlog-row').map((r) => r.querySelectorAll('.backlog-cell').length))
+            .size === 1
         await check(
           'every row puts its meta columns at the same x, with 60 more tickets',
           $$('.backlog-row').length > 40 && spread().length === 0 && emptyCellsKept,
@@ -1814,14 +1816,20 @@ export function backlog(h: Harness): Section {
             let cut = 0
             for (const r of $$<HTMLElement>('.backlog-row')) {
               const title = r.querySelector<HTMLElement>('.backlog-row-summary')
-              if (!title) continue
-              const filled = [...r.querySelectorAll<HTMLElement>('.backlog-cell')].filter(
+              // The key follows the title; sub-tasks and Slack sit at the cell's end.
+              const after = r.querySelector<HTMLElement>('.backlog-row-key')
+              if (!title || !after) continue
+              const filled = [
+                ...r.querySelectorAll<HTMLElement>(
+                  '.backlog-cell, .backlog-row-title > :not(.backlog-row-main)'
+                )
+              ].filter(
                 (c) =>
                   c.offsetParent !== null &&
                   c.childElementCount + (c.textContent?.trim().length ?? 0) > 0
               )
               const nextLeft = Math.min(...filled.map((c) => c.getBoundingClientRect().left))
-              const gap = nextLeft - title.getBoundingClientRect().right
+              const gap = nextLeft - after.getBoundingClientRect().right
               if (title.scrollWidth > title.clientWidth) {
                 cut++
                 if (gap > 16) cutWithRoom.push(`${r.dataset.issue} (${Math.round(gap)}px free)`)
@@ -1870,27 +1878,12 @@ export function backlog(h: Harness): Section {
         await refreshTickets()
       }
       {
-        // Three times on a row, each saying what it is: "est. 1d", the ring,
-        // "2d ago". And the session chip ("stopped +1") isn't cut off.
-        // "est." is drawn by CSS (::before) so the pill's own text stays the value.
-        const est = $$('.backlog-row [data-cell="estimate"] .backlog-pill')
-          .map(
-            (c) =>
-              getComputedStyle(c, '::before').content.replace(/"/g, '') +
-              ' ' +
-              (c.textContent?.trim() ?? '')
-          )
-          .filter((t) => t.trim())
-        const upd = $$('.backlog-row [data-cell="updated"]')
-          .map((c) => c.textContent?.trim() ?? '')
-          .filter(Boolean)
+        // The group header adds up the estimates of what isn't done.
+        const left = $$('.backlog-group-work').map((el) => el.textContent?.trim() ?? '')
         await check(
-          'estimates read "est. …" and last updates read "… ago" or "on …"',
-          est.length > 0 &&
-            est.every((t) => /^est\./.test(t)) &&
-            upd.length > 0 &&
-            upd.every((t) => / ago$|^on /.test(t)),
-          `estimates: ${est.slice(0, 3).join(', ')}; updates: ${upd.slice(0, 3).join(', ')}`
+          'a group header says how much work is left',
+          left.length > 0 && left.every((t) => /^(\d+d)?( ?\d+(\.\d+)?h)? left$/.test(t)),
+          left.join(', ')
         )
         const clipped = $$<HTMLElement>('.backlog-row [data-cell="session"] > *').filter(
           (el) =>

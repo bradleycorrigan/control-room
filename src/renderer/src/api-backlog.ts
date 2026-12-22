@@ -1,4 +1,5 @@
 import type { JiraIssue, JiraResult } from '../../main/exec/jira'
+import type { StatusMove } from '../../main/exec/jiraActivity'
 
 // New renderer wrappers for the backlog round. Existing Jira calls live in
 // api.ts; only what's added here goes in this file (see CLAUDE.md).
@@ -15,4 +16,11 @@ export function createJiraSubtask(
     parentKey,
     summary
   )
+}
+
+/** When each of these tickets changed status, oldest first. */
+export function loadStatusHistory(
+  items: { key: string; updated: string }[]
+): Promise<JiraResult<Record<string, StatusMove[]>>> {
+  return window.api.invoke<JiraResult<Record<string, StatusMove[]>>>('backlog:statusHistory', items)
 }

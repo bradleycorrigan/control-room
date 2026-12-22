@@ -1355,6 +1355,65 @@ export function registerShotScreens(deps: ShotDeps): void {
     document.querySelector<HTMLButtonElement>('[aria-label="Board view"]')?.click()
     await new Promise((r) => setTimeout(r, 400))
   })
+  // Tickets at real volume, mid-cycle, in each of its views.
+  const fullTickets = async (view: 'List' | 'Board' | 'Cycle', count: number): Promise<void> => {
+    setPaletteOpen(false)
+    const day = 86_400_000
+    await window.api.invoke('dev:jira-sprint-patch', 1, {
+      startDate: new Date(Date.now() - 8 * day).toISOString(),
+      endDate: new Date(Date.now() + 4 * day).toISOString()
+    })
+    await window.api.invoke('dev:jira-filler', count)
+    setView('backlog')
+    await new Promise((r) => setTimeout(r, 1000))
+    document.querySelector<HTMLButtonElement>(`[aria-label="${view} view"]`)?.click()
+    await new Promise((r) => setTimeout(r, 900))
+  }
+  registerShotScreen('backlog-full', async () => {
+    await fullTickets('List', 60)
+    // What a row looks like under the pointer or with focus.
+    const row = document.querySelector<HTMLElement>('.backlog-row[data-issue="FILL-2"]')
+    row?.querySelector<HTMLElement>('.backlog-row-actions button')?.focus()
+  })
+  registerShotScreen('backlog-board-full', () => fullTickets('Board', 12))
+  registerShotScreen('backlog-cycle', () => fullTickets('Cycle', 18))
+  // Tickets with sessions on them, in each view, then in a small window.
+  for (const [name, view] of [
+    ['backlog-sessions', 'List'],
+    ['backlog-board-sessions', 'Board'],
+    ['backlog-cycle-sessions', 'Cycle'],
+    ['backlog-small', 'List']
+  ] as const) {
+    registerShotScreen(name, async () => {
+      await window.api.invoke('sessions:rename', 'fixture-rec-waiting', 'PROJ-102 Review tests')
+      if (name === 'backlog-small')
+        await window.api.invoke('dev:window-size', { width: 900, height: 700 })
+      await fullTickets(view, 6)
+    })
+  }
+  registerShotScreen('backlog-finish', async () => {
+    await fullTickets('List', 6)
+    document
+      .querySelector<HTMLElement>('.backlog-row[data-issue="PROJ-101"] .backlog-status-circle')
+      ?.click()
+    await new Promise((r) => setTimeout(r, 700))
+  })
+  // Every ticket in the cycle done: the notice, then the recap.
+  registerShotScreen('backlog-recap', async () => {
+    await fullTickets('List', 6)
+    const board = (await window.api.invoke('jira:board', false)) as {
+      ok: boolean
+      value: { issues: { key: string; sprint: { state: string } | null }[] }
+    }
+    for (const i of board.value.issues)
+      if (i.sprint?.state === 'active') await window.api.invoke('jira:move', i.key, 'Done')
+    setView('home')
+    await new Promise((r) => setTimeout(r, 300))
+    setView('backlog')
+    await new Promise((r) => setTimeout(r, 1200))
+    document.querySelector<HTMLElement>('[data-cycle-clear] button')?.click()
+    await new Promise((r) => setTimeout(r, 900))
+  })
   registerShotScreen('backlog-drawer', async () => {
     setPaletteOpen(false)
     setView('backlog')

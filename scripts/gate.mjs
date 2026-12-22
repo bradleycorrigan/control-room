@@ -357,7 +357,8 @@ const PAGE_SHARDS = [
     'Command palette search',
     'Command palette and title bar',
     'Ticket panel fields',
-    'Ticket sidebar'
+    'Ticket sidebar',
+    'Ticket views'
   ],
   [
     'Dropping',

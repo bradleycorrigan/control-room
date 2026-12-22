@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Icon, StatusDot } from '../../components/primitives'
+import { Button, Icon, StatusDot } from '../../components/primitives'
 import { STATUS_WORDS } from '../../components/primitives/Badge'
 import {
   loadTicketPullRequests,
@@ -11,6 +11,8 @@ import { Avatar, EpicMark, PriorityGlyph, SlackGlyph, StatusGlyph } from '../bac
 import { DRAG_TYPE } from '../backlogStatus'
 import { ageSource, ticketAge } from './ticketAge'
 import { TITLE_COL, titleColumnEnd } from './rowColumns'
+import { formatWork, hoursLeft } from './cyclePlan'
+import { prChipWords, usePullRequest } from '../../state/usePullRequest'
 import { useDropHighlight } from './useDropHighlight'
 import { type SessionEntry } from './ticketSessions'
 import { PickCheck, SelectionAction, SelectionBar } from '../../components/selection'
@@ -26,15 +28,13 @@ import {
   fullDate,
   rowHas,
   slackLink,
-  ticketHandlers,
-  typeName,
-  when
+  ticketHandlers
 } from './shared'
 
 export function LaneMark({ lane }: { lane: Lane }): React.JSX.Element | null {
   const v = lane.value
   if (v?.kind === 'column') return <StatusGlyph name={v.column.name} category={v.category} />
-  if (v?.kind === 'epic') return v.key ? <EpicMark /> : null
+  if (v?.kind === 'epic') return v.key ? <EpicMark epic={v.key} /> : null
   if (lane.id === 'current') return <Icon name="RefreshCw" size={14} />
   if (lane.id === 'backlog') return <Icon name="Inbox" size={14} />
   return null
@@ -43,14 +43,18 @@ export function LaneTitle({
   lane,
   collapsed,
   onToggle,
-  nested = false
+  nested = false,
+  showWork = !nested
 }: {
   lane: Lane
   collapsed?: boolean
   onToggle?: () => void
   nested?: boolean
+  /** The estimated work left in the group, at the end of its line. */
+  showWork?: boolean
 }): React.JSX.Element {
   const Tag = nested ? 'h3' : 'h2'
+  const work = showWork ? formatWork(hoursLeft(lane.items)) : ''
   return (
     <Tag
       className={[
@@ -90,6 +94,11 @@ export function LaneTitle({
         )}
         <span className="backlog-group-count">{lane.items.length}</span>
       </span>
+      {work && (
+        <span className="backlog-group-work" title="Estimated work not done yet">
+          {work} left
+        </span>
+      )}
     </Tag>
   )
 }
@@ -151,7 +160,13 @@ export function DropGroup({
         if (key) onDropIssue(key, values)
       }}
     >
-      <LaneTitle lane={lane} nested={nested} collapsed={collapsed} onToggle={onToggle} />
+      <LaneTitle
+        lane={lane}
+        nested={nested}
+        collapsed={collapsed}
+        onToggle={onToggle}
+        showWork={!nested && !extra}
+      />
       {extra}
       {children}
     </section>
@@ -278,18 +293,21 @@ export function SessionChip({
 }
 /**
  * The ticket's code: its session's pull request when there is one (open it),
- * else the branch it's on (click to copy the name).
+ * else the branch it's on (click to copy the name). `words` says the state
+ * beside the mark: "Checks passed", "1 check failed", "Merged".
  */
 export function BranchMark({
   issue,
   entries,
   prFor,
-  onCopy
+  onCopy,
+  words = false
 }: {
   issue: JiraIssue
   entries: SessionEntry[]
   prFor: (recordId: string) => PullRequestInfo | null
   onCopy: (text: string, what: string) => void
+  words?: boolean
 }): React.JSX.Element | null {
   const record = entries.find((e) => e.session.record?.branch && !e.session.record.investigation)
     ?.session.record
@@ -299,42 +317,23 @@ export function BranchMark({
   if ((!pr || pr.state === 'CLOSED') && issue.pullRequests) {
     const state = issue.pullRequests
     return (
-      <button
-        type="button"
-        className={`backlog-icon-link backlog-pr backlog-pr--${state}`}
-        aria-label={`Pull request (${state})`}
+      <PrButton
+        state={state}
+        words={words ? PR_WORDS[state] : null}
+        label={`Pull request (${state})`}
         title={`${state === 'open' ? 'Open' : 'Merged'} pull request - click to open it`}
-        onClick={(e) => {
-          e.stopPropagation()
+        onOpen={() =>
           void loadTicketPullRequests(issue.key).then((r) => {
             const first = r.ok ? r.value[0] : undefined
-            if (first) void openExternal(first.url)
-            else void openExternal(issue.url)
+            void openExternal(first ? first.url : issue.url)
           })
-        }}
-      >
-        <Icon name={state === 'merged' ? 'GitMerge' : 'GitPullRequest'} size={14} />
-      </button>
+        }
+      />
     )
   }
   if (!record) return null
-  if (pr && pr.state !== 'CLOSED') {
-    const state = pr.state === 'MERGED' ? 'merged' : pr.isDraft ? 'draft' : 'open'
-    return (
-      <button
-        type="button"
-        className={`backlog-icon-link backlog-pr backlog-pr--${state}`}
-        aria-label={`Pull request #${pr.number} (${state})`}
-        title={`Pull request #${pr.number}, ${state}: ${pr.title}`}
-        onClick={(e) => {
-          e.stopPropagation()
-          void openExternal(pr.url)
-        }}
-      >
-        <Icon name={state === 'merged' ? 'GitMerge' : 'GitPullRequest'} size={14} />
-      </button>
-    )
-  }
+  if (pr && pr.state !== 'CLOSED')
+    return <SessionPrMark recordId={record.id} pr={pr} words={words} />
   return (
     <button
       type="button"
@@ -347,6 +346,76 @@ export function BranchMark({
       }}
     >
       <Icon name="GitBranch" size={14} />
+    </button>
+  )
+}
+const PR_WORDS = { open: 'PR open', merged: 'Merged', draft: 'Draft PR' } as const
+type PrMarkState = keyof typeof PR_WORDS
+
+/** A session's own pull request, with what its checks say (the read Sessions shares). */
+function SessionPrMark({
+  recordId,
+  pr,
+  words
+}: {
+  recordId: string
+  pr: PullRequestInfo
+  words: boolean
+}): React.JSX.Element {
+  const state: PrMarkState = pr.state === 'MERGED' ? 'merged' : pr.isDraft ? 'draft' : 'open'
+  const snap = usePullRequest(recordId, pr.number, words && state !== 'merged')
+  const checks = snap.status?.chips.checkState
+  const said = prChipWords(pr.number, snap).split(' · ')[1]
+  const text =
+    state === 'merged'
+      ? PR_WORDS.merged
+      : said
+        ? said.charAt(0).toUpperCase() + said.slice(1)
+        : checks === 'passing'
+          ? 'Checks passed'
+          : PR_WORDS[state]
+  return (
+    <PrButton
+      state={state}
+      failing={checks === 'failing'}
+      words={words ? text : null}
+      label={`Pull request #${pr.number} (${state})${words ? `: ${text}` : ''}`}
+      title={`Pull request #${pr.number}, ${state}: ${pr.title}`}
+      onOpen={() => void openExternal(pr.url)}
+    />
+  )
+}
+function PrButton({
+  state,
+  failing = false,
+  words,
+  label,
+  title,
+  onOpen
+}: {
+  state: PrMarkState
+  failing?: boolean
+  words: string | null
+  label: string
+  title: string
+  onOpen: () => void
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={[
+        words ? 'backlog-pr-words' : 'backlog-icon-link',
+        `backlog-pr backlog-pr--${failing ? 'failing' : state}`
+      ].join(' ')}
+      aria-label={label}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen()
+      }}
+    >
+      <Icon name={state === 'merged' ? 'GitMerge' : 'GitPullRequest'} size={14} />
+      {words && <span className="backlog-pr-word">{words}</span>}
     </button>
   )
 }
@@ -429,108 +498,102 @@ export function Editable({
     </button>
   )
 }
-export function IssuePills({
+/** The epic, in its own colour: click to change it, ⌥-click to see only its tickets. */
+export function EpicTag({
   issue,
-  showStatus,
-  showEpic,
-  showCycle,
-  compact = false,
-  cells = false,
   onEdit,
   onFilter
 }: {
   issue: JiraIssue
-  showStatus: boolean
-  showEpic: boolean
-  showCycle: boolean
-  compact?: boolean
-  /** On a list row: each value sits in its own fixed column, empty when it has no value. */
-  cells?: boolean
-  onEdit?: (field: EditField, anchor: HTMLElement) => void
-  /** ⌥-click a chip: filter to its epic or cycle. */
-  onFilter?: (f: { epic?: string; cycle?: CycleFilter }) => void
-}): React.JSX.Element {
-  const edit = (field: EditField): ((a: HTMLElement) => void) | undefined =>
-    onEdit ? (a) => onEdit(field, a) : undefined
-  const cell = (name: string, node: React.ReactNode): React.ReactNode =>
-    cells ? (
-      <span className={`backlog-cell backlog-cell--${name}`} data-cell={name}>
-        {node}
-      </span>
-    ) : (
-      node
-    )
+  onEdit?: (anchor: HTMLElement) => void
+  onFilter?: (f: { epic: string }) => void
+}): React.JSX.Element | null {
+  if (!issue.parent) return null
+  const { key, summary } = issue.parent
   return (
-    <div className="backlog-pills">
-      {showStatus &&
-        cell(
-          'status',
-          <Editable
-            label={`Status: ${issue.status}`}
-            className="backlog-pill backlog-pill--status"
-            onEdit={edit('status')}
-          >
-            <StatusGlyph name={issue.status} category={issue.statusCategory} size={12} />
-            {issue.status}
-          </Editable>
-        )}
-      {!compact &&
-        (cells || typeName(issue)) &&
-        cell(
-          'type',
-          typeName(issue) ? <Pill className="backlog-pill--type">{typeName(issue)}</Pill> : null
-        )}
-      {showEpic &&
-        (cells || issue.parent) &&
-        cell(
-          'epic',
-          issue.parent ? (
-            <Editable
-              label={`Epic: ${issue.parent.summary} (${issue.parent.key})`}
-              className="backlog-pill backlog-pill--accent"
-              onEdit={edit('epic')}
-              onFilter={onFilter ? () => onFilter({ epic: issue.parent!.key }) : undefined}
-            >
-              <EpicMark />
-              <span className="backlog-pill-text">{issue.parent.summary}</span>
-            </Editable>
-          ) : null
-        )}
-      {showCycle &&
-        (cells || issue.sprint?.state === 'active') &&
-        cell(
-          'cycle',
-          issue.sprint?.state === 'active' ? (
-            <Editable
-              label={`Cycle: ${issue.sprint.name}`}
-              className="backlog-pill"
-              onEdit={edit('cycle')}
-              onFilter={onFilter ? () => onFilter({ cycle: 'current' }) : undefined}
-            >
-              <Icon name="RefreshCw" size={12} />
-              {issue.sprint.name}
-            </Editable>
-          ) : null
-        )}
-      {(cells || issue.estimate) &&
-        cell(
-          'estimate',
-          issue.estimate ? (
-            <Editable
-              label={`Estimate: ${issue.estimate}`}
-              className="backlog-pill"
-              onEdit={edit('estimate')}
-            >
-              {issue.estimate}
-            </Editable>
-          ) : null
-        )}
-    </div>
+    <Editable
+      label={`Epic: ${summary} (${key})`}
+      className="backlog-pill backlog-pill--epic"
+      onEdit={onEdit}
+      onFilter={onFilter ? () => onFilter({ epic: key }) : undefined}
+    >
+      <EpicMark epic={key} />
+      <span className="backlog-pill-text">{summary}</span>
+    </Editable>
   )
 }
-/** The ring: fills over a week in the ticket's status, with the days beside it.
- *  `long` spells out what the days count ("2d in In Review"), for the panel. */
-export function AgeMark({ issue, long }: { issue: JiraIssue; long?: boolean }): React.JSX.Element {
+export function CycleTag({
+  issue,
+  onEdit,
+  onFilter
+}: {
+  issue: JiraIssue
+  onEdit?: (anchor: HTMLElement) => void
+  onFilter?: (f: { cycle: CycleFilter }) => void
+}): React.JSX.Element | null {
+  if (issue.sprint?.state !== 'active') return null
+  return (
+    <Editable
+      label={`Cycle: ${issue.sprint.name}`}
+      className="backlog-pill"
+      onEdit={onEdit}
+      onFilter={onFilter ? () => onFilter({ cycle: 'current' }) : undefined}
+    >
+      <span className="backlog-pill-text">{issue.sprint.name}</span>
+    </Editable>
+  )
+}
+export function EstimateTag({
+  issue,
+  onEdit
+}: {
+  issue: JiraIssue
+  onEdit?: (anchor: HTMLElement) => void
+}): React.JSX.Element | null {
+  if (!issue.estimate) return null
+  return (
+    <Editable label={`Estimate: ${issue.estimate}`} className="backlog-pill" onEdit={onEdit}>
+      {issue.estimate}
+    </Editable>
+  )
+}
+/** The status mark as a button: one click finishes the ticket, another puts it back. */
+export function StatusCircle({
+  issue,
+  selecting,
+  onFinish
+}: {
+  issue: JiraIssue
+  selecting: boolean
+  onFinish: RowActions['onFinish']
+}): React.JSX.Element {
+  const done = issue.statusCategory === 'done'
+  if (selecting) {
+    return (
+      <span className="backlog-status-circle">
+        <StatusGlyph name={issue.status} category={issue.statusCategory} />
+      </span>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="backlog-edit backlog-status-circle"
+      aria-label={`Status: ${issue.status}. ${done ? 'Reopen' : 'Finish'} ${issue.key}`}
+      title={done ? `${issue.status}. Click to put it back` : `${issue.status}. Click to finish`}
+      draggable={false}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return
+        e.stopPropagation()
+        onFinish(issue, e.currentTarget)
+      }}
+    >
+      <StatusGlyph name={issue.status} category={issue.statusCategory} />
+    </button>
+  )
+}
+/** The ring: fills over a week in the ticket's status, with the days beside it. */
+export function AgeMark({ issue }: { issue: JiraIssue }): React.JSX.Element {
   const { since, exact } = ageSource(issue)
   const [now] = useState(() => Date.now())
   const age = ticketAge(since, now)
@@ -544,7 +607,7 @@ export function AgeMark({ issue, long }: { issue: JiraIssue; long?: boolean }): 
       data-age-days={age.days}
       title={
         exact
-          ? `${age.days} days ${CATEGORY_PHRASE[issue.statusCategory] ?? 'in this status'}, since ${fullDate(since)}`
+          ? `${age.days} days ${CATEGORY_PHRASE[issue.statusCategory] ?? 'in this status'}, since ${fullDate(since)}. Last updated ${fullDate(issue.updated)}`
           : `${age.days} days since the last update, ${fullDate(since)}`
       }
     >
@@ -559,9 +622,7 @@ export function AgeMark({ issue, long }: { issue: JiraIssue; long?: boolean }): 
           transform="rotate(-90 6 6)"
         />
       </svg>
-      <span className="backlog-age-days">
-        {age.days}d{long && (exact ? ` in ${issue.status}` : ' since the last update')}
-      </span>
+      <span className="backlog-age-days">{age.days}d</span>
     </span>
   )
 }
@@ -589,7 +650,7 @@ export function IssueRow({
     .filter((i): i is JiraIssue => Boolean(i))
   const subtasksOpen = subtasks.length > 0 && p.expandedSubtasks.includes(issue.key)
   const titleEnd = titleColumnEnd(p.columns, (c) =>
-    rowHas(c, issue, entries, subtasks.length, p, Boolean(onQuickEstimate))
+    rowHas(c, issue, entries, p, Boolean(onQuickEstimate))
   )
   return (
     <>
@@ -618,10 +679,7 @@ export function IssueRow({
         <Editable label={`Priority: ${issue.priority ?? 'none'}`} onEdit={edit('priority')}>
           <PriorityGlyph priority={issue.priority} />
         </Editable>
-        <span className="backlog-row-key">{issue.key}</span>
-        <Editable label={`Status: ${issue.status}`} onEdit={edit('status')}>
-          <StatusGlyph name={issue.status} category={issue.statusCategory} />
-        </Editable>
+        <StatusCircle issue={issue} selecting={selecting} onFinish={p.onFinish} />
         {carriesOver && (
           <span
             className="backlog-row-carry"
@@ -630,23 +688,104 @@ export function IssueRow({
             Carries over
           </span>
         )}
-        <span
-          className="backlog-row-summary"
-          title={issue.summary}
-          style={{ gridColumn: `${TITLE_COL} / ${titleEnd}` }}
-        >
-          {issue.summary}
-        </span>
+        <div className="backlog-row-title" style={{ gridColumn: `${TITLE_COL} / ${titleEnd}` }}>
+          <span className="backlog-row-main">
+            <span className="backlog-row-summary" title={issue.summary}>
+              {issue.summary}
+            </span>
+            <span className="backlog-row-key">{issue.key}</span>
+            {/* Over the title's end on hover or focus, so nothing on the row moves. */}
+            {!selecting && (
+              <span className="backlog-row-actions">
+                {entries[0] ? (
+                  <Button
+                    size="compact"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      p.onOpenSession(entries[0].session.key)
+                    }}
+                  >
+                    Open session
+                  </Button>
+                ) : (
+                  <Button
+                    size="compact"
+                    aria-label="Start session"
+                    title="Start a session on this ticket"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      p.onStartSession(issue)
+                    }}
+                  >
+                    Start session
+                  </Button>
+                )}
+                <Button
+                  size="compact"
+                  className="backlog-row-move"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    p.onEdit('status', issue, e.currentTarget)
+                  }}
+                >
+                  Move to…
+                </Button>
+              </span>
+            )}
+          </span>
+          {subtasks.length > 0 && (
+            <button
+              type="button"
+              className="backlog-subtask-count"
+              aria-expanded={subtasksOpen}
+              onClick={(e) => {
+                e.stopPropagation()
+                p.onToggleSubtasks(issue.key)
+              }}
+            >
+              <Icon name={subtasksOpen ? 'ChevronDown' : 'ChevronRight'} size={12} />
+              {subtasks.length}
+              <span className="backlog-subtask-count-word">
+                {' '}
+                sub-task{subtasks.length > 1 ? 's' : ''}
+              </span>
+            </button>
+          )}
+          <SlackButton issue={issue} />
+        </div>
         <div className="backlog-row-meta">
-          <IssuePills
-            issue={issue}
-            showStatus={p.showStatus}
-            showEpic={p.showEpic}
-            showCycle={p.showCycle}
-            cells
-            onEdit={selecting ? undefined : (field, anchor) => p.onEdit(field, issue, anchor)}
-            onFilter={selecting ? undefined : p.onFilter}
-          />
+          {p.showStatus && (
+            <span className="backlog-cell backlog-cell--status" data-cell="status">
+              <Editable
+                label={`Status: ${issue.status}`}
+                className="backlog-pill"
+                onEdit={edit('status')}
+              >
+                <span className="backlog-pill-text">{issue.status}</span>
+              </Editable>
+            </span>
+          )}
+          {p.showEpic && (
+            <span className="backlog-cell backlog-cell--epic" data-cell="epic">
+              <EpicTag
+                issue={issue}
+                onEdit={edit('epic')}
+                onFilter={selecting ? undefined : p.onFilter}
+              />
+            </span>
+          )}
+          {p.showCycle && (
+            <span className="backlog-cell backlog-cell--cycle" data-cell="cycle">
+              <CycleTag
+                issue={issue}
+                onEdit={edit('cycle')}
+                onFilter={selecting ? undefined : p.onFilter}
+              />
+            </span>
+          )}
+          <span className="backlog-cell backlog-cell--estimate" data-cell="estimate">
+            <EstimateTag issue={issue} onEdit={edit('estimate')} />
+          </span>
           {onQuickEstimate && !issue.estimate && (
             <input
               aria-label={`Estimate for ${issue.key}`}
@@ -671,44 +810,14 @@ export function IssueRow({
               }}
             />
           )}
-          <span className="backlog-cell backlog-cell--subtasks" data-cell="subtasks">
-            {subtasks.length > 0 && (
-              <button
-                type="button"
-                className="backlog-subtask-count"
-                aria-expanded={subtasksOpen}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  p.onToggleSubtasks(issue.key)
-                }}
-              >
-                <Icon name={subtasksOpen ? 'ChevronDown' : 'ChevronRight'} size={12} />
-                {subtasks.length}
-                <span className="backlog-subtask-count-word">
-                  {' '}
-                  sub-task{subtasks.length > 1 ? 's' : ''}
-                </span>
-              </button>
-            )}
-          </span>
           <span className="backlog-cell backlog-cell--session" data-cell="session">
             <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
           </span>
           <div className="backlog-row-end">
             <span className="backlog-cell backlog-cell--pr" data-cell="pr">
-              <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} />
-            </span>
-            <span className="backlog-cell backlog-cell--slack" data-cell="slack">
-              <SlackButton issue={issue} />
+              <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} words />
             </span>
             <AgeMark issue={issue} />
-            <span
-              className="backlog-cell backlog-cell--updated backlog-row-updated"
-              data-cell="updated"
-              title={`Last updated ${fullDate(issue.updated)}`}
-            >
-              {issue.updated && when(issue.updated)}
-            </span>
             <span className="backlog-cell backlog-cell--avatar" data-cell="avatar">
               <Editable
                 label={`Assignee: ${issue.assignee ?? 'unassigned'}`}
@@ -716,23 +825,6 @@ export function IssueRow({
               >
                 <Avatar name={issue.assignee} />
               </Editable>
-            </span>
-            {/* Its own slot, so it never covers anything; shown on hover or focus. */}
-            <span className="backlog-row-start">
-              {entries.length === 0 && (
-                <button
-                  type="button"
-                  className="backlog-icon-link"
-                  aria-label="Start session"
-                  title="Start a session on this ticket"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    p.onStartSession(issue)
-                  }}
-                >
-                  <Icon name="SquareTerminal" size={15} />
-                </button>
-              )}
             </span>
           </div>
         </div>
@@ -750,10 +842,10 @@ export function IssueRow({
             }}
           >
             <StatusGlyph name={sub.status} category={sub.statusCategory} size={12} />
-            <span className="backlog-row-key">{sub.key}</span>
             <span className="backlog-subtask-summary" title={sub.summary}>
               {sub.summary}
             </span>
+            <span className="backlog-row-key">{sub.key}</span>
           </div>
         ))}
     </>

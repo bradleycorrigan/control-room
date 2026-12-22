@@ -51,10 +51,13 @@ import { ColumnsEditor } from './backlog/ColumnsEditor'
 import { CreateTicket } from './backlog/CreateTicket'
 import { CycleStrip, PlanningBar } from './backlog/CyclePlanning'
 import { CompleteCycle } from './backlog/CompleteCycle'
+import { CycleRecap } from './backlog/CycleRecap'
+import { CycleView } from './backlog/CycleView'
+import { cycleOrder } from './backlog/cycleTimeline'
+import { statusKind } from './backlogStatus'
 import { hoursToDays, parseEstimateHours } from './backlog/cyclePlan'
 import { byStuckLongest } from './backlog/ticketAge'
 import { ROW_COLS, type RowCol } from './backlog/rowColumns'
-import { useMedia } from '../lib/useMedia'
 import { ESTIMATES } from '../../../main/exec/ticketDraft'
 import { Picker, type PickerOption } from './backlog/Picker'
 import { TicketDock } from '../components/TicketDock'
@@ -91,7 +94,6 @@ import {
   matches,
   rowHasCode,
   sameSet,
-  slackLink,
   startDates,
   subLaneId,
   useSettledOrder
@@ -261,8 +263,32 @@ export default function BacklogScreen({
   // loads in behind it waits here until the drag ends. (The drag bar keeps its
   // own state, so starting a drag doesn't re-render every row.)
   const [landed, setLanded] = useState<string | null>(null)
-  // Narrower windows drop the type and cycle columns, so titles keep their room.
-  const wider = useMedia('(min-width: 1561px)')
+  // How much width the list has, whatever takes it (the window, the sidebar,
+  // the ticket panel): a narrow list drops columns so titles keep their room.
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null)
+  const [room, setRoom] = useState<'tiny' | 'tight' | 'mid' | 'full' | 'wide'>('full')
+  useEffect(() => {
+    if (!rootEl) return
+    const ro = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width
+      setRoom(w < 600 ? 'tiny' : w < 680 ? 'tight' : w < 940 ? 'mid' : w < 1200 ? 'full' : 'wide')
+    })
+    ro.observe(rootEl)
+    return () => ro.disconnect()
+  }, [rootEl])
+  // Tickets finished with their status circle since the view last changed:
+  // they stay on screen as "Done just now", one click from coming back.
+  const [justDone, setJustDone] = useState<{
+    view: string
+    list: { key: string; from: StatusOption }[]
+  }>({ view: '', list: [] })
+  // The cycle being looked back on, with its tickets as they were.
+  const [recap, setRecap] = useState<{
+    cycle: JiraSprint
+    tickets: JiraIssue[]
+    /** Still open in Jira: everything in it is done, but nobody has completed it. */
+    open: boolean
+  } | null>(null)
   const draggingRef = useRef(false)
   const heldBoard = useRef<JiraBoardData | null>(null)
   const loadedAt = useRef(0)
@@ -873,10 +899,61 @@ export default function BacklogScreen({
         : narrowedAnyEpic,
     [narrowedAnyEpic, epicFilter]
   )
+  // What you're looking at: change any of it and lists may re-sort and drop
+  // emptied groups; until then they hold still as tickets move.
+  const settleKey = JSON.stringify([
+    who,
+    view,
+    grouping,
+    sort,
+    hiddenColumns,
+    hideDone,
+    assignees,
+    epicFilter,
+    cycleSet,
+    query
+  ])
+  const doneNow = useMemo(() => {
+    if (view !== 'list' || justDone.view !== settleKey) return []
+    return justDone.list.flatMap((d) => {
+      const issue = allTickets.find((i) => i.key === d.key)
+      return issue?.statusCategory === 'done' ? [{ ...d, issue }] : []
+    })
+  }, [justDone, settleKey, view, allTickets])
   // "Stuck longest": inside every group, the tickets that have sat in their status longest first.
-  const visible = useMemo(
-    () => (sort === 'stuck' ? [...narrowed].sort(byStuckLongest) : narrowed),
-    [narrowed, sort]
+  const visible = useMemo(() => {
+    const left = narrowed.filter((i) => !doneNow.some((d) => d.key === i.key))
+    return sort === 'stuck' ? left.sort(byStuckLongest) : left
+  }, [narrowed, sort, doneNow])
+
+  // The Cycle view's cycle: the one picked, else the current one, else the next.
+  const shownCycle = useMemo(() => {
+    const picked = cycle.startsWith('sprint:')
+      ? sprints.find((sp) => `sprint:${sp.id}` === cycle)
+      : undefined
+    return (
+      picked ??
+      activeSprint ??
+      [...sprints].sort((a, b) => (a.startDate ?? '9').localeCompare(b.startDate ?? '9'))[0] ??
+      null
+    )
+  }, [cycle, sprints, activeSprint])
+  const shownCycleAll = useMemo(
+    () => allTickets.filter((i) => shownCycle && i.sprint?.id === shownCycle.id),
+    [allTickets, shownCycle]
+  )
+  // Its lanes keep finished tickets, whatever "Hide done" says: they are half the story.
+  const cycleLanes = useMemo(
+    () =>
+      cycleOrder(
+        shownCycleAll.filter(
+          (i) =>
+            matches(i, q) &&
+            assignedTo(i, people) &&
+            (!epicFilter || (i.parent?.key ?? NO_EPIC) === epicFilter)
+        )
+      ),
+    [shownCycleAll, q, people, epicFilter]
   )
 
   /** Splits tickets into groups by status (your columns), epic or cycle. */
@@ -981,20 +1058,6 @@ export default function BacklogScreen({
     }
   }, [board])
   const lanes = useMemo(() => groupInto(visible, groupBy), [groupInto, visible, groupBy])
-  // What you're looking at: change any of it and lists may re-sort and drop
-  // emptied groups; until then they hold still as tickets move.
-  const settleKey = JSON.stringify([
-    who,
-    view,
-    grouping,
-    sort,
-    hiddenColumns,
-    hideDone,
-    assignees,
-    epicFilter,
-    cycleSet,
-    query
-  ])
   const keptLaneOrder = useSettledOrder(
     lanes.filter((l) => l.items.length > 0).map((l) => l.id),
     settleKey
@@ -1075,6 +1138,7 @@ export default function BacklogScreen({
    * list, so the rows under the pointer stay put.
    */
   const dragTargets = useCallback((): { by: GroupBy; lanes: Lane[] }[] => {
+    if (view === 'cycle') return []
     const missing = (by: GroupBy, shown: Lane[]): { by: GroupBy; lanes: Lane[] } => {
       const ids = new Set(shown.map((l) => l.id))
       return { by, lanes: groupInto([], by).filter((l) => l.value && !ids.has(l.id)) }
@@ -1109,14 +1173,16 @@ export default function BacklogScreen({
 
   // Top-to-bottom order on screen, for stepping through tickets in the panel.
   const order = useMemo(() => {
+    if (view === 'cycle') return cycleLanes.map((i) => i.key)
     if (view === 'list') {
-      return shownLanes
+      const listed = shownLanes
         .filter((l) => !collapsed.includes(l.id))
         .flatMap((l) =>
           (subLanesFor(l) ?? [l])
             .filter((sub) => sub === l || !collapsed.includes(subLaneId(l, sub)))
             .flatMap((sub) => sub.items.map((i) => i.key))
         )
+      return [...doneNow.map((d) => d.key), ...listed]
     }
     return boardLanes.flatMap((l) =>
       collapsed.includes(l.id)
@@ -1125,7 +1191,7 @@ export default function BacklogScreen({
             l.items.filter((i) => c.statuses.includes(i.status)).map((i) => i.key)
           )
     )
-  }, [view, shownLanes, boardLanes, shownColumns, collapsed, subLanesFor])
+  }, [view, shownLanes, boardLanes, shownColumns, collapsed, subLanesFor, cycleLanes, doneNow])
 
   const step = useCallback(
     (delta: number) => {
@@ -1276,6 +1342,48 @@ export default function BacklogScreen({
     },
     [board, statusesFor, runAll, actions]
   )
+  /**
+   * A click on a ticket's status circle: into the first done status its
+   * project has, and a second click (or Undo) puts it back where it was. A
+   * project with no plain done status gets the picker.
+   */
+  const finish = useCallback(
+    (issue: JiraIssue, anchor: HTMLElement) => {
+      const before = justDone.list.find((d) => d.key === issue.key)
+      const back = (from: StatusOption): void => {
+        setJustDone((j) => ({ ...j, list: j.list.filter((d) => d.key !== issue.key) }))
+        void actions.status({ ...issue, status: '' }, from)
+      }
+      if (issue.statusCategory === 'done') {
+        if (before) back(before.from)
+        else statusPicker(anchor, [issue])
+        return
+      }
+      const done = statusesFor(issue).find((st) => statusKind(st.name, st.category) === 'done')
+      if (!done) {
+        statusPicker(anchor, [issue])
+        return
+      }
+      const from = { name: issue.status, category: issue.statusCategory }
+      setJustDone((j) => ({
+        view: settleKey,
+        list: [
+          { key: issue.key, from },
+          ...(j.view === settleKey ? j.list.filter((d) => d.key !== issue.key) : [])
+        ]
+      }))
+      setLanded(issue.key)
+      window.setTimeout(() => setLanded((k) => (k === issue.key ? null : k)), 400)
+      void actions.status(issue, done).then((ok) => {
+        if (ok)
+          pushToast?.(`Finished ${issue.key}`, {
+            label: 'Undo',
+            onClick: () => back(from)
+          })
+      })
+    },
+    [actions, justDone, settleKey, statusPicker, statusesFor, pushToast]
+  )
   const priorityPicker = useCallback(
     (anchor: HTMLElement, issues: JiraIssue[]) => {
       setPicker({
@@ -1348,7 +1456,7 @@ export default function BacklogScreen({
             ...(board?.epics ?? []).map((ep) => ({
               value: ep.key,
               label: ep.summary,
-              icon: <EpicMark />,
+              icon: <EpicMark epic={ep.key} />,
               checked: issues.every((i) => i.parent?.key === ep.key)
             }))
           ],
@@ -1701,7 +1809,8 @@ export default function BacklogScreen({
       clear: () => setNoEstimateIn(null)
     })
   }
-  if (hideDone) {
+  // The Cycle view shows every status, so those two filters don't count there.
+  if (hideDone && view !== 'cycle') {
     filterChips.push({
       id: 'done',
       label: 'Done hidden',
@@ -1709,7 +1818,7 @@ export default function BacklogScreen({
       clear: () => setHideDone(false)
     })
   }
-  if (hiddenColumns.length > 0) {
+  if (hiddenColumns.length > 0 && view !== 'cycle') {
     filterChips.push({
       id: 'status',
       label:
@@ -1737,7 +1846,7 @@ export default function BacklogScreen({
           'No epic'
         ) : (
           <>
-            <EpicMark />
+            <EpicMark epic={epicFilter} />
             {board?.epics.find((e) => e.key === epicFilter)?.summary ??
               board?.issues.find((i) => i.parent?.key === epicFilter)?.parent?.summary ??
               epicFilter}
@@ -1767,22 +1876,20 @@ export default function BacklogScreen({
   const showStatusCol = groupBy !== 'status' && subGroup !== 'status'
   const showEpicCol = groupBy !== 'epic' && subGroup !== 'epic'
   const showCycleCol = groupBy !== 'cycle' && subGroup !== 'cycle' && cycle !== 'current'
-  // The list's columns: the pills drop away beside the panel and in narrow
-  // windows, and a column nobody in view uses is dropped whole.
-  const rowColumns = new Set<RowCol>(['age', 'updated', 'avatar'])
+  // The list's columns: they drop away as the list narrows, and a column
+  // nobody in view uses is dropped whole.
+  const rowColumns = new Set<RowCol>(['age', 'avatar'])
+  const tight = room === 'tiny' || room === 'tight' || Boolean(openIssue)
   {
-    const peek = Boolean(openIssue)
-    if (showStatusCol && !peek) rowColumns.add('status')
-    if (wider && !peek) rowColumns.add('type')
+    const peek = tight
+    if (showStatusCol && !peek && room !== 'mid') rowColumns.add('status')
     if (showEpicCol && !peek) rowColumns.add('epic')
-    if (showCycleCol && wider && !peek) rowColumns.add('cycle')
+    if (showCycleCol && !peek && room === 'wide') rowColumns.add('cycle')
     for (const issue of visible) {
       const entries = sessionsFor(issue)
       if (issue.estimate && !peek) rowColumns.add('estimate')
-      if ((issue.subtasks ?? []).some((k) => byKey(k))) rowColumns.add('subtasks')
       if (entries.length) rowColumns.add('session')
       if (rowHasCode(issue, entries)) rowColumns.add('pr')
-      if (slackLink(issue)) rowColumns.add('slack')
     }
     // Planning puts an estimate field on every row that lacks one.
     if (planning && !peek) rowColumns.add('estimate')
@@ -1809,6 +1916,7 @@ export default function BacklogScreen({
     onMenu: (key: string, x: number, y: number) => setMenu({ key, x, y }),
     onStartSession: (issue: JiraIssue) => onStartSession(seedFor(issue)),
     onOpenSession,
+    onFinish: finish,
     byKey,
     expandedSubtasks,
     onToggleSubtasks: (key: string) =>
@@ -1839,6 +1947,7 @@ export default function BacklogScreen({
         key={openIssue.key}
         issue={openIssue}
         board={board}
+        columns={columns}
         people={assignable}
         myName={myName}
         sessions={sessions}
@@ -2046,6 +2155,8 @@ export default function BacklogScreen({
     moves: { key: string; to: number | null }[],
     start: Pick<JiraSprint, 'id' | 'name' | 'endDate'> | null
   ): Promise<string | null> => {
+    // As they stand now: completing it moves the unfinished ones away.
+    const tickets = inCycle(cycle.id)
     const r = await completeJiraSprint(cycle.id, moves)
     if (!r.ok) return r.error
     if (start) {
@@ -2065,12 +2176,27 @@ export default function BacklogScreen({
     }
     await load(true)
     setCompleting(null)
+    setRecap({ cycle, tickets, open: false })
     if (planning) setPlanning((p) => (p ? { ...p, nextId: start?.id ?? p.nextId } : p))
     pushToast?.(
       `Completed ${cycle.name}${moves.length ? `: ${moves.length} moved` : ''}${start ? `, ${start.name} started` : ''}`
     )
     return null
   }
+
+  // Everything in the current cycle is done, with nobody having completed it.
+  const currentAll = activeSprint ? inCycle(activeSprint.id) : []
+  const clearCycle =
+    activeSprint &&
+    !endedCycle &&
+    currentAll.length > 0 &&
+    currentAll.every((i) => i.statusCategory === 'done') &&
+    laterFor[activeSprint.id] !== new Date(minute).toDateString()
+      ? activeSprint
+      : null
+  const daysEarly = clearCycle?.endDate
+    ? Math.floor((new Date(clearCycle.endDate).getTime() - minute) / 86_400_000)
+    : 0
 
   // Under each cycle group's title while planning.
   const planningStrip = (lane: Lane): React.ReactNode => {
@@ -2144,6 +2270,23 @@ export default function BacklogScreen({
     )
   }
 
+  const justDoneGroup = doneNow.length > 0 && (
+    <section className="backlog-group" data-done-now aria-label="Done just now">
+      <h2 className="backlog-group-title backlog-group-title--done-now">
+        <StatusGlyph name="Done" category="done" />
+        <span className="backlog-group-label">
+          <span className="backlog-group-name">Done just now</span>
+          <span className="backlog-group-count">{doneNow.length}</span>
+        </span>
+      </h2>
+      <div className="backlog-rows">
+        {doneNow.map((d) => (
+          <IssueRow key={d.key} issue={d.issue} {...rowProps} />
+        ))}
+      </div>
+    </section>
+  )
+
   return (
     <div
       className="backlog-layout"
@@ -2184,10 +2327,13 @@ export default function BacklogScreen({
         />
       )}
       <div
+        ref={setRootEl}
         className={[
           'backlog',
           view === 'board' ? 'backlog--board' : '',
           openIssue ? 'backlog--peek' : '',
+          tight ? 'backlog--tight' : '',
+          room === 'tiny' ? 'backlog--icons' : '',
           ...ROW_COLS.filter((c) => !rowColumns.has(c)).map((c) => `backlog--no-${c}`)
         ].join(' ')}
       >
@@ -2234,6 +2380,134 @@ export default function BacklogScreen({
               </span>
             )}
           </div>
+          <div className="backlog-filters">
+            <div className="backlog-filter-menus">
+              <div className="backlog-search-slot">
+                {filtering || query ? (
+                  <label className="backlog-active-chip backlog-search" data-ticket-filter>
+                    <span className="backlog-search-label">Filter:</span>
+                    <input
+                      ref={searchRef}
+                      type="text"
+                      aria-label="Filter tickets"
+                      size={Math.max(query.length, 3)}
+                      spellCheck={false}
+                      autoComplete="off"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onBlur={() => {
+                        if (!query) setFiltering(false)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation()
+                          setQuery('')
+                          setFiltering(false)
+                          e.currentTarget.blur()
+                        }
+                        if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          document.querySelector<HTMLElement>('[data-nav-item]')?.focus()
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Clear the filter"
+                      onClick={() => {
+                        setQuery('')
+                        setFiltering(false)
+                      }}
+                    >
+                      <Icon name="X" size={12} />
+                    </button>
+                  </label>
+                ) : (
+                  <IconButton
+                    icon="Search"
+                    label="Filter tickets"
+                    tooltip="Filter"
+                    keys="/"
+                    size={28}
+                    onClick={() => setFiltering(true)}
+                  />
+                )}
+              </div>
+              <FilterMenu
+                cycles={cycles}
+                onCycles={(next) => setCycleSet(next)}
+                sprintName={activeSprint?.name ?? null}
+                activeSprintId={activeSprint?.id ?? null}
+                onPlanCycle={startPlanning}
+                upcoming={sprints.filter((sp) => sp.state !== 'active')}
+                columns={columns.map((c) => ({
+                  name: c.name,
+                  category: categoryOf(c.statuses[0]),
+                  count: tickets.filter((i) => c.statuses.includes(i.status)).length
+                }))}
+                hidden={hidden}
+                onHidden={setHidden}
+                people={[
+                  ...[
+                    ...new Set(
+                      tickets.map((i) => i.assignee).filter((a): a is string => Boolean(a))
+                    )
+                  ]
+                    .sort((a, b) => (a === myName ? -1 : b === myName ? 1 : a.localeCompare(b)))
+                    .map((name) => ({
+                      value: name === myName ? ME : name,
+                      label: name,
+                      count: tickets.filter((i) => i.assignee === name).length
+                    })),
+                  {
+                    value: UNASSIGNED,
+                    label: 'Unassigned',
+                    count: tickets.filter((i) => !i.assignee).length
+                  }
+                ]}
+                assignees={people}
+                assigneesNarrowed={assignees.length > 0}
+                onAssignees={pickPeople}
+                epicActive={Boolean(epicFilter)}
+                onClearEpic={() => setEpicFilter(null)}
+              />
+              <DisplayMenu
+                grouping={grouping}
+                onGrouping={setGrouping}
+                sort={sort}
+                onSort={setSort}
+                onCollapseAll={(all) => setCollapsed(all ? lanes.map((l) => l.id) : [])}
+                anyCollapsed={collapsed.length > 0}
+                onColumns={() => setEditingColumns(true)}
+              />
+              <div className="backlog-view-toggle" role="radiogroup" aria-label="View">
+                {(
+                  [
+                    ['list', 'List', 'List'],
+                    ['board', 'Board', 'Columns3'],
+                    ['cycle', 'Cycle', 'ChartNoAxesGantt']
+                  ] as const
+                ).map(([value, label, icon]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={view === value}
+                    aria-label={`${label} view`}
+                    title={`${label} view`}
+                    className={
+                      view === value
+                        ? 'backlog-view-option backlog-view-option--selected'
+                        : 'backlog-view-option'
+                    }
+                    onClick={() => setView(value)}
+                  >
+                    {room === 'tiny' ? <Icon name={icon} size={16} /> : label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
           <div className="backlog-header-actions">
             <Tooltip label="New ticket" keys="C">
               <Button
@@ -2260,7 +2534,8 @@ export default function BacklogScreen({
           </div>
         </div>
 
-        <div className="backlog-filters">
+        {/* The sidebar has these too, so they show only while it's closed. */}
+        {!sidebarOpen && (
           <div className="backlog-filter-tabs" role="radiogroup" aria-label="Whose tickets">
             {(
               [
@@ -2293,130 +2568,7 @@ export default function BacklogScreen({
               onDelete={deleteView}
             />
           </div>
-          <div className="backlog-filter-menus">
-            <div className="backlog-search-slot">
-              {filtering || query ? (
-                <label className="backlog-active-chip backlog-search" data-ticket-filter>
-                  <span className="backlog-search-label">Filter:</span>
-                  <input
-                    ref={searchRef}
-                    type="text"
-                    aria-label="Filter tickets"
-                    size={Math.max(query.length, 3)}
-                    spellCheck={false}
-                    autoComplete="off"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onBlur={() => {
-                      if (!query) setFiltering(false)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.stopPropagation()
-                        setQuery('')
-                        setFiltering(false)
-                        e.currentTarget.blur()
-                      }
-                      if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                        e.preventDefault()
-                        document.querySelector<HTMLElement>('[data-nav-item]')?.focus()
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    aria-label="Clear the filter"
-                    onClick={() => {
-                      setQuery('')
-                      setFiltering(false)
-                    }}
-                  >
-                    <Icon name="X" size={12} />
-                  </button>
-                </label>
-              ) : (
-                <IconButton
-                  icon="Search"
-                  label="Filter tickets"
-                  tooltip="Filter"
-                  keys="/"
-                  size={28}
-                  onClick={() => setFiltering(true)}
-                />
-              )}
-            </div>
-            <FilterMenu
-              cycles={cycles}
-              onCycles={(next) => setCycleSet(next)}
-              sprintName={activeSprint?.name ?? null}
-              activeSprintId={activeSprint?.id ?? null}
-              onPlanCycle={startPlanning}
-              upcoming={sprints.filter((sp) => sp.state !== 'active')}
-              columns={columns.map((c) => ({
-                name: c.name,
-                category: categoryOf(c.statuses[0]),
-                count: tickets.filter((i) => c.statuses.includes(i.status)).length
-              }))}
-              hidden={hidden}
-              onHidden={setHidden}
-              people={[
-                ...[
-                  ...new Set(tickets.map((i) => i.assignee).filter((a): a is string => Boolean(a)))
-                ]
-                  .sort((a, b) => (a === myName ? -1 : b === myName ? 1 : a.localeCompare(b)))
-                  .map((name) => ({
-                    value: name === myName ? ME : name,
-                    label: name,
-                    count: tickets.filter((i) => i.assignee === name).length
-                  })),
-                {
-                  value: UNASSIGNED,
-                  label: 'Unassigned',
-                  count: tickets.filter((i) => !i.assignee).length
-                }
-              ]}
-              assignees={people}
-              assigneesNarrowed={assignees.length > 0}
-              onAssignees={pickPeople}
-              epicActive={Boolean(epicFilter)}
-              onClearEpic={() => setEpicFilter(null)}
-            />
-            <DisplayMenu
-              grouping={grouping}
-              onGrouping={setGrouping}
-              sort={sort}
-              onSort={setSort}
-              onCollapseAll={(all) => setCollapsed(all ? lanes.map((l) => l.id) : [])}
-              anyCollapsed={collapsed.length > 0}
-              onColumns={() => setEditingColumns(true)}
-            />
-            <div className="backlog-view-toggle" role="radiogroup" aria-label="View">
-              {(
-                [
-                  ['list', 'List', 'List'],
-                  ['board', 'Board', 'Columns3']
-                ] as const
-              ).map(([value, label, icon]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={view === value}
-                  aria-label={`${label} view`}
-                  title={`${label} view`}
-                  className={
-                    view === value
-                      ? 'backlog-view-option backlog-view-option--selected'
-                      : 'backlog-view-option'
-                  }
-                  onClick={() => setView(value)}
-                >
-                  <Icon name={icon} size={16} />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        )}
 
         {endedCycle && (
           <div className="cycle-ended" role="status" data-cycle-ended>
@@ -2445,6 +2597,60 @@ export default function BacklogScreen({
               Later
             </Button>
           </div>
+        )}
+        {clearCycle && (
+          <div className="cycle-ended" role="status" data-cycle-clear>
+            <Icon name="CircleCheck" size={14} className="cycle-clear-glyph" />
+            <span>
+              <strong>{clearCycle.name}</strong> is clear
+              {daysEarly > 0 ? `, ${daysEarly} day${daysEarly === 1 ? '' : 's'} early` : ''}.
+            </span>
+            <Button
+              variant="outlined"
+              size="compact"
+              onClick={() => setRecap({ cycle: clearCycle, tickets: currentAll, open: true })}
+            >
+              See the recap
+            </Button>
+            <Button
+              variant="ghost"
+              size="compact"
+              onClick={() =>
+                setLaterFor({ ...laterFor, [clearCycle.id]: new Date(minute).toDateString() })
+              }
+            >
+              Later
+            </Button>
+          </div>
+        )}
+        {recap && (
+          <CycleRecap
+            cycle={recap.cycle}
+            tickets={recap.tickets}
+            hasSession={(i) => sessionsFor(i).length > 0}
+            categoryOf={categoryOf}
+            next={
+              recap.open
+                ? {
+                    label: `Complete ${recap.cycle.name}…`,
+                    run: () => {
+                      setRecap(null)
+                      setCompleting(recap.cycle.id)
+                    }
+                  }
+                : (activeSprint ?? upcoming[0])
+                  ? {
+                      label: `Plan ${(activeSprint ?? upcoming[0]).name}`,
+                      run: () => {
+                        setRecap(null)
+                        startPlanning((activeSprint ?? upcoming[0]).id)
+                      }
+                    }
+                  : null
+            }
+            onCopy={copy}
+            onClose={() => setRecap(null)}
+          />
         )}
         {board && !activeSprint && upcoming[0] && (
           <div className="cycle-ended" role="status" data-no-cycle>
@@ -2531,7 +2737,24 @@ export default function BacklogScreen({
         {!error && !board && (
           <EmptyState icon="Loader2" iconSpins title="Loading tickets" body="Fetching from Jira" />
         )}
-        {board && visible.length === 0 && (
+        {board && view === 'cycle' && !shownCycle && (
+          <EmptyState
+            icon="CalendarClock"
+            title="No cycle yet"
+            body="Make one in Jira, and its tickets show here day by day."
+          />
+        )}
+        {board && view === 'cycle' && shownCycle && (
+          <CycleView
+            cycle={shownCycle}
+            issues={cycleLanes}
+            all={shownCycleAll}
+            categoryOf={categoryOf}
+            now={minute}
+            {...rowProps}
+          />
+        )}
+        {board && view !== 'cycle' && visible.length === 0 && doneNow.length === 0 && (
           <EmptyState
             icon="SearchX"
             art={q ? 'no-results' : 'no-tickets'}
@@ -2559,8 +2782,9 @@ export default function BacklogScreen({
           />
         )}
 
-        {board && view === 'list' && visible.length > 0 && (
+        {board && view === 'list' && (visible.length > 0 || doneNow.length > 0) && (
           <div className="backlog-list">
+            {justDoneGroup}
             {shownLanes
               .filter((l) => !noEstimateIn || l.id === noEstimateIn)
               .map((shownLane) => {
@@ -2709,7 +2933,7 @@ export default function BacklogScreen({
           </div>
         )}
 
-        {board && visible.length > 0 && outsideMatches > 0 && (
+        {board && view !== 'cycle' && visible.length > 0 && outsideMatches > 0 && (
           <p className="backlog-hidden-note" data-outside-matches>
             {outsideMatches} more {outsideMatches === 1 ? 'ticket matches' : 'tickets match'} “
             {query.trim()}” outside {who === 'all' ? 'these filters' : 'this tab'}.{' '}
@@ -2719,7 +2943,7 @@ export default function BacklogScreen({
           </p>
         )}
 
-        {board && hiddenCount > 0 && (
+        {board && view !== 'cycle' && hiddenCount > 0 && (
           <p className="backlog-hidden-note">
             {hiddenCount} {hiddenCount === 1 ? 'ticket is' : 'tickets are'} in statuses your columns
             leave out.{' '}

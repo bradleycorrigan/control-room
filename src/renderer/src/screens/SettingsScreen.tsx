@@ -349,7 +349,8 @@ export default function SettingsScreen({
                   aria-label="Tickets opens as"
                   options={[
                     { value: 'list' as const, label: 'List' },
-                    { value: 'board' as const, label: 'Board' }
+                    { value: 'board' as const, label: 'Board' },
+                    { value: 'cycle' as const, label: 'Cycle' }
                   ]}
                 />
               </Item>

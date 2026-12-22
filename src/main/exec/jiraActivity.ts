@@ -65,3 +65,36 @@ export function activityFrom(histories: ChangelogHistory[]): JiraActivity[] {
   }
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 40)
 }
+
+/** One change of status, from Jira's changelog. */
+export interface StatusMove {
+  /** When, as an ISO date. */
+  at: string
+  from: string
+  to: string
+}
+
+/** The ticket's status changes, oldest first. Jira's bulk call may send dates as numbers. */
+export function statusMovesFrom(
+  histories: (Omit<ChangelogHistory, 'created'> & { created?: string | number })[]
+): StatusMove[] {
+  const out: StatusMove[] = []
+  for (const h of histories) {
+    const at = dateOf(h.created)
+    if (!at) continue
+    for (const it of h.items ?? []) {
+      if ((it.field ?? '').toLowerCase() !== 'status') continue
+      if (typeof it.toString !== 'string' || !it.toString) continue
+      out.push({ at, from: it.fromString ?? '', to: it.toString })
+    }
+  }
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+}
+
+/** An ISO date from Jira's text, seconds or milliseconds; null when it is none of them. */
+function dateOf(v: string | number | undefined): string | null {
+  if (v === undefined) return null
+  const n = typeof v === 'number' ? v : /^\d+$/.test(v) ? Number(v) : NaN
+  const ms = Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : Date.parse(String(v))
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null
+}

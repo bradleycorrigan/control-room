@@ -27,6 +27,23 @@ export function formatDays(days: number): string {
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}d`
 }
 
+/** Hours of work as "2d 4h" (a day is 8 hours); empty for none. */
+export function formatWork(hours: number): string {
+  const total = Math.round(hours * 2) / 2
+  const d = Math.floor(total / 8)
+  const h = total - d * 8
+  return [d ? `${d}d` : '', h ? `${h}h` : ''].filter(Boolean).join(' ')
+}
+
+/** Estimated hours on the tickets that aren't done yet. */
+export function hoursLeft(
+  issues: readonly { statusCategory: string; estimate: string | null }[]
+): number {
+  return issues
+    .filter((i) => i.statusCategory !== 'done')
+    .reduce((sum, i) => sum + parseEstimateHours(i.estimate), 0)
+}
+
 /** Weekdays between two dates, inclusive of both ends. No dates: 10 (two weeks). */
 export function workingDays(startDate?: string | null, endDate?: string | null): number {
   if (!startDate || !endDate) return 10

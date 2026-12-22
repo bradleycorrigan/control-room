@@ -29,3 +29,11 @@ export function statusTone(name: string, category: string): string {
         ? 'var(--status-done)'
         : 'var(--text-muted)'
 }
+
+const EPIC_TONES = ['blue', 'purple', 'cyan', 'pink', 'green', 'orange', 'yellow', 'red']
+
+/** An epic's colour, from its number, so it is the same everywhere and every day. */
+export function epicTone(key: string): string {
+  const n = Number(/(\d+)$/.exec(key)?.[1] ?? 0)
+  return `var(--label-${EPIC_TONES[n % EPIC_TONES.length]})`
+}

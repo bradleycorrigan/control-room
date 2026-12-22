@@ -59,7 +59,21 @@ import {
 import { blockedReason, prStatusChips } from '../src/main/exec/prStatusChips'
 import { buildWorktreeSteps } from '../src/renderer/src/lib/worktreeSteps'
 import { shouldTidy, type TidyFacts } from '../src/main/engine/tidyRule'
-import { activityFrom } from '../src/main/exec/jiraActivity'
+import { activityFrom, statusMovesFrom } from '../src/main/exec/jiraActivity'
+import {
+  cycleDays,
+  dayPosition,
+  spanText,
+  statusPeriods,
+  timeToFinish,
+  timelineBars
+} from '../src/renderer/src/screens/backlog/cycleTimeline'
+import {
+  buildRecap,
+  recapForSlack,
+  type RecapTicket
+} from '../src/renderer/src/screens/backlog/recap'
+import { formatWork, hoursLeft } from '../src/renderer/src/screens/backlog/cyclePlan'
 import { canonicalWiki, htmlToWiki, wikiToHtml } from '../src/renderer/src/screens/backlog/wikiEdit'
 import { formatKb } from '../src/renderer/src/lib/format-size'
 
@@ -1060,6 +1074,106 @@ check(
   check(
     'terminal choice: Esc to cancel without a ❯ line gives nothing',
     parseTerminalChoice('Sure?\n\n   No\n   Yes\n\n Esc to cancel\n') === null
+  )
+}
+
+// ---- The Cycle view and the recap ----
+{
+  const at = (d: number, hour = 9): number => new Date(2026, 11, d, hour).getTime()
+  const iso = (d: number, hour = 9): string => new Date(at(d, hour)).toISOString()
+  const category = (s: string): string =>
+    s === 'Done' ? 'done' : s === 'To Do' ? 'new' : 'indeterminate'
+  const moves = statusMovesFrom([
+    { created: iso(16), items: [{ field: 'status', fromString: 'In Progress', toString: 'Done' }] },
+    { created: iso(15), items: [{ field: 'priority', fromString: 'Low', toString: 'High' }] },
+    { created: iso(14), items: [{ field: 'status', fromString: 'To Do', toString: 'In Progress' }] }
+  ] as never)
+  check(
+    'status moves: only status changes, oldest first',
+    moves.map((m) => `${m.from}>${m.to}`).join() === 'To Do>In Progress,In Progress>Done',
+    JSON.stringify(moves)
+  )
+  const issue = { status: 'Done', statusCategory: 'done', created: iso(10), statusChanged: iso(16) }
+  const periods = statusPeriods(issue, moves, at(18))
+  check(
+    'status periods: created to now, the last one still open',
+    periods.map((p) => p.status).join() === 'To Do,In Progress,Done' && periods[2].to === null,
+    JSON.stringify(periods)
+  )
+  check(
+    'time to finish runs from the first work',
+    timeToFinish(periods, category) === 2 * 86_400_000
+  )
+  const days = cycleDays(at(14), at(25), at(18))
+  check('cycle days leave out weekends', days.length === 10, String(days.length))
+  check(
+    'a weekend moment sits at the Monday after it',
+    dayPosition(at(19), days) === dayPosition(new Date(2026, 11, 21).getTime(), days)
+  )
+  const bars = timelineBars(periods, days, at(18), category)
+  check(
+    'bars: work then done, inside the cycle, none for time not started',
+    bars.map((b) => b.kind).join() === 'progress,done' &&
+      bars.every((b) => b.left >= 0 && b.left + b.width <= 1),
+    JSON.stringify(bars)
+  )
+  const justDone = timelineBars(
+    [{ status: 'Done', from: at(18), to: null }],
+    days,
+    at(18),
+    category
+  )
+  check(
+    'a ticket done this minute has a mark that stops at now',
+    justDone[0].left + justDone[0].width <= dayPosition(at(18), days) + 1e-9
+  )
+  check(
+    'spans read in words',
+    [0.5, 5, 24, 75].map((n) => spanText(n * 3_600_000)).join() === 'under 1h,5h,1 day,3 days'
+  )
+  check(
+    'work left: working days of 8 hours, done tickets left out',
+    formatWork(20) === '2d 4h' &&
+      hoursLeft([
+        { estimate: '1d', statusCategory: 'new' },
+        { estimate: '4h', statusCategory: 'done' }
+      ] as never) === 8,
+    `${formatWork(20)}`
+  )
+  const ticket = (key: string, statusCategory: string, assignee: string | null): RecapTicket => ({
+    key,
+    summary: 'A ticket',
+    status: '',
+    statusCategory,
+    assignee
+  })
+  const recap = buildRecap({
+    name: 'kestrel',
+    startDate: iso(14),
+    endDate: iso(25),
+    tickets: [
+      ticket('PROJ-1', 'done', null),
+      ticket('PROJ-2', 'done', 'Sam'),
+      ticket('PROJ-3', 'new', 'Sam')
+    ],
+    hasSession: (k) => k === 'PROJ-2',
+    timeToFinish: () => null
+  })
+  check(
+    'the recap counts finished, carried over, sessions and people',
+    recap.finished.length === 2 &&
+      recap.carrying.length === 1 &&
+      recap.withSession === 1 &&
+      recap.typicalMs === null &&
+      recap.people[0].name === 'Sam' &&
+      recap.dates === '14 to 25 December',
+    JSON.stringify(recap)
+  )
+  const slack = recapForSlack(recap)
+  check(
+    'the Slack recap leads with the count and leaves out an unknown time',
+    slack.startsWith('*kestrel*: 2 of 3 finished') && !slack.includes('Typical'),
+    slack
   )
 }
 

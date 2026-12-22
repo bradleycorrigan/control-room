@@ -148,6 +148,12 @@
   grid-template-columns: 72px minmax(0, 1fr);
   gap: var(--space-4) var(--space-12);
 }
+.cr-ticket-hover-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .cr-ticket-hover-label {
   color: var(--text-muted);
 }

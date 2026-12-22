@@ -78,9 +78,7 @@ export default function HomeTickets({
                 <span className="cr-session-card-top cr-ticket-card-top">
                   <StatusGlyph name={issue.status} category={issue.statusCategory} size={12} />
                   <span className="cr-ticket-card-key">{issue.key}</span>
-                  <span className="cr-ticket-card-state">
-                    <span aria-hidden>·</span> {issue.status}
-                  </span>
+                  <span className="cr-ticket-card-state">{issue.status}</span>
                   <PriorityGlyph priority={issue.priority} />
                 </span>
                 <span className="cr-ticket-card-title" title={issue.summary}>

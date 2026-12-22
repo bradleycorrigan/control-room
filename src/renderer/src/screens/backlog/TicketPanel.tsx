@@ -26,6 +26,7 @@ import {
   type BlockDirection,
   type JiraBlockLink,
   type JiraBoardData,
+  type JiraColumn,
   type JiraIssue,
   type JiraPerson,
   type JiraIssueDetail,
@@ -69,7 +70,8 @@ import {
   useTicketPullRequests,
   when
 } from './shared'
-import { AgeMark, Pill } from './ListRows'
+import { Pill } from './ListRows'
+import { TicketPath } from './TicketPath'
 
 /** Right-click on a ticket: everything you can do to it, without opening it. */
 export function IssueMenu({
@@ -208,6 +210,7 @@ let panelWide = false
 export function IssueDrawer({
   issue,
   board,
+  columns,
   people,
   myName,
   sessions,
@@ -231,6 +234,8 @@ export function IssueDrawer({
 }: {
   issue: JiraIssue
   board: JiraBoardData
+  /** The board's columns: the steps a ticket goes through. */
+  columns: JiraColumn[]
   /** Everyone the ticket can be assigned to; @-mentions add the ticket's own people. */
   people: JiraPerson[]
   myName: string
@@ -641,7 +646,7 @@ export function IssueDrawer({
             <span className="backlog-drawer-crumbs">
               {epic && (
                 <span className="backlog-drawer-crumb" title={`Epic ${epic.key}`}>
-                  <EpicMark />
+                  <EpicMark epic={issue.parent?.key} />
                   <span className="backlog-drawer-crumb-text">{epic.summary}</span>
                 </span>
               )}
@@ -727,8 +732,15 @@ export function IssueDrawer({
           {issue.updated && (
             <span title={fullDate(issue.updated)}>Updated {when(issue.updated)}</span>
           )}
-          <AgeMark issue={issue} long />
         </p>
+
+        <TicketPath
+          key={`path-${issue.key}`}
+          issue={issue}
+          columns={columns}
+          statuses={statuses}
+          onMove={(to) => void actions.status(issue, to)}
+        />
 
         {/* The ticket's fields as a ruled grid, label over value, each cell as wide
           as its content needs: small values in thirds, people and labels in
@@ -931,13 +943,17 @@ export function IssueDrawer({
             <div className="backlog-prop backlog-prop--wide">
               <span className="backlog-prop-label">Epic</span>
               <div className="backlog-prop-value">
-                {issue.parent ? <EpicMark /> : <span className="backlog-drawer-field-blank" />}
+                {issue.parent ? (
+                  <EpicMark epic={issue.parent.key} />
+                ) : (
+                  <span className="backlog-drawer-field-blank" />
+                )}
                 <Select
                   aria-label="Parent"
                   title="Epic"
                   className="backlog-select"
                   icons={Object.fromEntries(
-                    board.epics.map((ep) => [ep.key, <EpicMark key={ep.key} />])
+                    board.epics.map((ep) => [ep.key, <EpicMark key={ep.key} epic={ep.key} />])
                   )}
                   value={issue.parent?.key ?? ''}
                   onChange={(e) => void actions.parent(issue, e.target.value || null)}
@@ -1032,29 +1048,6 @@ export function IssueDrawer({
               ))}
           </div>
         </div>
-
-        {/* One click to the next steps in the workflow, alongside the dropdown. */}
-        {(() => {
-          const at = statuses.findIndex((st) => st.name === issue.status)
-          const next = at >= 0 ? statuses.slice(at + 1, at + 3) : []
-          if (!next.length) return null
-          return (
-            <div className="backlog-next-status" role="group" aria-label="Move to">
-              <span className="backlog-next-status-label">Move to</span>
-              {next.map((st) => (
-                <button
-                  key={st.name}
-                  type="button"
-                  className="backlog-next-status-option"
-                  onClick={() => void actions.status(issue, st)}
-                >
-                  <StatusGlyph name={st.name} category={st.category} size={12} />
-                  {st.name}
-                </button>
-              ))}
-            </div>
-          )
-        })()}
 
         {/* Work: the sessions on this ticket and their pull requests, in one box. */}
         <section className="backlog-drawer-group" aria-label="Work">

@@ -4,7 +4,13 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { log } from '../log'
 import { validateAttachmentPath } from './attachments'
-import { activityFrom, type ChangelogHistory, type JiraActivity } from './jiraActivity'
+import {
+  activityFrom,
+  statusMovesFrom,
+  type ChangelogHistory,
+  type JiraActivity,
+  type StatusMove
+} from './jiraActivity'
 
 /**
  * Jira, for the Backlog screen — enough to stay out of Jira for day-to-day
@@ -531,6 +537,8 @@ interface FixtureStore {
   projectStatuses: Record<string, string[]>
   prefs: BacklogPrefs
   nextId: number
+  /** Each ticket's status changes, oldest first. */
+  moves: Record<string, StatusMove[]>
 }
 
 let fixture: FixtureStore | null | undefined
@@ -686,7 +694,8 @@ function fixtureStore(): FixtureStore | null {
     columns: raw.columns ?? null,
     projectStatuses: raw.projectStatuses ?? {},
     prefs: { columns: null, views: [], capacity: {} },
-    nextId: 200
+    nextId: 200,
+    moves: {}
   })
 }
 
@@ -1511,6 +1520,121 @@ export async function loadIssueDetail(key: string): Promise<JiraResult<JiraIssue
   })
 }
 
+/**
+ * A fixture ticket's history: created in To Do, then started, then into the
+ * status it has now on the day it says it changed.
+ */
+function fixtureMoves(i: JiraIssue): StatusMove[] {
+  const store = fixtureStore()!
+  if (store.moves[i.key]) return store.moves[i.key]
+  const changed = i.statusChanged ? Date.parse(i.statusChanged) : NaN
+  if (!Number.isFinite(changed) || i.statusCategory === 'new') return []
+  const started = new Date(changed - 3 * 86_400_000).toISOString()
+  return i.status === 'In Progress'
+    ? [{ at: i.statusChanged!, from: 'To Do', to: i.status }]
+    : [
+        { at: started, from: 'To Do', to: 'In Progress' },
+        { at: i.statusChanged!, from: 'In Progress', to: i.status }
+      ]
+}
+
+// Read once per version of a ticket: `updated` changes whenever its status does.
+const historyCache = new Map<string, { updated: string; moves: StatusMove[] }>()
+
+interface RawChangelogs {
+  issueChangeLogs?: Array<{
+    issueId?: string | number
+    issueKey?: string
+    changeHistories?: Parameters<typeof statusMovesFrom>[0]
+  }>
+  nextPageToken?: string | null
+}
+
+/**
+ * When each ticket changed status, for the Cycle view and the ticket panel.
+ * Jira's bulk call answers for them all at once; a Jira without it is asked
+ * ticket by ticket.
+ */
+export async function statusHistory(
+  items: { key: string; updated: string }[]
+): Promise<JiraResult<Record<string, StatusMove[]>>> {
+  const store = fixtureStore()
+  if (store) {
+    const out: Record<string, StatusMove[]> = {}
+    for (const { key } of items) {
+      const found = store.issues.find((i) => i.key === key)
+      if (found) out[key] = structuredClone(fixtureMoves(found))
+    }
+    return { ok: true, value: out }
+  }
+  const conn = connection()
+  if ('error' in conn) return { ok: false, error: conn.error }
+  const wanted = items.slice(0, 500)
+  const missing = wanted.filter((i) => historyCache.get(i.key)?.updated !== i.updated)
+  return attempt(async () => {
+    if (missing.length > 0) {
+      let found: Map<string, StatusMove[]>
+      try {
+        found = await bulkHistory(
+          conn,
+          missing.map((i) => i.key)
+        )
+      } catch {
+        found = new Map()
+      }
+      const rest = missing.filter((i) => !found.has(i.key))
+      await mapLimit(rest, 6, async ({ key }) => {
+        const issue = await callJson<{ changelog?: { histories?: ChangelogHistory[] } }>(
+          conn,
+          `/rest/api/3/issue/${encodeURIComponent(key)}?fields=status&expand=changelog`
+        )
+        found.set(key, statusMovesFrom(issue.changelog?.histories ?? []))
+      })
+      for (const { key, updated } of missing) {
+        historyCache.set(key, { updated, moves: found.get(key) ?? [] })
+      }
+    }
+    return Object.fromEntries(wanted.map((i) => [i.key, historyCache.get(i.key)?.moves ?? []]))
+  })
+}
+
+/** Status changes for many tickets in one call. Tickets Jira leaves out are left out here too. */
+async function bulkHistory(conn: Conn, keys: string[]): Promise<Map<string, StatusMove[]>> {
+  const out = new Map<string, StatusMove[]>()
+  // The answer may name tickets by id only, so ask for the ids first.
+  const ids = new Map<string, string>()
+  for (let n = 0; n < keys.length; n += 100) {
+    const page = await callJson<{ issues?: RawIssue[] }>(conn, '/rest/api/3/issue/bulkfetch', {
+      method: 'POST',
+      body: { issueIdsOrKeys: keys.slice(n, n + 100), fields: ['status'] }
+    })
+    for (const raw of page.issues ?? []) if (raw.id) ids.set(String(raw.id), raw.key)
+  }
+  const histories = new Map<string, Parameters<typeof statusMovesFrom>[0]>()
+  let token: string | null = null
+  for (let page = 0; page < 20; page++) {
+    const r: RawChangelogs = await callJson(conn, '/rest/api/3/changelog/bulkfetch', {
+      method: 'POST',
+      body: {
+        issueIdsOrKeys: keys,
+        fieldIds: ['status'],
+        ...(token ? { nextPageToken: token } : {})
+      }
+    })
+    for (const log of r.issueChangeLogs ?? []) {
+      const key = log.issueKey ?? ids.get(String(log.issueId))
+      if (key) histories.set(key, [...(histories.get(key) ?? []), ...(log.changeHistories ?? [])])
+    }
+    token = r.nextPageToken ?? null
+    if (!token) {
+      for (const [key, list] of histories) out.set(key, statusMovesFrom(list))
+      return out
+    }
+  }
+  // Too long to read to the end: the ticket-by-ticket route answers instead.
+  return out
+}
+
 // ---------------------------------------------------------------------------
 // Writing. Each returns the ticket as Jira now has it.
 
@@ -1697,6 +1821,8 @@ export async function moveToStatus(key: string, status: string): Promise<JiraRes
     return fixtureUpdate(
       key,
       (i) => {
+        const at = new Date().toISOString()
+        store.moves[key] = [...fixtureMoves(i), { at, from: i.status, to: target.name }]
         i.status = target.name
         i.statusCategory = target.category
       },

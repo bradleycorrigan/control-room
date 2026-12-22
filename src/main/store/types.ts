@@ -268,7 +268,7 @@ export interface AppSettings {
   // How Sessions and Tickets open. The switch on each screen still changes
   // it for the moment; this is where each one starts.
   sessionsView: 'list' | 'grid' // default 'list'
-  ticketsView: 'list' | 'board' // default 'list'
+  ticketsView: 'list' | 'board' | 'cycle' // default 'list'
   // Where the open sessions' tabs go: a strip along the top of the session,
   // or down the sidebar's Open page with no strip (fully vertical).
   sessionTabsPlace: 'top' | 'sidebar' // default 'top'

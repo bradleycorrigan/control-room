@@ -33,6 +33,7 @@ export {
   CircleCheck,
   CirclePlay,
   CircleX,
+  ChartNoAxesGantt,
   ClipboardList,
   ClipboardPen,
   Clock,

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from './primitives'
-import { StatusGlyph } from '../screens/backlogGlyphs'
+import { Avatar, PriorityGlyph, StatusGlyph } from '../screens/backlogGlyphs'
 import { assignJiraIssue, moveJiraIssue } from '../api'
 import { refreshChiefKnown, type KnownTicket } from '../state/useChiefKnown'
 
@@ -48,13 +48,19 @@ export default function TicketHoverCard({
         <span className="cr-ticket-hover-label">Project</span>
         <span>{ticket.project}</span>
         <span className="cr-ticket-hover-label">Assignee</span>
-        <span>{ticket.assignedToMe ? 'You' : (ticket.assignee ?? 'Unassigned')}</span>
-        <span className="cr-ticket-hover-label">Sprint</span>
+        <span className="cr-ticket-hover-value">
+          <Avatar name={ticket.assignee} size={16} />
+          {ticket.assignedToMe ? 'You' : (ticket.assignee ?? 'Unassigned')}
+        </span>
+        <span className="cr-ticket-hover-label">Cycle</span>
         <span>{ticket.sprint ?? 'None'}</span>
         {ticket.priority && (
           <>
             <span className="cr-ticket-hover-label">Priority</span>
-            <span>{ticket.priority}</span>
+            <span className="cr-ticket-hover-value">
+              <PriorityGlyph priority={ticket.priority} size={12} />
+              {ticket.priority}
+            </span>
           </>
         )}
       </span>

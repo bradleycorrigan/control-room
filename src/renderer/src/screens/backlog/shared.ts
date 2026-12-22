@@ -20,7 +20,7 @@ export interface ToastActionLike {
   onClick: () => void
 }
 export type Who = 'all' | 'mine' | 'unassigned'
-export type View = 'list' | 'board'
+export type View = 'list' | 'board' | 'cycle'
 export type GroupBy = 'status' | 'epic' | 'cycle'
 /** These projects work in one cycle at a time, plus the backlog. */
 /** 'backlog' is tickets in no cycle; `sprint:<id>` is one upcoming cycle. */
@@ -199,6 +199,8 @@ export interface RowActions {
   onMenu: (key: string, x: number, y: number) => void
   onStartSession: (issue: JiraIssue) => void
   onOpenSession: (liveKey: string) => void
+  /** The status circle: finishes the ticket, or puts one just finished back. */
+  onFinish: (issue: JiraIssue, anchor: HTMLElement) => void
   byKey: (key: string) => JiraIssue | null
   /** Ticket keys whose sub-tasks are unfolded in the list. */
   expandedSubtasks: string[]
@@ -288,31 +290,24 @@ export function rowHas(
   col: RowCol,
   issue: JiraIssue,
   entries: SessionEntry[],
-  subtasks: number,
   p: Pick<RowActions, 'showStatus' | 'showEpic' | 'showCycle'>,
   quickEstimate: boolean
 ): boolean {
   switch (col) {
     case 'status':
       return p.showStatus
-    case 'type':
-      return Boolean(typeName(issue))
     case 'epic':
       return p.showEpic && Boolean(issue.parent)
     case 'cycle':
       return p.showCycle && issue.sprint?.state === 'active'
     case 'estimate':
       return Boolean(issue.estimate) || quickEstimate
-    case 'subtasks':
-      return subtasks > 0
     case 'session':
       return entries.length > 0
     case 'pr':
       return rowHasCode(issue, entries)
-    case 'slack':
-      return Boolean(slackLink(issue))
     default:
-      // Age, last update and the avatar always show something.
+      // Age and the avatar always show something.
       return true
   }
 }

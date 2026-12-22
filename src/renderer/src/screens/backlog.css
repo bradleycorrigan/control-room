@@ -325,39 +325,11 @@
   gap: var(--space-8);
 }
 
-.backlog-row-meta .backlog-pills {
-  /* Pills that don't fit drop out whole (they wrap onto a line that's cut
-     off) instead of being sliced through: "cked" was "Blocked", cut. */
-  flex-wrap: wrap;
-  max-height: 28px;
-  /* Far enough that no edge of a dropped pill shows under the row. */
-  row-gap: 40px;
-  overflow: hidden;
-  justify-content: flex-end;
-}
-
-/* The epic pill is the one that can be wider than the row. Alone on its line it
-   can't wrap, so it shrinks instead: its text ends in "…", the icon and both
-   rounded edges stay. Right-aligned overflow would otherwise spill off the left. */
-.backlog-row-meta .backlog-pills > .backlog-pill--accent {
-  flex: 0 1 auto;
-  max-width: 100%;
-}
-
 .backlog-row-end {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-8);
-}
-
-.backlog-row-updated {
-  min-width: 28px;
-  text-align: right;
-  font-size: var(--text-caption-size);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-  white-space: nowrap;
 }
 
 .backlog-icon-link {
@@ -888,11 +860,6 @@
   flex: none;
 }
 
-.backlog-pill--accent,
-.backlog-pill--status {
-  color: var(--text);
-}
-
 .backlog-pill--link {
   border: none;
   background: transparent;
@@ -936,10 +903,6 @@
   .backlog-panel-only {
     --backlog-panel-width: var(--ticket-dock-width, 0px);
   }
-}
-
-.backlog--peek .backlog-row-meta .backlog-pills {
-  display: none;
 }
 
 /* With the pills hidden nothing in the meta can shrink, so the meta mustn't
@@ -1219,14 +1182,6 @@
   position: absolute;
   right: var(--space-12);
   bottom: var(--space-12);
-}
-
-/* A card's last row stops short of that corner, so a long one wraps before
-   it reaches the check: its pills, or the summary when there are none (an
-   empty pills row has no height, so the summary is what ends the card). */
-.backlog-card > :last-child,
-.backlog-card:has(> .backlog-pills:empty) > .backlog-card-summary {
-  padding-right: var(--space-24);
 }
 
 /* The shared pick check (components/selection): on hover or keyboard focus,
@@ -1544,23 +1499,6 @@
   text-overflow: ellipsis;
 }
 
-/* Start session: its own slot at the end of the row, so it covers nothing. */
-.backlog-row-start {
-  flex: none;
-  display: inline-flex;
-  width: 28px;
-  justify-content: center;
-}
-
-.backlog-row-start .backlog-icon-link {
-  opacity: 0;
-}
-
-.backlog-row:hover .backlog-row-start .backlog-icon-link,
-.backlog-row:focus-within .backlog-row-start .backlog-icon-link {
-  opacity: 1;
-}
-
 .backlog-row .backlog-row-end .backlog-icon-link {
   width: 24px;
   height: 24px;
@@ -1770,11 +1708,6 @@
 .backlog-row .backlog-session-chip {
   height: 20px;
   font-size: var(--text-meta-size);
-}
-
-.backlog-pill--type {
-  box-shadow: none;
-  padding: 0 var(--space-4);
 }
 
 .backlog-row--in-session::before {
@@ -2253,9 +2186,19 @@
   width: 100%;
 }
 
+.projects-rail .backlog-view-tab .backlog-filter {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Save and Reset sit beside a changed view's name, clear of its delete button. */
+.projects-rail .backlog-view-tab-action {
+  flex: none;
+  padding: 0 var(--space-4);
+}
+
 .projects-rail .backlog-view-tab .backlog-filter,
 .projects-rail .backlog-filter--add {
-  width: 100%;
   height: 32px;
   padding: 0 8px;
   justify-content: flex-start;
@@ -2265,6 +2208,7 @@
 }
 
 .projects-rail .backlog-filter--add {
+  width: 100%;
   color: var(--text-muted);
 }
 
@@ -2274,6 +2218,12 @@
 
 .projects-rail .backlog-filter:hover {
   background: var(--surface-raised);
+}
+
+/* Reset is the last word on the row: it stops short of the delete button,
+   which would otherwise cover it and take the click. */
+.projects-rail .backlog-view-tab-action:nth-last-child(2) {
+  margin-right: 28px;
 }
 
 .projects-rail .backlog-view-tab-remove {
@@ -3031,11 +2981,6 @@
   margin-top: calc(var(--space-4) * -1);
 }
 
-.backlog-next-status-label {
-  font-size: var(--text-caption-size);
-  color: var(--text-muted);
-}
-
 .backlog-next-status-option {
   display: inline-flex;
   align-items: center;
@@ -3278,24 +3223,6 @@
   flex: none;
   color: var(--text-faint);
   font-size: var(--text-caption-size);
-}
-
-/* When a row is short of room, pills drop from the end of the line: so the
-   epic stays longest, then the status, and the request type goes first. */
-.backlog-row-meta .backlog-pills > * {
-  order: 3;
-}
-
-.backlog-row-meta .backlog-pills > .backlog-pill--accent {
-  order: 1;
-}
-
-.backlog-row-meta .backlog-pills > .backlog-pill--status {
-  order: 2;
-}
-
-.backlog-row-meta .backlog-pills > .backlog-pill--type {
-  order: 4;
 }
 
 .planning-bar-title {
@@ -3574,17 +3501,6 @@
   font-weight: 400;
 }
 
-.backlog-row .backlog-pills > .backlog-pill:not(.backlog-pill--accent):not(.backlog-pill--status),
-.backlog-row
-  .backlog-pills
-  > .backlog-edit.backlog-pill:not(.backlog-pill--accent):not(.backlog-pill--status) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  padding: 0 var(--space-4);
-  color: var(--text-muted);
-}
-
 /* An image embedded in a comment or description: a thumbnail that opens
    to full width in place. */
 .backlog-wiki-image {
@@ -3689,30 +3605,28 @@
 /* Meta: one grid, the same on every row, so values line up down the list.
    A column that has nothing to show for a ticket stays empty. */
 .backlog {
-  --w-status: 120px;
-  --w-type: 84px;
-  --w-epic: 132px;
-  --w-cycle: 100px;
-  --w-estimate: 68px;
-  --w-subtasks: 40px;
-  /* Wide enough for the longest word: "needs an answer +2" never clips. Where
-     it is narrower than 150px (beside the panel) the word goes first. */
-  --w-session: 160px;
-  --w-pr: 30px;
-  --w-slack: 30px;
+  /* Wide enough for the longest words: "needs an answer +2" and
+     "Review required" never clip. In a tight list both go down to their mark. */
+  --w-session: 152px;
+  --w-pr: 132px;
+  --w-status: 108px;
+  --w-epic: 156px;
+  --w-cycle: 104px;
+  --w-estimate: 48px;
   --w-age: 52px;
-  --w-updated: 60px;
-  --w-avatar: 28px;
-  --w-start: 28px;
+  --w-avatar: 36px;
 }
 
 /* A column nothing in view uses (or that this width drops) takes no room;
    the list sets these classes (see rowColumns.ts). */
+.backlog--no-session {
+  --w-session: 0px;
+}
+.backlog--no-pr {
+  --w-pr: 0px;
+}
 .backlog--no-status {
   --w-status: 0px;
-}
-.backlog--no-type {
-  --w-type: 0px;
 }
 .backlog--no-epic {
   --w-epic: 0px;
@@ -3723,48 +3637,33 @@
 .backlog--no-estimate {
   --w-estimate: 0px;
 }
-.backlog--no-subtasks {
-  --w-subtasks: 0px;
-}
-.backlog--no-session {
-  --w-session: 0px;
-}
-.backlog--no-pr {
-  --w-pr: 0px;
-}
-.backlog--no-slack {
-  --w-slack: 0px;
-}
 
+.backlog--no-session .backlog-cell--session,
+.backlog--no-pr .backlog-cell--pr,
 .backlog--no-status .backlog-cell--status,
-.backlog--no-type .backlog-cell--type,
 .backlog--no-epic .backlog-cell--epic,
 .backlog--no-cycle .backlog-cell--cycle,
 .backlog--no-estimate .backlog-cell--estimate,
-.backlog--no-estimate .backlog-row-estimate-input,
-.backlog--no-subtasks .backlog-cell--subtasks,
-.backlog--no-session .backlog-cell--session,
-.backlog--no-pr .backlog-cell--pr,
-.backlog--no-slack .backlog-cell--slack {
+.backlog--no-estimate .backlog-row-estimate-input {
   display: none;
 }
 
-/* A row is one grid: pick, priority, key, status mark, "carries over", the
-   title, then the attribute columns (the meta wrapper disappears into it).
-   The title's grid-column is set per row, so it runs on across the empty
+/* A row is one grid: pick, priority, status mark, "carries over", the title
+   with its key, then the attribute columns (the meta wrapper disappears into
+   it). The title's grid-column is set per row, so it runs on across the empty
    columns to its right and only ends in an ellipsis where the row is full. */
 .backlog-row {
   display: grid;
   grid-template-columns:
-    auto auto auto auto auto minmax(0, 1fr)
-    var(--w-status) var(--w-type) var(--w-epic) var(--w-cycle) var(--w-estimate)
-    var(--w-subtasks) var(--w-session) var(--w-pr) var(--w-slack) var(--w-age)
-    var(--w-updated) var(--w-avatar) var(--w-start);
+    auto auto auto auto minmax(0, 1fr)
+    var(--w-session) var(--w-pr) var(--w-status) var(--w-epic) var(--w-cycle) var(--w-estimate)
+    var(--w-age) var(--w-avatar);
   column-gap: 0;
   align-items: center;
+  min-height: 40px;
 }
 
-.backlog-row > :nth-child(-n + 4),
+.backlog-row > :nth-child(-n + 3),
 .backlog-row > .backlog-row-carry {
   margin-right: var(--space-12);
 }
@@ -3775,26 +3674,89 @@
 .backlog-row > :nth-child(2) {
   grid-column: 2;
 }
-.backlog-row > .backlog-row-key {
+.backlog-row > :nth-child(3) {
   grid-column: 3;
 }
-.backlog-row > :nth-child(4) {
-  grid-column: 4;
-}
 .backlog-row > .backlog-row-carry {
-  grid-column: 5;
+  grid-column: 4;
 }
 
 /* Everything sits on the one grid row; the title overlaps the empty columns
    to its right on purpose, so none of them may push it onto a second row. */
-.backlog-row > *,
-.backlog-row > .backlog-row-summary {
+.backlog-row > * {
   grid-row: 1;
 }
 
-.backlog-row-summary {
+.backlog-row-title {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-12);
   min-width: 0;
   padding-right: var(--space-4);
+}
+
+.backlog-row-main {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.backlog-row-main > .backlog-row-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--text-body-size);
+}
+
+.backlog-row-main > .backlog-row-key {
+  flex: none;
+  min-width: 0;
+}
+
+.backlog-row-title > :not(.backlog-row-main) {
+  flex: none;
+}
+
+.backlog-row-title > .backlog-icon-link {
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px;
+}
+
+/* A button on the row has focus: the whole row lifts, as it does on hover. */
+.backlog-row:has(.backlog-row-actions :focus-visible) {
+  background: var(--surface-raised);
+}
+
+/* What you can do to a ticket, over the end of its title on hover or focus. */
+.backlog-row-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 0 var(--space-4) 0 var(--space-12);
+  background: var(--surface-raised);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.backlog-row:hover .backlog-row-actions,
+.backlog-row:focus-visible .backlog-row-actions,
+.backlog-row-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* No room for two in a narrow list: the picker is still on right-click and S. */
+.backlog--tight .backlog-row-move {
+  display: none;
 }
 
 /* An empty cell under the title must not catch its hover. */
@@ -3803,7 +3765,6 @@
 }
 
 .backlog-row .backlog-row-meta,
-.backlog-row .backlog-row-meta .backlog-pills,
 .backlog-row .backlog-row-meta .backlog-row-end {
   display: contents;
 }
@@ -3819,55 +3780,46 @@
 }
 
 .backlog-row .backlog-row-meta > *,
-.backlog-row .backlog-row-meta .backlog-cell,
-.backlog-row .backlog-row-meta .backlog-row-start {
+.backlog-row .backlog-row-meta .backlog-cell {
   grid-row: 1;
 }
 
-/* Columns 1 to 6 are the row's own (pick … title); the attributes follow. */
-.backlog-cell--status {
+/* Columns 1 to 5 are the row's own (pick … title); the attributes follow. */
+.backlog-row .backlog-cell--session {
+  grid-column: 6;
+}
+.backlog-row .backlog-cell--pr {
   grid-column: 7;
 }
-.backlog-cell--type {
+.backlog-row .backlog-cell--status {
   grid-column: 8;
 }
-.backlog-cell--epic {
+.backlog-row .backlog-cell--epic {
   grid-column: 9;
 }
-.backlog-cell--cycle {
+.backlog-row .backlog-cell--cycle {
   grid-column: 10;
 }
-.backlog-cell--estimate {
+.backlog-row .backlog-cell--estimate {
   grid-column: 11;
 }
-.backlog-cell--subtasks {
+.backlog-row .backlog-cell--age {
   grid-column: 12;
 }
-.backlog-cell--session {
+.backlog-row .backlog-cell--avatar {
   grid-column: 13;
 }
-.backlog-cell--pr {
-  grid-column: 14;
-}
-.backlog-cell--slack {
-  grid-column: 15;
-}
-.backlog-cell--age {
-  grid-column: 16;
-}
-.backlog-cell--updated {
-  grid-column: 17;
-  justify-content: flex-end;
-  min-width: 0;
-}
-.backlog-cell--avatar {
-  grid-column: 18;
+
+/* What's happening on a ticket, and its numbers, end where the next column starts. */
+.backlog-row .backlog-cell--session,
+.backlog-row .backlog-cell--pr,
+.backlog-row .backlog-cell--estimate,
+.backlog-row .backlog-cell--avatar {
   justify-content: flex-end;
 }
-.backlog-row .backlog-row-meta .backlog-row-start {
-  grid-column: 19;
-  width: auto;
-  justify-content: flex-end;
+
+.backlog-row .backlog-cell--epic {
+  padding-left: var(--space-12);
 }
 
 .backlog-cell .backlog-pill {
@@ -3887,23 +3839,18 @@
   display: none;
 }
 
-/* With the panel open the list is narrow: the pill columns are dropped (the
-   list sets backlog--no-*), and the session shows its dot and "+1", whose
-   word is in the tooltip and the panel. */
-.backlog--peek:not(.backlog--no-session) {
-  --w-session: 64px;
+/* In a tight list (beside the panel, or a small window) the session and the
+   pull request show their marks; the words are in the tooltips and the panel. */
+.backlog--tight:not(.backlog--no-session) {
+  --w-session: 56px;
+}
+.backlog--tight:not(.backlog--no-pr) {
+  --w-pr: 36px;
 }
 
-/* The session cell answers to its own width: when it can't hold the word, the
-   chip drops the word and keeps the dot and "+1", so it never clips. */
-.backlog-cell--session {
-  container-type: inline-size;
-}
-
-@container (max-width: 149px) {
-  .backlog-session-chip-word {
-    display: none;
-  }
+.backlog--tight .backlog-row .backlog-session-chip-word,
+.backlog--tight .backlog-row .backlog-pr-word {
+  display: none;
 }
 
 /* A dropped ticket settles into its new group: a short slide on transform,
@@ -4031,25 +3978,6 @@
   line-height: var(--text-caption-line);
 }
 
-/* Three times sit side by side on a row: the estimate ("est. 1d"), the ring
-   (days in this status) and the last update ("2d ago"). Each reads as what
-   it is, not three bare "2d"s. */
-.backlog-row [data-cell='estimate'] .backlog-pill::before {
-  content: 'est.';
-  margin-right: 3px;
-  color: var(--text-faint);
-}
-
-/* The ring in the panel, on the line under the title: "4d in In Progress",
-   written in full beside "reported this…" and "Updated …". */
-.backlog-drawer-byline .backlog-age {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding-left: 0;
-  white-space: nowrap;
-}
-
 /* Beside the docked panel the toolbar stays on one line, so its buttons take
    less padding: the view toggle then ends inside the list's right padding
    instead of running out to the edge. */
@@ -4059,4 +3987,664 @@
 
 .backlog--peek .backlog-filters .backlog-filter-menus {
   gap: 0;
+}
+
+/* ---- One ticket, every size ------------------------------------------
+   Everything on a ticket but its title is plain, quiet text with one mark
+   in colour: no boxes. The same parts make the row, the card and the lane. */
+.backlog-row .backlog-pill,
+.backlog-card .backlog-pill {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.backlog-row .backlog-edit.backlog-pill:hover,
+.backlog-row .backlog-edit.backlog-pill:focus-visible,
+.backlog-card .backlog-edit.backlog-pill:hover,
+.backlog-card .backlog-edit.backlog-pill:focus-visible {
+  box-shadow: none;
+  color: var(--text);
+}
+
+.backlog-pill--epic {
+  gap: 6px;
+}
+
+.backlog-epic-ring-done {
+  stroke: currentColor;
+}
+
+.backlog-row .backlog-session-chip,
+.backlog-card .backlog-session-chip {
+  padding: 0;
+  background: transparent;
+  font-size: var(--text-caption-size);
+  min-width: 0;
+}
+
+.backlog-row .backlog-session-chip:hover,
+.backlog-card .backlog-session-chip:hover {
+  box-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.backlog-session-chip-word,
+.cycle-note-word {
+  display: inline-block;
+}
+
+.backlog-session-chip-word::first-letter,
+.cycle-note-word::first-letter {
+  text-transform: uppercase;
+}
+
+.backlog-pr-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+}
+
+.backlog-pr-words svg {
+  flex: none;
+}
+
+.backlog-pr-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.backlog-pr-words:hover .backlog-pr-word {
+  color: var(--text);
+}
+
+.backlog-pr--failing,
+.backlog-pr--failing .backlog-pr-word {
+  color: var(--status-error);
+}
+
+.backlog-status-circle {
+  display: inline-flex;
+  flex: none;
+}
+
+/* ---- Header: the title and every control on one line ---- */
+.backlog-header {
+  flex-wrap: nowrap;
+  gap: var(--space-8);
+}
+
+.backlog-heading {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: var(--space-12);
+}
+
+.backlog-filters {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+.backlog-filter-menus {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.backlog-filter-menus .backlog-search-slot {
+  flex: 0 1 auto;
+  min-width: 28px;
+  margin-right: 0;
+}
+
+.backlog-filter-tabs {
+  margin-bottom: var(--space-12);
+}
+
+.backlog-view-toggle {
+  flex: none;
+}
+
+.backlog-view-option {
+  width: auto;
+  min-width: 28px;
+  padding: 0 var(--space-8);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  font-weight: 500;
+}
+
+.backlog--icons .backlog-view-option {
+  padding: 0 6px;
+}
+
+/* ---- Group headers: the work left, at the end of the line ---- */
+.backlog-group-work {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.backlog-group-title--done-now {
+  cursor: default;
+}
+
+/* A finished ticket stays readable but steps back. */
+[data-done-now] .backlog-row-summary {
+  color: var(--text-muted);
+}
+
+/* ---- Card ---- */
+.backlog-column-title {
+  background: transparent;
+  padding: 6px var(--space-4);
+}
+
+.backlog-card {
+  gap: 6px;
+  border-radius: var(--radius-sm);
+}
+
+.backlog-card-top .backlog-cell--age {
+  padding-left: 0;
+  overflow: visible;
+}
+
+.backlog-card-pick {
+  position: static;
+}
+
+.backlog-card-summary {
+  font-weight: var(--text-label-weight);
+}
+
+.backlog-card-facts,
+.backlog-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.backlog-card-facts .backlog-pill--epic {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.backlog-card-foot {
+  margin-top: 2px;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+
+.backlog-card .backlog-session-chip {
+  align-self: center;
+}
+
+/* ---- Where a ticket is on its way to done (the panel) ---- */
+.ticket-path {
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.ticket-path-step,
+.ticket-path-step.backlog-next-status-option {
+  flex: 1 1 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  height: auto;
+  padding: 5px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+  line-height: 16px;
+  text-align: left;
+}
+
+button.ticket-path-step {
+  cursor: pointer;
+}
+
+button.ticket-path-step:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ticket-path-step[aria-current] {
+  flex: 0 0 auto;
+  background: var(--surface-raised);
+}
+
+.ticket-path-step svg {
+  margin-top: 2px;
+}
+
+/* Steps still ahead are quiet; only where it is now has the colour. */
+.ticket-path-step.backlog-next-status-option svg {
+  color: var(--text-muted);
+}
+
+.ticket-path-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ticket-path-name,
+.ticket-path-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket-path-note {
+  color: var(--text-muted);
+  font-size: var(--text-meta-size);
+}
+
+.ticket-path-step[aria-current] .ticket-path-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- The Cycle view ---- */
+.cycle-facts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-32);
+  margin-bottom: var(--space-16);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.cycle-facts-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.cycle-facts-name h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cycle-facts-name h2,
+.cycle-figure strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cycle-facts-name p,
+.cycle-figure span {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: 18px;
+}
+
+.cycle-figure {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-view-note {
+  margin: 0 0 var(--space-12);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.cycle-chart {
+  --cycle-name: minmax(0, 320px);
+  --cycle-gutter: 0px;
+  position: relative;
+}
+
+/* Today is near the right edge: leave room for the words after it. */
+.cycle-chart--late {
+  --cycle-gutter: 148px;
+}
+
+.backlog--tight .cycle-chart {
+  --cycle-name: minmax(0, 180px);
+}
+
+.cycle-lane {
+  display: grid;
+  grid-template-columns: var(--cycle-name) minmax(0, 2fr);
+  align-items: center;
+  column-gap: var(--space-16);
+  padding-right: calc(var(--cycle-gutter) + var(--space-8));
+  min-height: 34px;
+  border-radius: var(--radius-md);
+}
+
+.cycle-lane--ticket {
+  cursor: grab;
+  outline: none;
+}
+
+.cycle-lane--ticket:hover,
+.cycle-lane--selected {
+  background: var(--surface-raised);
+}
+
+.cycle-lane--ticket:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    inset 0 0 0 3px var(--accent-soft);
+}
+
+.cycle-lane-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding-left: var(--space-8);
+}
+
+.cycle-lane-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+}
+
+.cycle-lane--done .cycle-lane-title {
+  color: var(--text-muted);
+}
+
+.cycle-track {
+  position: relative;
+  height: 100%;
+}
+
+.cycle-day {
+  position: absolute;
+  top: 8px;
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-day--today {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cycle-bar {
+  position: absolute;
+  top: 9px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 4px;
+}
+
+.cycle-bar--progress {
+  background-color: color-mix(in srgb, var(--status-working) 45%, var(--bg));
+}
+
+.cycle-bar--review {
+  background-color: color-mix(in srgb, var(--status-working) 26%, var(--bg));
+}
+
+.cycle-bar--blocked {
+  background-color: color-mix(in srgb, var(--status-attention) 45%, var(--bg));
+}
+
+.cycle-bar--done {
+  background-color: var(--status-done);
+}
+
+.cycle-bar--cancelled {
+  background-color: var(--text-muted);
+}
+
+.cycle-note-slot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  padding-left: var(--space-8);
+  white-space: nowrap;
+}
+
+.cycle-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption-size);
+}
+
+.cycle-note--session {
+  color: var(--text);
+  cursor: pointer;
+}
+
+.cycle-note--session:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cycle-note--blocked {
+  color: var(--status-attention);
+}
+
+/* Today: one line down every lane, over the bars and never in the way. */
+.cycle-today {
+  position: absolute;
+  inset: 34px 0 0;
+  pointer-events: none;
+}
+
+.cycle-today-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-muted);
+}
+
+.cycle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-16);
+  margin-top: var(--space-16);
+  padding-left: var(--space-8);
+  color: var(--text-muted);
+  font-size: var(--text-caption-size);
+}
+
+.cycle-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cycle-legend .cycle-bar {
+  position: static;
+  width: 16px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.cycle-clear-glyph {
+  flex: none;
+  color: var(--status-done);
+}
+
+/* A small window: the ticket panel sits over the list, not beside it, so the
+   list keeps its width. It used to give up 550px it didn't have, which left
+   titles one letter wide. The cycle notice waits until the panel closes. */
+@media (max-width: 999px) {
+  .backlog--peek {
+    padding-right: var(--space-24);
+  }
+
+  .backlog--peek .cycle-ended {
+    display: none;
+  }
+}
+
+/* ---- The cycle recap ---- */
+.cycle-recap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.cycle-recap-sub {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-label-size);
+}
+
+.cycle-recap-figures,
+.cycle-recap-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-24);
+}
+
+.cycle-recap-figures .cycle-figure strong {
+  font-size: 26px;
+  line-height: 32px;
+}
+
+.cycle-recap-line {
+  display: block;
+  width: 100%;
+  height: 120px;
+}
+
+.cycle-recap-line line,
+.cycle-recap-line polyline {
+  fill: none;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.cycle-recap-line line {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.cycle-recap-line polyline {
+  stroke: var(--status-done);
+  stroke-linejoin: round;
+}
+
+.cycle-recap h3 {
+  margin: 0 0 var(--space-8);
+  color: var(--text);
+  font-size: var(--text-label-size);
+  font-weight: 600;
+}
+
+.cycle-recap ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cycle-recap li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 28px;
+  min-width: 0;
+  font-size: var(--text-label-size);
+}
+
+.cycle-recap-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.cycle-recap-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-muted);
+}
+
+.cycle-recap-count,
+.cycle-recap-more {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cycle-recap-count {
+  flex: none;
+  min-width: 60px;
+}
+
+.cycle-recap-ticket {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cycle-recap-actions {
+  display: flex;
+  justify-content: space-between;
 }

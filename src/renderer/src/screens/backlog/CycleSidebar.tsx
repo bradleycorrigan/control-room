@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon, IconButton } from '../../components/primitives'
 import { type JiraBoardData, type JiraIssue } from '../../api'
-import { DRAG_TYPE } from '../backlogStatus'
+import { DRAG_TYPE, epicTone } from '../backlogStatus'
 import { burnup, burnupPoints } from './burnup'
 import { useDropHighlight } from './useDropHighlight'
 import { SidebarPortal } from '../../components/SidebarSlot'
@@ -189,7 +189,7 @@ export function BacklogSidebar({
                 key={e.key}
                 label={e.summary}
                 title={`${e.key}, ${e.done} of ${e.total} done`}
-                icon={<EpicRing done={e.done} total={e.total} />}
+                icon={<EpicRing epic={e.key} done={e.done} total={e.total} />}
                 count={e.count}
                 active={epicFilter === e.key}
                 onClick={() => onEpic(epicFilter === e.key ? null : e.key)}
@@ -225,7 +225,7 @@ export function BacklogSidebar({
                   key={e.key}
                   label={e.summary}
                   title={`${e.key}, ${e.done} of ${e.total} done`}
-                  icon={<EpicRing done={e.done} total={e.total} />}
+                  icon={<EpicRing epic={e.key} done={e.done} total={e.total} />}
                   count={0}
                   active={false}
                   onClick={() => onEpic(e.key)}
@@ -337,13 +337,22 @@ export function SidebarItem({
   )
 }
 /** Done out of total, as a small ring before the epic's name. */
-export function EpicRing({ done, total }: { done: number; total: number }): React.JSX.Element {
+export function EpicRing({
+  epic,
+  done,
+  total
+}: {
+  epic: string
+  done: number
+  total: number
+}): React.JSX.Element {
   const r = 5
   const c = 2 * Math.PI * r
   const share = total > 0 ? done / total : 0
   return (
     <svg
       className="backlog-epic-ring"
+      style={{ color: epicTone(epic) }}
       width={14}
       height={14}
       viewBox="0 0 14 14"

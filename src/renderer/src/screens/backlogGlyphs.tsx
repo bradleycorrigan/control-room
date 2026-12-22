@@ -7,7 +7,7 @@ import { jiraAttachmentImage, openExternal } from '../api'
  * is a shape as well as a colour, and each carries its word as a label.
  */
 
-import { statusKind } from './backlogStatus'
+import { epicTone, statusKind } from './backlogStatus'
 
 export function StatusGlyph({
   name,
@@ -213,9 +213,15 @@ export function GitHubGlyph({ size = 14 }: { size?: number }): React.JSX.Element
   )
 }
 
-/** The epic's mark: a small accent diamond. */
-export function EpicMark(): React.JSX.Element {
-  return <span className="backlog-epic-mark" aria-hidden="true" />
+/** The epic's mark: a small diamond in the epic's own colour (accent without a key). */
+export function EpicMark({ epic }: { epic?: string | null }): React.JSX.Element {
+  return (
+    <span
+      className="backlog-epic-mark"
+      style={epic ? { background: epicTone(epic) } : undefined}
+      aria-hidden="true"
+    />
+  )
 }
 
 // ---------------------------------------------------------------------------

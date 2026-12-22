@@ -173,13 +173,17 @@ export function ticketBarFilter(h: Harness): Section {
       await typeText('abcdefghijklmnopqrstuvwxyz0123456789')
       await wait(200)
       {
-        const tabsTop = $('.backlog-filter-tabs')?.getBoundingClientRect().top ?? NaN
-        const menusTop = $('.backlog-filter-menus')?.getBoundingClientRect().top ?? NaN
+        const mid = (sel: string): number => {
+          const r = $(sel)?.getBoundingClientRect()
+          return r ? r.top + r.height / 2 : NaN
+        }
+        const titleMid = mid('.backlog-title')
+        const menusMid = mid('.backlog-filter-menus')
         const rowH = $('.backlog-filters')?.getBoundingClientRect().height ?? 0
         await check(
           'a long filter keeps the bar on one line with the panel open',
-          Math.abs(menusTop - tabsTop) < 8 && rowH < 60,
-          `tabs ${Math.round(tabsTop)}, menus ${Math.round(menusTop)}, height ${Math.round(rowH)}`
+          Math.abs(menusMid - titleMid) < 8 && rowH < 60,
+          `title ${Math.round(titleMid)}, menus ${Math.round(menusMid)}, height ${Math.round(rowH)}`
         )
       }
       await key('Escape')
@@ -218,13 +222,13 @@ export function ticketSidebar(h: Harness): Section {
           Math.abs((panel?.width ?? 0) - 420) <= 24,
           `width ${Math.round(panel?.width ?? 0)}`
         )
-        const tabs = $$<HTMLElement>('.backlog-filter-tabs button')
+        const tabs = $$<HTMLElement>('.backlog-header button')
         const spilled = tabs.filter((b) => {
           const r = b.getBoundingClientRect()
           return !main || r.width === 0 || r.right > main.right + 1 || r.left < main.left
         })
         await check(
-          'the list header tabs stay fully visible beside it',
+          'the list header controls stay fully visible beside it',
           tabs.length >= 3 && spilled.length === 0,
           spilled.map((b) => b.textContent?.trim()).join(', ')
         )

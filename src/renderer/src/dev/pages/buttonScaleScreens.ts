@@ -44,22 +44,21 @@ export function buttonScaleScreens(h: Harness): Section {
       await click($('[aria-label="List view"]'))
       await settle()
 
-      // The toolbar: whose-tickets tabs, Filter / Display, the view toggle.
+      // The toolbar: Filter / Display, the view toggle.
       const toolbar = [
-        ...$$('.backlog-filter-tabs .backlog-filter'),
         ...$$('.backlog-filter-menus .backlog-menu-button'),
         ...$$('.backlog-view-toggle')
       ]
       const heights = new Set(toolbar.map((e) => size(e).h))
       await check(
         'the Tickets toolbar row has one height, 28',
-        toolbar.length >= 5 && heights.size === 1 && heights.has(28),
+        toolbar.length >= 3 && heights.size === 1 && heights.has(28),
         describe(toolbar)
       )
       const toggleOptions = $$('.backlog-view-option')
       await check(
         'the view toggle options are 24 high with radius 6',
-        toggleOptions.length === 2 &&
+        toggleOptions.length === 3 &&
           toggleOptions.every((e) => size(e).h === 24 && size(e).r === 6),
         describe(toggleOptions)
       )

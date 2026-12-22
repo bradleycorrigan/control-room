@@ -3,8 +3,17 @@ import { Avatar, PriorityGlyph, StatusGlyph } from '../backlogGlyphs'
 import { DRAG_TYPE } from '../backlogStatus'
 import { useDropHighlight } from './useDropHighlight'
 import { PickCheck } from '../../components/selection'
-import { RowActions, ticketHandlers } from './shared'
-import { BranchMark, Editable, IssuePills, SessionChip, SlackButton } from './ListRows'
+import { formatWork, hoursLeft } from './cyclePlan'
+import { EditField, RowActions, ticketHandlers } from './shared'
+import {
+  AgeMark,
+  BranchMark,
+  Editable,
+  EpicTag,
+  EstimateTag,
+  SessionChip,
+  SlackButton
+} from './ListRows'
 
 export function BoardColumn({
   column,
@@ -25,6 +34,9 @@ export function BoardColumn({
   filteredOut?: boolean
 } & RowActions): React.JSX.Element {
   const { over, enter, leave, clear } = useDropHighlight()
+  const work = formatWork(hoursLeft(items))
+  const edit = (field: EditField, issue: JiraIssue): ((a: HTMLElement) => void) | undefined =>
+    p.selected.length ? undefined : (a) => p.onEdit(field, issue, a)
   return (
     <div
       className={[
@@ -57,6 +69,11 @@ export function BoardColumn({
             {column.name}
           </span>
           <span className="backlog-group-count">{filteredOut ? 'hidden' : items.length}</span>
+          {work && (
+            <span className="backlog-group-work" title="Estimated work not done yet">
+              {work}
+            </span>
+          )}
         </h3>
       )}
       {filteredOut && (
@@ -64,6 +81,7 @@ export function BoardColumn({
       )}
       <div className="backlog-column-cards">
         {items.map((issue) => {
+          const selecting = p.selected.length > 0
           const entries = p.sessionsFor(issue)
           return (
             <div
@@ -78,45 +96,56 @@ export function BoardColumn({
               data-nav-item=""
               {...ticketHandlers(issue, p)}
             >
-              {/* In the bottom-right corner, the one spot on a card that does
-                  nothing else (priority and assignee are both click-to-edit);
-                  it takes no room until it shows. */}
-              <PickCheck
-                on={p.selected.includes(issue.key)}
-                label={`Select ${issue.key}`}
-                className={`backlog-card-pick${p.selected.length ? ' backlog-card-pick--shown' : ''}`}
-                onToggle={() => p.onSelect(issue.key, 'toggle')}
-              />
               <div className="backlog-card-top">
-                <Editable
-                  label={`Priority: ${issue.priority ?? 'none'}`}
-                  onEdit={p.selected.length ? undefined : (a) => p.onEdit('priority', issue, a)}
-                >
-                  <PriorityGlyph priority={issue.priority} />
-                </Editable>
                 <span className="backlog-row-key">{issue.key}</span>
+                {/* In the gap after the key: it covers nothing and moves nothing. */}
+                <PickCheck
+                  on={p.selected.includes(issue.key)}
+                  label={`Select ${issue.key}`}
+                  className={`backlog-card-pick${selecting ? ' backlog-card-pick--shown' : ''}`}
+                  onToggle={() => p.onSelect(issue.key, 'toggle')}
+                />
                 <span className="backlog-card-spacer" />
-                <BranchMark issue={issue} entries={entries} prFor={p.prFor} onCopy={p.onCopy} />
                 <SlackButton issue={issue} />
+                <AgeMark issue={issue} />
                 <Editable
                   label={`Assignee: ${issue.assignee ?? 'unassigned'}`}
-                  onEdit={p.selected.length ? undefined : (a) => p.onEdit('assignee', issue, a)}
+                  onEdit={edit('assignee', issue)}
                 >
                   <Avatar name={issue.assignee} />
                 </Editable>
               </div>
               <div className="backlog-card-summary">{issue.summary}</div>
-              <IssuePills
-                issue={issue}
-                showStatus={false}
-                showEpic={p.showEpic}
-                showCycle={p.showCycle}
-                compact
-                onEdit={
-                  p.selected.length ? undefined : (field, anchor) => p.onEdit(field, issue, anchor)
-                }
-              />
-              <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
+              <div className="backlog-card-facts">
+                <Editable
+                  label={`Priority: ${issue.priority ?? 'none'}`}
+                  onEdit={edit('priority', issue)}
+                >
+                  <PriorityGlyph priority={issue.priority} />
+                </Editable>
+                {p.showEpic && (
+                  <EpicTag
+                    issue={issue}
+                    onEdit={edit('epic', issue)}
+                    onFilter={selecting ? undefined : p.onFilter}
+                  />
+                )}
+                <span className="backlog-card-spacer" />
+                <EstimateTag issue={issue} onEdit={edit('estimate', issue)} />
+              </div>
+              {(entries.length > 0 || issue.pullRequests) && (
+                <div className="backlog-card-foot">
+                  <SessionChip entries={entries} onOpenSession={p.onOpenSession} />
+                  {entries.length > 0 && <span className="backlog-card-spacer" />}
+                  <BranchMark
+                    issue={issue}
+                    entries={entries}
+                    prFor={p.prFor}
+                    onCopy={p.onCopy}
+                    words
+                  />
+                </div>
+              )}
             </div>
           )
         })}
