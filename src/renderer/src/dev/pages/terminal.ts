@@ -102,7 +102,7 @@ export function terminalSettings(h: Harness): Section {
   return {
     name: 'Terminal settings',
     run: async () => {
-      // Settings › Appearance › Terminal: the look applies to the running
+      // Settings › Terminal: the look applies to the running
       // terminal, and the extras (marks, quick keys, background) appear.
       await openSessionByTitle('Working session')
       await until(() => Boolean($('.xterm-screen')), 6000)
@@ -235,7 +235,7 @@ export function terminalSettings(h: Harness): Section {
       )
       // The same choices, previewed in Settings before opening a session.
       await ctx.goTo('settings')
-      await openSettingsSection('Appearance')
+      await openSettingsSection('Terminal')
       await until(() => Boolean($('[data-terminal-preview]')), 3000)
       const preview = $<HTMLElement>('[data-terminal-preview] .terminal-preview-text')
       await check(

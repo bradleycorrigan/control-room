@@ -11,6 +11,7 @@ import { useChiefUi } from '../state/useChief'
 import { promptAnswers } from './chiefPrompts'
 import type { PendingPrompt } from '../../../main/engine/prompts'
 import HomeNotes from './HomeNotes'
+import type { TabGroup } from '../lib/tabLayout'
 import { keysFree } from '../lib/keysFree'
 import './home-terminal.css'
 
@@ -19,8 +20,8 @@ export interface TermRow {
   line: DayLine
   status: LineStatus | null
   sessions: LiveSession[]
-  /** Its group's name, on the first line of each group. */
-  heading?: string
+  /** The group it's in. Lines of one group come one after another. */
+  group: TabGroup | null
   /** Its session has finished, so offer to tick it. */
   offerDone?: boolean
 }
@@ -182,6 +183,113 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
   }, [selected])
 
   const done = rows.filter((r) => r.line.done).length
+  const renderRow = (row: TermRow): React.JSX.Element => {
+    const { line, status } = row
+    const isSel = selected === line.id
+    const word = !line.done && status ? statusWord(status) : ''
+    const body = termLeader(
+      line.ticketKey && !line.text.includes(line.ticketKey)
+        ? `${line.ticketKey} ${line.text}`
+        : line.text,
+      word,
+      Math.max(10, cols - 4 - (row.offerDone && !isSel ? MARK_DONE.length + 2 : 0))
+    )
+    const left = word ? body.slice(0, body.length - word.length) : body
+    const editing = props.editingId === line.id
+    return (
+      <div
+        key={line.id}
+        ref={(el) => {
+          if (el) rowEls.current.set(line.id, el)
+          else rowEls.current.delete(line.id)
+        }}
+        className={`term-line${isSel ? ' term-line--selected' : ''}${line.done ? ' term-line--done' : ''}`}
+        data-term-line
+        data-selected={isSel || undefined}
+        onClick={() => {
+          setSelected(line.id)
+          props.onActivate()
+        }}
+      >
+        <div className="term-row">
+          <button
+            type="button"
+            className="term-marker term-marker-button"
+            data-term-marker={termMarker(line.done, status)}
+            aria-label={line.done ? 'Mark not done' : 'Mark done'}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.toggleDone(line)
+            }}
+          >
+            {termMarker(line.done, status)}
+          </button>
+          {editing ? (
+            <span className="term-edit">{props.renderEditor(line)}</span>
+          ) : (
+            <span className="term-text" data-term-text>
+              {left}
+              {word && (
+                <span className="term-word" data-term-word={status ?? undefined}>
+                  {word}
+                </span>
+              )}
+            </span>
+          )}
+          {row.offerDone && !editing && !isSel && (
+            <button
+              type="button"
+              className="term-key-button"
+              onClick={(e) => {
+                e.stopPropagation()
+                actions.toggleDone(line)
+              }}
+            >
+              {MARK_DONE}
+            </button>
+          )}
+        </div>
+        {isSel && !editing && (
+          <div className="term-hints" data-term-hints>
+            <button type="button" className="term-key-button" onClick={() => actions.edit(line)}>
+              [e] edit
+            </button>
+            <button
+              type="button"
+              className="term-key-button"
+              onClick={() => actions.toggleDone(line)}
+            >
+              [x] {line.done ? 'not done' : 'done'}
+            </button>
+            <button type="button" className="term-key-button" onClick={() => actions.remove(line)}>
+              [d] delete
+            </button>
+            <button
+              type="button"
+              className="term-key-button"
+              onClick={(e) => {
+                const el = rowEls.current.get(line.id) ?? e.currentTarget
+                actions.open(row, el)
+              }}
+            >
+              [o] {row.sessions.length > 0 ? 'open session' : 'start session'}
+            </button>
+            <button type="button" className="term-key-button" onClick={() => actions.ticket(row)}>
+              [t] {line.ticketKey ? `open ${line.ticketKey}` : 'make a ticket'}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  // Lines of one group follow each other, so each run of them is one box.
+  const runs: { group: TabGroup | null; rows: TermRow[] }[] = []
+  for (const row of rows) {
+    const last = runs.at(-1)
+    if (last && last.group?.id === row.group?.id) last.rows.push(row)
+    else runs.push({ group: row.group, rows: [row] })
+  }
+
   return (
     <div className="term" ref={ref} data-home-term onMouseDown={props.onActivate}>
       <span className="term-probe" ref={probe} aria-hidden>
@@ -238,118 +346,21 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
             [c] copy for standup
           </button>
         </div>
-        {rows.map((row) => {
-          const { line, status } = row
-          const isSel = selected === line.id
-          const word = !line.done && status ? statusWord(status) : ''
-          const body = termLeader(
-            line.ticketKey && !line.text.includes(line.ticketKey)
-              ? `${line.ticketKey} ${line.text}`
-              : line.text,
-            word,
-            Math.max(10, cols - 4 - (row.offerDone && !isSel ? MARK_DONE.length + 2 : 0))
-          )
-          const left = word ? body.slice(0, body.length - word.length) : body
-          const editing = props.editingId === line.id
-          return (
+        {runs.map(({ group, rows: inRun }) =>
+          group ? (
             <div
-              key={line.id}
-              ref={(el) => {
-                if (el) rowEls.current.set(line.id, el)
-                else rowEls.current.delete(line.id)
-              }}
-              className={`term-line${isSel ? ' term-line--selected' : ''}${line.done ? ' term-line--done' : ''}`}
-              data-term-line
-              data-selected={isSel || undefined}
-              onClick={() => {
-                setSelected(line.id)
-                props.onActivate()
-              }}
+              key={group.id}
+              className="term-group-box"
+              data-term-group={group.id}
+              style={{ '--tab-colour': `var(--label-${group.colour})` } as React.CSSProperties}
             >
-              {row.heading && <div className="term-group">{row.heading}</div>}
-              <div className="term-row">
-                <button
-                  type="button"
-                  className="term-marker term-marker-button"
-                  data-term-marker={termMarker(line.done, status)}
-                  aria-label={line.done ? 'Mark not done' : 'Mark done'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    actions.toggleDone(line)
-                  }}
-                >
-                  {termMarker(line.done, status)}
-                </button>
-                {editing ? (
-                  <span className="term-edit">{props.renderEditor(line)}</span>
-                ) : (
-                  <span className="term-text" data-term-text>
-                    {left}
-                    {word && (
-                      <span className="term-word" data-term-word={status ?? undefined}>
-                        {word}
-                      </span>
-                    )}
-                  </span>
-                )}
-                {row.offerDone && !editing && !isSel && (
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      actions.toggleDone(line)
-                    }}
-                  >
-                    {MARK_DONE}
-                  </button>
-                )}
-              </div>
-              {isSel && !editing && (
-                <div className="term-hints" data-term-hints>
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={() => actions.edit(line)}
-                  >
-                    [e] edit
-                  </button>
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={() => actions.toggleDone(line)}
-                  >
-                    [x] {line.done ? 'not done' : 'done'}
-                  </button>
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={() => actions.remove(line)}
-                  >
-                    [d] delete
-                  </button>
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={(e) => {
-                      const el = rowEls.current.get(line.id) ?? e.currentTarget
-                      actions.open(row, el)
-                    }}
-                  >
-                    [o] {row.sessions.length > 0 ? 'open session' : 'start session'}
-                  </button>
-                  <button
-                    type="button"
-                    className="term-key-button"
-                    onClick={() => actions.ticket(row)}
-                  >
-                    [t] {line.ticketKey ? `open ${line.ticketKey}` : 'make a ticket'}
-                  </button>
-                </div>
-              )}
+              <div className="term-group">{group.name}</div>
+              {inRun.map(renderRow)}
             </div>
+          ) : (
+            inRun.map(renderRow)
           )
-        })}
+        )}
         <div className="term-row term-row--new">
           <span className="term-marker">[ ]</span>
           <span className="term-edit">{props.newLine}</span>

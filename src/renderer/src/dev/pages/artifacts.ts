@@ -706,6 +706,10 @@ export function artifacts(h: Harness): Section {
       }
       await until(() => Boolean($('.backlog-picker-input')), 2000)
       await typeText('Board')
+      await until(
+        () => /Board pack/.test($('.backlog-picker [role="option"]')?.textContent ?? ''),
+        4000
+      )
       await key('Enter')
       const chip = (): HTMLElement | null =>
         $('.home-composer-card [data-attachment-source="artifact"]')
@@ -731,6 +735,11 @@ export function artifacts(h: Harness): Section {
       await click($('[data-attach-ticket]'))
       await until(() => Boolean($('.backlog-picker-input')), 3000)
       await typeText('freshness')
+      // The tickets can arrive after the box does; Enter on an empty list picks nothing.
+      await until(
+        () => /Add freshness checks/.test($('.backlog-picker [role="option"]')?.textContent ?? ''),
+        4000
+      )
       await key('Enter')
       const ticketChip = (): HTMLElement | null =>
         $('.home-composer-card [data-attachment-source="ticket"]')

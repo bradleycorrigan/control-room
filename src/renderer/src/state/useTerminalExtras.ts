@@ -3,7 +3,7 @@ import { getAppSettings, onSettingsChanged } from '../api'
 import type { AppSettings } from '../../../main/store/types'
 import { DEFAULT_QUICK_COMMANDS, quickCommandsOf } from './terminalLook'
 
-// The terminal's extras (Settings › Appearance › Terminal), kept in step
+// The terminal's extras (Settings › Terminal), kept in step
 // with the saved settings for TerminalFrame.
 
 export interface TerminalExtras {

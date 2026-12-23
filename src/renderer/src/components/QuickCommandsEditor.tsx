@@ -7,7 +7,7 @@ import {
 } from '../state/terminalLook'
 
 /**
- * Settings › Appearance › Terminal: the commands on the quick keys bar, as
+ * Settings › Terminal: the commands on the quick keys bar, as
  * they'll look there, each with a way to take it off, and a box to add one.
  * Saved as you go.
  */

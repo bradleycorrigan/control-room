@@ -5,7 +5,7 @@ import type {
   TerminalPadding
 } from '../../../main/store/types'
 
-// The terminal's look (Settings › Appearance › Terminal): font, line
+// The terminal's look (Settings › Terminal): font, line
 // spacing, padding and cursor, applied to the running terminal without
 // reattaching it (Terminal.tsx).
 

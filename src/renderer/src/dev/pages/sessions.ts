@@ -1140,11 +1140,17 @@ export function inlineRenameAndArchive(h: Harness): Section {
           document.activeElement === bar()?.querySelector('input'),
         `bar ${Boolean(bar())}; top ${Math.round(barTop)}; dialog ${modalOpen()}; focus ${document.activeElement?.tagName}`
       )
+      // A session an earlier section made never gets a real Claude, and says so
+      // up to a minute later. That toast is not this bar's.
+      const barToast = (): string | undefined =>
+        $$('.toast-message')
+          .map((t) => t.textContent ?? '')
+          .find((t) => !/^Couldn’t send your message/.test(t))
       await key('Enter')
       await check(
         'Enter on an empty bar does nothing',
-        Boolean(bar()) && !$('.toast-message'),
-        $('.toast-message')?.textContent ?? 'no toast'
+        Boolean(bar()) && barToast() === undefined,
+        barToast() ?? 'no toast'
       )
       await key('Escape')
       await until(() => !bar(), 2000)
@@ -1153,7 +1159,7 @@ export function inlineRenameAndArchive(h: Harness): Section {
       await until(() => Boolean(bar()), 2000)
       await click($('.cr-command-bar-away'))
       await until(() => !bar(), 2000)
-      await check('clicking away closes the bar without saving', !bar() && !$('.toast-message'))
+      await check('clicking away closes the bar without saving', !bar() && barToast() === undefined)
       await click($('[data-rules-add]'))
       await until(() => Boolean(bar()), 2000)
       await typeText('- check the bar saves on Enter')
@@ -1162,8 +1168,8 @@ export function inlineRenameAndArchive(h: Harness): Section {
       await until(() => Boolean(byText('.toast-action', 'Undo')), 3000)
       await check(
         'Enter saves the rule, closes the bar and offers Undo',
-        !bar() && /Added to/.test($('.toast-message')?.textContent ?? ''),
-        `${$('.toast-message')?.textContent ?? 'no toast'}; bar note: ${$('.cr-command-bar-note')?.textContent ?? 'none'}; field "${$<HTMLInputElement>('.cr-command-bar-field')?.value ?? ''}"`
+        !bar() && /Added to/.test(barToast() ?? ''),
+        `${barToast() ?? 'no toast'}; bar note: ${$('.cr-command-bar-note')?.textContent ?? 'none'}; field "${$<HTMLInputElement>('.cr-command-bar-field')?.value ?? ''}"`
       )
       await click(byText('.toast-action', 'Undo'))
       await wait(600)

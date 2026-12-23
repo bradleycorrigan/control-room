@@ -15,6 +15,7 @@ import { DEFAULT_TERMINAL_FONT_SIZE } from '../state/terminalLook'
 import { applyPreset, PRESETS } from '../../../main/homeGrid'
 import { requestOpenFile } from '../screens/tabs/openFileBus'
 import { getTheme } from '../theme/themes'
+import { openSettingsAt } from '../lib/openSettings'
 import {
   setAppSettings,
   saveDay,
@@ -116,6 +117,8 @@ export function registerShotScreens(deps: ShotDeps): void {
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       homeLayout: 'document',
       homeLook: 'standard',
+      homeDateSize: 'large',
+      homeWrapUp: false,
       homeChief: true,
       homeGrid: []
     })
@@ -464,6 +467,20 @@ export function registerShotScreens(deps: ShotDeps): void {
     await setAppSettings({ homeLook: 'terminal' })
     await showHome()
   })
+  // Two sessions grouped, so their lines sit in the group's box; medium date.
+  for (const homeLook of ['standard', 'terminal'] as const)
+    registerShotScreen(`home-groups-${homeLook}`, async () => {
+      await setAppSettings({ homeLook, homeDateSize: 'medium' })
+      const keys = ['record:fixture-rec-waiting', 'record:fixture-rec-errored']
+      setOpenTabs(keys)
+      replaceTabLayout({
+        pinned: [],
+        colour: {},
+        groups: [{ id: 'shot-group', name: 'verifications', colour: 'red', collapsed: false }],
+        groupOf: Object.fromEntries(keys.map((k) => [k, 'shot-group']))
+      })
+      await showHome()
+    })
   registerShotScreen('home-grid', async () => {
     await setAppSettings({ homeLayout: 'grid', homeGrid: applyPreset(PRESETS[0]) })
     await showHome()
@@ -3004,8 +3021,7 @@ export function registerShotScreens(deps: ShotDeps): void {
     setView('settings')
     setPaletteOpen(false)
   })
-  // One Settings section per shot: the screen remembers the last section
-  // it showed, so the shot sets it before opening the screen.
+  // One Settings section per shot.
   for (const section of [
     'home',
     'views',
@@ -3013,42 +3029,34 @@ export function registerShotScreens(deps: ShotDeps): void {
     'editor',
     'containers',
     'appearance',
+    'terminal',
+    'chat',
+    'chief',
+    'prompts',
     'hooks',
     'health'
   ]) {
     registerShotScreen(`settings-${section}`, () => {
-      try {
-        localStorage.setItem('settings-section', JSON.stringify(section))
-      } catch {
-        // Blocked storage: the shot shows whichever section it has.
-      }
+      openSettingsAt(section)
       setView('settings')
       setPaletteOpen(false)
     })
   }
   // Appearance with the theme picker open.
   registerShotScreen('settings-themes', async () => {
-    try {
-      localStorage.setItem('settings-section', JSON.stringify('appearance'))
-    } catch {
-      // Blocked storage: the shot shows whichever section it has.
-    }
+    openSettingsAt('appearance')
     setView('settings')
     setPaletteOpen(false)
     await new Promise((r) => setTimeout(r, 300))
-    const toggle = document.querySelector<HTMLElement>('.settings-item--disclosure button')
+    const toggle = document.querySelector<HTMLElement>('.settings-page .cr-disclosure-header')
     if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click()
     await new Promise((r) => setTimeout(r, 300))
   })
-  // Each moving-scene layer, behind the Appearance chat preview, as an
+  // Each moving-scene layer, behind the Chat page's preview, as an
   // unsaved draft theme (Backdrop.tsx).
   for (const kind of ['blobs', 'gradient', 'stars', 'snow', 'rain', 'waves', 'grid'] as const) {
     registerShotScreen(`theme-scene-${kind}`, async () => {
-      try {
-        localStorage.setItem('settings-section', JSON.stringify('appearance'))
-      } catch {
-        // Blocked storage: the shot shows whichever section it has.
-      }
+      openSettingsAt('chat')
       const base = getTheme(theme.themeId)
       theme.previewDraftTheme({
         id: 'custom-shot',

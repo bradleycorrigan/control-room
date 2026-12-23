@@ -151,6 +151,8 @@ export default function TerminalFrame({
   const [paneError, setPaneError] = useState<string | null>(null)
   const termRef = useRef<TerminalHandle>(null)
   const paneBusyRef = useRef(false)
+  /** Goes up with every add, close, switch or side by side, so a slow poll can tell it is out of date. */
+  const paneActionsRef = useRef(0)
 
   const handleFallback = useCallback((reason: string) => setFallback(reason), [])
   // Focus events don't fire while the window is in the background, so the
@@ -212,8 +214,11 @@ export default function TerminalFrame({
 
     const sync = (): void => {
       if (paneBusyRef.current) return
+      // An answer asked for before a click is out of date once the click is done:
+      // using it put the buttons back to how they were, or lost the second terminal.
+      const actions = paneActionsRef.current
       listTerminalWindowPanes(paneId).then((panes) => {
-        if (cancelled || paneBusyRef.current) return
+        if (cancelled || paneBusyRef.current || actions !== paneActionsRef.current) return
         const other = panes.find((p) => p.paneId !== paneId)
         if (!other) {
           setSecondPaneId(null)
@@ -237,6 +242,7 @@ export default function TerminalFrame({
 
   const handleAddPane = useCallback(async (): Promise<void> => {
     paneBusyRef.current = true
+    paneActionsRef.current++
     setPaneBusy(true)
     try {
       const result = await splitTerminalPane(paneId)
@@ -260,6 +266,7 @@ export default function TerminalFrame({
       const target = tab === 'agent' ? paneId : secondPaneId
       if (!target) return
       paneBusyRef.current = true
+      paneActionsRef.current++
       setPaneBusy(true)
       try {
         // Side by side, a tab only moves where typing goes.
@@ -276,6 +283,7 @@ export default function TerminalFrame({
 
   const handleSideBySide = useCallback(async (): Promise<void> => {
     paneBusyRef.current = true
+    paneActionsRef.current++
     setPaneBusy(true)
     try {
       const next = !sideBySide
@@ -290,6 +298,7 @@ export default function TerminalFrame({
   const handleClosePane = useCallback(async (): Promise<void> => {
     if (!secondPaneId) return
     paneBusyRef.current = true
+    paneActionsRef.current++
     setPaneBusy(true)
     try {
       const ok = await closeTerminalPane(secondPaneId)

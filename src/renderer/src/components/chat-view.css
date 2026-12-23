@@ -1,6 +1,6 @@
 /* The chat view: a session as a conversation, in a reading-width column. */
 
-/* Its type and spacing, from Settings › Appearance › Chat. These are the
+/* Its type and spacing, from Settings › Chat. These are the
    defaults, the look it had before there were settings; useChatAppearance
    sets the chosen values on <html>, which wins over these. */
 :root {
@@ -143,7 +143,7 @@
 }
 
 /* Your messages as a line across the column, not a bubble on the right
-   (Settings › Appearance › Chat › Your messages). */
+   (Settings › Chat › Your messages). */
 :root[data-chat-you='line'] .cr-chat-you-wrap {
   align-self: stretch;
   max-width: none;

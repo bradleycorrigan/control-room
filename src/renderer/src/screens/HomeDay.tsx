@@ -673,7 +673,7 @@ export default function HomeDay({
       {sections.map((sec) => (
         <div
           key={sec.group?.id ?? 'none'}
-          className="day-group"
+          className={`day-group${sec.group ? ' day-group--named' : ''}`}
           data-day-group={sec.group?.id}
           style={
             sec.group
@@ -800,11 +800,11 @@ export default function HomeDay({
   const termRows: TermRow[] = sections.flatMap((sec) =>
     sec.lines
       .filter((l) => l.text.trim())
-      .map((line, i) => ({
+      .map((line) => ({
         line,
         status: statusOf(line),
         sessions: linked(line),
-        heading: i === 0 ? sec.group?.name : undefined,
+        group: sec.group,
         offerDone: canTick(
           line,
           statusOf(line),
@@ -915,7 +915,13 @@ export default function HomeDay({
       ref={setRootEl}
       className={`home-screen home-screen--day${showDock ? ' home-screen--docked' : ''}${termLook ? ' home-screen--term' : ''}`}
     >
-      <div className="day-page" data-home-day data-home-layout={layout} data-home-look={look}>
+      <div
+        className="day-page"
+        data-home-day
+        data-home-layout={layout}
+        data-home-look={look}
+        data-date-size={settings.homeDateSize ?? 'large'}
+      >
         {body}
       </div>
       {showDock &&

@@ -2,12 +2,12 @@ import { isMac } from './lib/platform'
 import './assets/base.css'
 // Bundled with the app (Electron is offline): the face for page titles only.
 import '@fontsource-variable/funnel-display/wght.css'
-// The chat view's font choices (Settings › Appearance › Chat).
+// The chat view's font choices (Settings › Chat).
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
 import '@fontsource-variable/source-serif-4/wght.css'
 import '@fontsource-variable/source-serif-4/wght-italic.css'
-// The terminal's font choices (Settings › Appearance › Terminal).
+// The terminal's font choices (Settings › Terminal).
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/600.css'

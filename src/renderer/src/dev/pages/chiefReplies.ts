@@ -1,6 +1,6 @@
 // Page checks: the Chief tab's replies drawn as parts.
 
-import { click, key, typeText, until, wait, $, $$, type Section } from './helpers'
+import { click, key, typeText, until, wait, $, $$, type Section, stopped } from './helpers'
 import type { Harness } from './harness'
 
 export function chiefReplies(h: Harness): Section {
@@ -74,6 +74,7 @@ export function chiefReplies(h: Harness): Section {
         Boolean(file) && file.textContent === 'README.md',
         file?.textContent ?? ''
       )
+      await stopped(() => file)
       await click(file)
       await check(
         'clicking it opens the file in the viewer',

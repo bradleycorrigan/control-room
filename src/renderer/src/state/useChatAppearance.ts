@@ -8,7 +8,7 @@ import type {
   ChatYouStyle
 } from '../../../main/store/types'
 
-// The chat view's type and spacing (Settings › Appearance › Chat), as CSS
+// The chat view's type and spacing (Settings › Chat), as CSS
 // variables on <html> that chat-view.css reads. Absent settings leave the
 // stylesheet's own defaults, which are the look from before these settings.
 

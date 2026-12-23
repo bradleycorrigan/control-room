@@ -240,7 +240,7 @@ export interface AppSettings {
   // Themes you made in Settings › Appearance. Each one is four colours and a
   // built-in theme it borrows the rest from (terminal and status colours).
   customThemes?: CustomThemeSpec[]
-  // The chat view's type and spacing (Settings › Appearance › Chat). Absent
+  // The chat view's type and spacing (Settings › Chat). Absent
   // means the look it had before these settings: system font, 14px,
   // comfortable spacing, the medium column, your messages in bubbles.
   chatFont?: ChatFont
@@ -248,7 +248,7 @@ export interface AppSettings {
   chatSpacing?: ChatSpacing
   chatWidth?: ChatWidth
   chatYouStyle?: ChatYouStyle
-  // The terminal's look and extras (Settings › Appearance › Terminal). Absent
+  // The terminal's look and extras (Settings › Terminal). Absent
   // means today's: the app's mono font, tight lines, almost no padding, a
   // block cursor, and none of the extras.
   terminalFont?: TerminalFont
@@ -314,6 +314,8 @@ export interface AppSettings {
   homeLayout?: 'document' | 'grid'
   /** Home drawn as usual, or as monospace text. Absent means standard. */
   homeLook?: 'standard' | 'terminal'
+  /** How big Home's date is, in either look. Absent means large. */
+  homeDateSize?: 'small' | 'medium' | 'large'
   /** The model the chief session runs on (Settings › Chief). Absent means Opus. */
   chiefModel?: 'opus' | 'sonnet' | 'haiku'
   /** The chief drafts actions for you to approve. Absent means on. */

@@ -13,6 +13,7 @@
 .home-screen--term .day-title,
 .home-screen--term .day-subline,
 .home-screen--term .day-carry-text,
+.home-screen--term .day-wrap,
 .home-screen--term .day-recent {
   font-family: var(--font-mono);
 }
@@ -31,8 +32,14 @@
   font-family: var(--font-mono);
 }
 .term-group {
-  margin-top: var(--space-8);
   color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+/* The same box in the group's colour as the standard look. */
+.term-group-box {
+  margin: var(--space-4) calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tab-colour) 9%, transparent);
 }
 
 .term {

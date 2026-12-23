@@ -32,7 +32,7 @@ export interface FeedItem {
   handled: boolean
 }
 
-/** Which kinds show in the feed (Settings › Home). */
+/** Which kinds show in the feed (Settings › Chief). */
 export interface ChiefKinds {
   questions: boolean
   errors: boolean

@@ -4,7 +4,7 @@ import { ActiveBackdrop } from './Backdrop'
 import { MarksStrip, QuickKeysBar } from './TerminalFrame'
 import './terminal-preview.css'
 
-// Settings › Appearance › Terminal: a few lines of a Claude Code session in
+// Settings › Terminal: a few lines of a Claude Code session in
 // the chosen font, size, spacing, padding and cursor, with the extras that
 // are on, so a choice shows before you open a session. The strip and keys
 // bar are the terminal's own, given sample values; the preview takes no

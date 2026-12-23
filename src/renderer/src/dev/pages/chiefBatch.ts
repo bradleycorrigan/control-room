@@ -173,7 +173,13 @@ export function chiefBatch(h: Harness): Section {
       // Skip all skips every card in it.
       await click($('[data-chief-batch-skip]'))
       await until(() => !batch(), 4000)
-      const after = await api.invoke<Prop[]>('proposals:list')
+      // The card goes as soon as one is left, a moment before that last one is skipped.
+      let after: Prop[] = []
+      for (let i = 0; i < 20; i++) {
+        after = await api.invoke<Prop[]>('proposals:list')
+        if (after.every((p) => p.state !== 'open')) break
+        await wait(100)
+      }
       await check(
         'Skip all skips all ten and the card goes',
         !batch() &&

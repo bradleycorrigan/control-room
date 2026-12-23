@@ -67,6 +67,165 @@
   color: var(--text-muted);
 }
 
+/* A heading over a group. */
+.settings-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.settings-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: 28px;
+}
+.settings-part-title {
+  margin: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-theme-actions {
+  display: flex;
+  gap: var(--space-8);
+}
+.settings-theme-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+.app-root[data-shell-size='narrow'] .settings-theme-quick {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* ---- Choices made from small pictures ------------------------------------ */
+
+.settings-picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+.settings-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-label-size);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-pick[aria-checked='true'] {
+  color: var(--text);
+}
+.settings-pick:focus-visible {
+  outline: none;
+}
+.settings-pick-sketch {
+  display: block;
+  box-sizing: border-box;
+  height: 132px;
+  padding: var(--space-16);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 16px;
+}
+.settings-pick:hover .settings-pick-sketch {
+  border-color: var(--border-strong);
+}
+.settings-pick[aria-checked='true'] .settings-pick-sketch {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.settings-pick:focus-visible .settings-pick-sketch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.settings-pick-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: inherit;
+}
+.settings-pick-foot svg {
+  color: var(--accent);
+}
+.sketch-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.sketch-document {
+  display: flex;
+  gap: var(--space-16);
+  height: 100%;
+}
+.sketch-document > .sketch-box {
+  flex: 0 0 34%;
+}
+.sketch-date {
+  font-family: var(--font-headline);
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.sketch-bar {
+  display: block;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+.sketch-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.sketch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sketch-heading {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sketch-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sketch-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--text-muted);
+  border-radius: var(--radius-pill);
+}
+.sketch-look--terminal,
+.sketch-look--terminal .sketch-date {
+  font-family: var(--font-mono);
+}
+.sketch-look--terminal .sketch-heading {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
 /* ---- A group of settings: one card, rows split by hairlines ------------- */
 
 .settings-group.cr-card {
@@ -119,6 +278,7 @@ label.settings-item {
 
 .settings-item-control {
   display: flex;
+  gap: var(--space-12);
   flex: none;
   align-items: center;
 }
@@ -258,16 +418,6 @@ label.settings-item .settings-item-control {
 }
 
 /* ---- Theme picker --------------------------------------------------------- */
-
-/* The Disclosure's header bleeds 8px into the gutter, so the row pads less. */
-.settings-item--disclosure {
-  display: block;
-  padding: var(--space-8) var(--space-16) var(--space-8) var(--space-24);
-}
-
-.settings-item--disclosure .cr-disclosure-body {
-  margin: var(--space-8) 0 var(--space-8) 0;
-}
 
 .settings-theme-hint {
   display: inline-flex;
@@ -454,7 +604,7 @@ label.settings-item .settings-item-control {
   gap: var(--space-4);
 }
 
-/* ---- Appearance › Chat ------------------------------------------------- */
+/* ---- Chat ------------------------------------------------- */
 
 /* A few lines of chat in the chat's own classes and the chosen settings. */
 .settings-chat-preview {
@@ -483,7 +633,7 @@ label.settings-item .settings-item-control {
   border-top: 1px solid var(--border);
 }
 
-/* Appearance › Terminal › Commands on the keys bar. */
+/* Terminal › Commands on the keys bar. */
 .quick-commands-editor {
   display: flex;
   flex-direction: column;
@@ -538,6 +688,7 @@ label.settings-item .settings-item-control {
 }
 .settings-check {
   display: inline-flex;
+  accent-color: var(--accent);
   align-items: center;
   gap: var(--space-8);
   font-size: var(--text-body-size);

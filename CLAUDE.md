@@ -235,6 +235,11 @@ Control Room runs on both, and most work happens on a Mac, so Linux is the one t
 - `.github/workflows/linux.yml` runs the whole gate in Fedora on every push and every Monday.
   `npm run gate:linux` runs the same thing here, with Docker or Podman running. Run it before merging
   a change to shortcuts, the window, anything spawned, or the build.
+- A job isn't finished when it's pushed. Watch the Linux run it starts (`gh run watch`), and if it's
+  red, fix that before starting anything else. GitHub's machine is slow, so a check that only passes
+  on a fast one fails there: fix the check, don't re-run it and hope.
+- A new package has to install on Fedora too. If it compiles anything, or only ships for the Mac,
+  don't add it.
 - Checks press the Mac's keys; `input()` in `dev/pages/helpers.ts` turns them into Linux's.
 
 ## Recovered work (maintainer-only, optional)

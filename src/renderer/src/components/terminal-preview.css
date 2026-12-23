@@ -1,4 +1,4 @@
-/* Settings › Appearance › Terminal: a picture of the terminal in the chosen
+/* Settings › Terminal: a picture of the terminal in the chosen
    look (TerminalPreview.tsx). Its strip, gutter and keys bar use the real
    terminal's classes from terminal-frame.css. */
 .terminal-preview {

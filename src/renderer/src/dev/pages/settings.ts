@@ -35,9 +35,12 @@ export function settings(h: Harness): Section {
             (el) => el.textContent?.trim() ?? ''
           )
         await check(
-          'the Settings sidebar lists its nine sections',
+          'the Settings sidebar lists its twelve sections, under Look, Work and App',
           items().join('|') ===
-            'Views|Home|New sessions|Prompts|Editor|Dev containers|Appearance|Hooks|Health',
+            'Appearance|Home|Terminal|Chat|Views|Chief|New sessions|Prompts|Editor|Dev containers|Hooks|Health' &&
+            $$('nav[aria-label="Settings sections"] .sidebar-caption')
+              .map((el) => el.textContent?.trim())
+              .join('|') === 'Look|Work|App',
           items().join('|')
         )
         await openSettingsSection('Appearance')
@@ -79,9 +82,11 @@ export function settings(h: Harness): Section {
         }
         const themeHeader = (): HTMLElement | null => $('.settings-page .cr-disclosure-header')
         await check(
-          'the theme list starts closed, with the current theme named beside it',
+          'the theme list starts closed, with four themes to hand and the current one named and picked',
           themeHeader()?.getAttribute('aria-expanded') === 'false' &&
             !$('[role="radiogroup"][aria-label="Theme"]') &&
+            $$('[aria-label="Theme shortlist"] [role="radio"]').length === 4 &&
+            $$('[aria-label="Theme shortlist"] [aria-checked="true"]').length === 1 &&
             Boolean(themeHeader()?.querySelector('.settings-theme-hint')?.textContent?.trim())
         )
         await click(themeHeader())
@@ -98,7 +103,7 @@ export function settings(h: Harness): Section {
           const original = root.getAttribute('data-theme') ?? ''
           const cssVar = (name: string): string =>
             getComputedStyle(root).getPropertyValue(name).trim()
-          await click(byText('[data-custom-themes] button', 'New theme'))
+          await click(byText('[data-theme-actions] button', 'New theme'))
           await until(() => Boolean($('[data-theme-editor]')), 2000)
           await check(
             'New theme opens the editor and shows its draft across the app',
@@ -213,7 +218,7 @@ export function settings(h: Harness): Section {
             layer.slice(0, 80)
           )
           probe.remove()
-          await click(byText('[data-custom-themes] button', 'Edit Check theme'))
+          await click(byText('[data-theme-actions] button', 'Edit Check theme'))
           await until(() => Boolean($('[data-theme-editor]')), 2000)
           await click(byText('[data-theme-editor] button', 'Delete theme'))
           await until(() => Boolean(byText('.cr-confirm-actions button', 'Delete theme')), 2000)
@@ -233,6 +238,7 @@ export function settings(h: Harness): Section {
         // Chat: font, size, spacing and your messages' look, shown in the
         // preview here and set on <html> for every chat view.
         {
+          await openSettingsSection('Chat')
           const preview = (): HTMLElement | null => $('[data-chat-appearance] .cr-chat-claude')
           await click(byText('[aria-label="Chat font"] button', 'Serif'))
           await click(byText('[aria-label="Chat text size"] button', '17px'))

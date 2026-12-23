@@ -29,6 +29,12 @@ async function click(
   modifiers: Modifier[] = []
 ): Promise<boolean> {
   if (!el) return false
+  // Below the fold, a click would land on nothing.
+  const at = el.getBoundingClientRect()
+  if (at.top < 0 || at.bottom > window.innerHeight) {
+    el.scrollIntoView({ block: 'center' })
+    await wait(100)
+  }
   const r = el.getBoundingClientRect()
   const x = Math.round(r.left + Math.min(r.width / 2, 40))
   const y = Math.round(r.top + r.height / 2)

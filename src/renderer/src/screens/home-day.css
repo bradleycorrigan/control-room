@@ -56,6 +56,16 @@
   color: var(--text);
 }
 
+/* Settings › Home › Date size. */
+[data-date-size='medium'] .day-title {
+  font-size: 24px;
+  line-height: 32px;
+}
+[data-date-size='small'] .day-title {
+  font-size: 16px;
+  line-height: 24px;
+}
+
 .day-subline {
   margin: var(--space-4) 0 0;
   font-size: var(--text-label-size);
@@ -296,6 +306,26 @@
 }
 .day-group + .day-group {
   margin-top: var(--space-8);
+}
+/* A named group is a box in its colour, as in the Open sidebar: where the box
+   ends is where the group ends. It reaches out to the rows' own edges, so
+   every dot stays in one column. */
+.day-group--named {
+  margin: 0 calc(-1 * var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tab-colour) 9%, transparent);
+}
+.day-section-head + .day-group--named {
+  margin-top: var(--space-8);
+}
+.day-group--named .day-line {
+  margin: 0;
+  padding: 0;
+}
+.day-group--named .day-line:hover,
+.day-group--named .day-line:focus-within {
+  background: color-mix(in srgb, var(--tab-colour) 12%, transparent);
 }
 .day-group-head {
   display: flex;

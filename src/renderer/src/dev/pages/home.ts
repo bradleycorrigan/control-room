@@ -513,6 +513,36 @@ export function home(h: Harness): Section {
               order()[0] === 'Fix the broken deploy',
             order().join(' | ')
           )
+          {
+            const clear = 'rgba(0, 0, 0, 0)'
+            const paint = (el: Element | null): string =>
+              el ? getComputedStyle(el).backgroundColor : 'none'
+            const left = (sel: string): number =>
+              Math.round($(sel)?.getBoundingClientRect().left ?? -1)
+            const lines = order().length
+            const standard = paint($('[data-day-group="check-group"]'))
+            const rest = paint($('.day-group:not([data-day-group])'))
+            const dots = [
+              left('[data-day-group="check-group"] .day-dot-button'),
+              left('.day-group:not([data-day-group]) .day-dot-button')
+            ]
+            await api.invoke('settings:set', { homeLook: 'terminal' })
+            await until(() => Boolean($('[data-term-group="check-group"]')), 3000)
+            const term = paint($('[data-term-group="check-group"]'))
+            const inside = $$('[data-term-group="check-group"] [data-term-line]').length
+            await api.invoke('settings:set', { homeLook: 'standard' })
+            await until(() => Boolean($('[data-day-group="check-group"]')), 3000)
+            await check(
+              'a group sits in its own tinted box in both looks, and the lines after it are outside',
+              ![clear, 'none'].includes(standard) &&
+                rest === clear &&
+                ![clear, 'none'].includes(term) &&
+                inside > 0 &&
+                inside < lines &&
+                dots[0] === dots[1],
+              `standard ${standard}, after it ${rest}, terminal ${term} with ${inside} of ${lines}; dots at ${dots.join(' and ')}`
+            )
+          }
           await hoverOn(lineWith('Keep the lights on'))
           await click(lineWith('Keep the lights on')?.querySelector('[data-day-more]') ?? null)
           await until(() => Boolean($('[role="menu"] [data-day-group-pick]')), 1500)
@@ -644,7 +674,7 @@ export function home(h: Harness): Section {
           'Settings has a Home section with the wrap-up switch and its time',
           await until(
             () =>
-              Boolean($('[aria-label="Offer a wrap-up"]')) &&
+              Boolean($('[aria-label="Offer a wrap-up in the evening"]')) &&
               Boolean($('input[aria-label="Wrap-up time"]')),
             2000
           )
@@ -1226,19 +1256,31 @@ export function homeLayouts(h: Harness): Section {
         await ctx.goTo('settings')
         await openSettingsSection('Home')
         await until(() => Boolean($('[aria-label="Home layout"]')), 2000)
-        const labels = $$('.settings-item-label').map((l) => l.textContent?.trim() ?? '')
-        const at = (name: string): number => labels.indexOf(name)
+        const labels = (): string =>
+          $$('.settings-item-label')
+            .map((l) => l.textContent?.trim() ?? '')
+            .join(' | ')
         await check(
-          'Settings › Home lists Layout, Look, Orbit view, Chief on Home, Chief shows, Chief model, Chief proposals, then the wrap-up',
-          at('Layout') === 0 &&
-            at('Look') === 1 &&
-            at('Orbit view') === 2 &&
-            at('Chief on Home') === 3 &&
-            at('Chief shows') === 4 &&
-            at('Chief model') === 5 &&
-            at('Chief proposals') === 6 &&
-            at('Offer a wrap-up') === 7,
-          labels.join(' | ')
+          'Settings › Home has the layout and look as pictures, then the date, the chief, Orbit and the wrap-up',
+          $$('[aria-label="Home layout"] [role="radio"]').length === 2 &&
+            $$('[aria-label="Home look"] [role="radio"]').length === 2 &&
+            labels() ===
+              'Date size | Show the chief beside your day | Orbit view | Offer a wrap-up in the evening',
+          labels()
+        )
+        await click($('[aria-label="Home look"] [data-pick="terminal"]'))
+        await click(byText('[aria-label="Date size"] button', 'Medium'))
+        await wait(300)
+        await check(
+          'choosing Terminal and a date size is saved',
+          (await settingsNow()).homeLook === 'terminal' &&
+            (await settingsNow()).homeDateSize === 'medium'
+        )
+        await openSettingsSection('Chief')
+        await check(
+          'Settings › Chief has its model, what it shows, and its suggestions',
+          labels().startsWith('Model | Shows | Suggest replies, fixes and merges'),
+          labels()
         )
         await check(
           'Chief shows has four boxes: questions, errors, ready to ship, every finished turn',
@@ -1252,9 +1294,6 @@ export function homeLayouts(h: Harness): Section {
         )
         await click($('[data-chief-kind="finished"]'))
         await wait(300)
-        await click(byText('[aria-label="Home look"] button', 'Terminal'))
-        await wait(300)
-        await check('choosing Terminal is saved', (await settingsNow()).homeLook === 'terminal')
 
         // Terminal look
         await ctx.goTo('home')
@@ -1426,8 +1465,20 @@ export function homeLayouts(h: Harness): Section {
             }
           await check(
             'the day’s title is the same words and size in every layout and look',
-            new Set(seen).size === 1 && seen[0].includes('36px'),
+            new Set(seen).size === 1 && seen[0].includes('24px'),
             seen.join(' | ')
+          )
+          const sizes: string[] = []
+          for (const homeDateSize of ['small', 'medium', 'large'] as const) {
+            await api.invoke('settings:set', { homeDateSize })
+            await wait(300)
+            const title = $('.day-title')
+            sizes.push(title ? getComputedStyle(title).fontSize : 'none')
+          }
+          await check(
+            'Date size makes the date small, medium or large',
+            sizes.join(' ') === '16px 24px 36px',
+            sizes.join(' ')
           )
           await api.invoke('settings:set', { homeLayout: 'grid', homeLook: 'terminal' })
           await wait(300)
