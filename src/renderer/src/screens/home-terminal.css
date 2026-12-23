@@ -7,7 +7,32 @@
 }
 .day-column--term {
   max-width: 920px;
-  gap: var(--space-24);
+  gap: var(--space-32);
+}
+/* The day's title keeps its size in every version of Home; only the face changes. */
+.home-screen--term .day-title,
+.home-screen--term .day-subline,
+.home-screen--term .day-carry-text,
+.home-screen--term .day-recent {
+  font-family: var(--font-mono);
+}
+.home-screen--term .day-title {
+  color: var(--term-fg);
+  letter-spacing: -0.03em;
+}
+.home-screen--term .day-subline {
+  font-size: var(--text-mono-size);
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
+}
+.home-screen--term .day-carry-text {
+  font-size: var(--text-mono-size);
+}
+.home-screen--term .day-page .cr-button {
+  font-family: var(--font-mono);
+}
+.term-group {
+  margin-top: var(--space-8);
+  color: color-mix(in srgb, var(--term-fg) 60%, transparent);
 }
 
 .term {
@@ -40,6 +65,8 @@
   white-space: pre;
 }
 .term-rule {
+  margin: 0;
+  font: inherit;
   white-space: pre;
   overflow: hidden;
   color: color-mix(in srgb, var(--term-fg) 60%, transparent);
@@ -212,6 +239,7 @@
 .home-screen--term .day-notes-read .md-text,
 .home-screen--term .day-notes-read .md-text * {
   font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
   color: var(--term-fg);
 }
 .home-screen--term .day-notes-input.cr-textarea:focus {
@@ -270,7 +298,6 @@
   border-bottom-color: color-mix(in srgb, var(--term-fg) 30%, transparent);
 }
 .home-screen--term .day-widget-handle,
-.home-screen--term .day-title,
 .home-screen--term .day-section-title,
 .home-screen--term .day-widget-empty,
 .home-screen--term .day-w-text,
@@ -283,9 +310,12 @@
   font-size: var(--text-mono-size);
   color: var(--term-fg);
 }
+.home-screen--term .chief-caption[data-needs] {
+  color: var(--accent);
+}
 .home-screen--term .day-widget-empty,
 .home-screen--term .day-w-meta,
-.home-screen--term .chief-caption {
+.home-screen--term .chief-caption:not([data-needs]) {
   color: color-mix(in srgb, var(--term-fg) 60%, transparent);
 }
 .home-screen--term button.day-w-row:hover {
@@ -301,4 +331,35 @@
 }
 .home-screen--term .day-widget[data-widget='chief'] .chief {
   background: none;
+}
+/* Status words take the colours they have in the document. */
+.home-screen--term .day-status-word {
+  color: var(--term-ansi-6);
+}
+.home-screen--term .day-status-word[data-day-word='needs_attention'] {
+  color: var(--term-ansi-3);
+}
+.home-screen--term .day-status-word[data-day-word='errored'] {
+  color: var(--term-ansi-1);
+}
+.home-screen--term .day-status-word[data-day-word='ready'],
+.home-screen--term .day-status-word[data-day-word='done'] {
+  color: var(--term-ansi-2);
+}
+/* The chief's items lose their boxes, as the widgets do. */
+.home-screen--term .day-widget[data-widget='chief'] .chief-card:not([data-selected]) {
+  border-color: transparent;
+  background: none;
+}
+.home-screen--term .day-recent button {
+  font-family: var(--font-mono);
+}
+.home-screen--term .day-widget[data-widget='chief'] .chief-card p {
+  font-size: var(--text-mono-size);
+}
+/* No [ ] markers here to line up with, so a note starts under its heading. */
+.home-screen--term .day-widget .day-notes-read,
+.home-screen--term .day-widget .day-notes-input.cr-textarea,
+.home-screen--term .day-widget .day-notes-mirror.cr-textarea {
+  padding-left: 0;
 }

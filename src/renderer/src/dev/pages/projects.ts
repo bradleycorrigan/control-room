@@ -13,7 +13,8 @@ import {
   takeFocus,
   $,
   $$,
-  type Section
+  type Section,
+  clickProject
 } from './helpers'
 import type { Harness } from './harness'
 
@@ -87,7 +88,12 @@ export function projectsTidy(h: Harness): Section {
             c.querySelectorAll('.project-heatmap-day').length
           await check(
             'project cards each show a heat map of as many weeks as fit, ending today',
-            cards.length > 0 && cards.every((c) => dayCount(c) === wantDays(c)),
+            // It redraws a moment after the card's width changes, such as when a
+            // scrollbar appears.
+            await until(
+              () => cards.length > 0 && cards.every((c) => dayCount(c) === wantDays(c)),
+              3000
+            ),
             cards.map((c) => `${dayCount(c)}/${wantDays(c)}`).join(',')
           )
           {
@@ -852,7 +858,7 @@ export function projectOverview(h: Harness): Section {
       await until(() => Boolean($('.projects-list-screen')), 3000)
       const openProject = async (): Promise<void> => {
         resetProjectPane()
-        await click(byText('.project-row-name', 'fixture-project'))
+        await clickProject('fixture-project')
         await until(() => Boolean($('.project-overview-header')), 4000)
       }
       await openProject()
@@ -1159,8 +1165,10 @@ export function projectSidebar(h: Harness): Section {
       resetProjectPane()
       // The project sidebar draws into the frame sidebar; an earlier section
       // can leave that hidden, and then the clicks below land nowhere.
-      if ($('[aria-label="Show sidebar"]')) await click($('[aria-label="Show sidebar"]'))
-      await click(byText('.project-row-name', 'fixture-project'))
+      if ($('[aria-label="Show sidebar"]')) {
+        await click($('[aria-label="Show sidebar"]'))
+      }
+      await clickProject('fixture-project')
       await until(() => Boolean($('[data-project-section="overview"]')), 5000)
       const project = (await api.invoke<{ id: string; name: string }[]>('projects:list')).find(
         (p) => p.name === 'fixture-project'
@@ -1217,7 +1225,7 @@ export function projectSidebar(h: Harness): Section {
         await (async () => {
           await click($('[aria-label="Back to projects"]'))
           await until(() => Boolean($('.projects-list-screen')), 3000)
-          await click(byText('.project-row-name', 'fixture-project'))
+          await clickProject('fixture-project')
           return until(
             () =>
               ($('.git-tab-checkout')?.textContent ?? '').includes('fixture/working') &&

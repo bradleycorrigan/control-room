@@ -1,3 +1,4 @@
+import { isShortcutMod } from '../../keyboard'
 import { useEffect, useRef, useState } from 'react'
 import { htmlToWiki, wikiToHtml } from './wikiEdit'
 import './wiki-editor.css'
@@ -165,7 +166,7 @@ export default function WikiEditor({
           document.execCommand('insertText', false, e.clipboardData.getData('text/plain'))
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.metaKey) {
+          if (e.key === 'Enter' && isShortcutMod(e)) {
             e.preventDefault()
             onSubmit()
           }

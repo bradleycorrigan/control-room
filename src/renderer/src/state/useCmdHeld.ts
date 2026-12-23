@@ -1,3 +1,4 @@
+import { isModKey } from '../keyboard'
 import { useEffect, useState } from 'react'
 
 /**
@@ -17,7 +18,7 @@ export function useCmdHeld(delayMs = 0): boolean {
       setHeld(false)
     }
     const onDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Meta') {
+      if (isModKey(e)) {
         if (e.repeat || down) return
         down = true
         if (delayMs === 0) setHeld(true)
@@ -25,7 +26,7 @@ export function useCmdHeld(delayMs = 0): boolean {
       } else clear()
     }
     const onUp = (e: KeyboardEvent): void => {
-      if (e.key === 'Meta') clear()
+      if (isModKey(e)) clear()
     }
     window.addEventListener('keydown', onDown, true)
     window.addEventListener('keyup', onUp, true)

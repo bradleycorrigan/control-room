@@ -1,3 +1,4 @@
+import { keyName } from './platform'
 // Pure matching for the command palette: how well a query fits a label, and
 // which characters of the label to emphasise. No React, so
 // scripts/verify-pure-logic.ts can check it.
@@ -63,7 +64,7 @@ export function shortcutKeys(combo: string): string[] {
   const keys: string[] = []
   let rest = combo
   while (rest.length > 0 && '⌘⇧⌥⌃'.includes(rest[0])) {
-    keys.push(rest[0])
+    keys.push(keyName(rest[0]))
     rest = rest.slice(1)
   }
   if (rest) keys.push(rest)

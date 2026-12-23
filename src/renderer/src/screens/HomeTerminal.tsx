@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { DayDoc, DayLine, LineStatus } from '../../../main/days'
-import { termHeader, termLeader, termMarker, termRule } from '../../../main/homeText'
+import { termLeader, termMarker, termRule } from '../../../main/homeText'
 import { relativeTime } from '../lib/format-time'
 import { statusWord } from '../lib/statusWords'
 import { KIND_WORD, type FeedItem } from '../../../main/engine/chiefLogic'
@@ -19,6 +19,10 @@ export interface TermRow {
   line: DayLine
   status: LineStatus | null
   sessions: LiveSession[]
+  /** Its group's name, on the first line of each group. */
+  heading?: string
+  /** Its session has finished, so offer to tick it. */
+  offerDone?: boolean
 }
 
 export interface TermActions {
@@ -76,7 +80,6 @@ function useColumns(): {
 }
 
 interface TermDayProps {
-  date: Date
   day: DayDoc
   rows: TermRow[]
   carry: { id: string; text: string }[]
@@ -95,9 +98,9 @@ interface TermDayProps {
   onActivate: () => void
   /** Hands the keys to the chief side; absent when there is no chief beside the day. */
   onGoChief?: () => void
-  /** Day stepping controls, drawn in the header row. */
-  nav?: React.ReactNode
 }
+
+const MARK_DONE = '[mark done?]'
 
 /**
  * The day as text: monospace, box lines, [ ] [x] [●] markers, status words after
@@ -105,7 +108,7 @@ interface TermDayProps {
  * differently: every action works by click and by a single key.
  */
 export function TermDay(props: TermDayProps): React.JSX.Element {
-  const { date, rows, actions, active } = props
+  const { rows, actions, active } = props
   const { ref, probe, cols } = useColumns()
   const [pick, setSelected] = useState<string | null>(null)
   const selected = rows.some((r) => r.line.id === pick) ? pick : null
@@ -184,24 +187,20 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
       <span className="term-probe" ref={probe} aria-hidden>
         0000000000
       </span>
-      <div className="term-header">
-        <span className="term-rule" data-term-header>
-          {termHeader(date, cols).replace('[c] copy for standup', '')}
-        </span>
-        {props.nav}
-        <button
-          type="button"
-          className="term-key-button"
-          data-term-copy
-          onClick={(e) => actions.copy(e.currentTarget)}
-        >
-          [c] copy for standup
-        </button>
-      </div>
-
       {props.carry.length > 0 && (
         <div className="term-section" data-term-carry>
-          <div className="term-rule">{termRule(`FROM ${props.carryDay.toUpperCase()}`, cols)}</div>
+          <div className="term-header">
+            <h2 className="term-rule">
+              {termRule(`From ${props.carryDay}`, cols - '[keep all]'.length - 1)}
+            </h2>
+            <button
+              type="button"
+              className="term-key-button"
+              onClick={() => props.onKeepCarried(null)}
+            >
+              [keep all]
+            </button>
+          </div>
           {props.carry.map((c) => (
             <div key={c.id} className="term-row term-row--carry">
               <span className="term-marker">[ ]</span>
@@ -222,18 +221,23 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
               </button>
             </div>
           ))}
-          <button
-            type="button"
-            className="term-key-button"
-            onClick={() => props.onKeepCarried(null)}
-          >
-            [keep all]
-          </button>
         </div>
       )}
 
       <div className="term-section" data-term-today>
-        <div className="term-rule">{termRule(`TODAY  ${done}/${rows.length}`, cols)}</div>
+        <div className="term-header">
+          <h2 className="term-rule" data-term-header>
+            {termRule(`Today  ${done}/${rows.length}`, cols - '[c] copy for standup'.length - 1)}
+          </h2>
+          <button
+            type="button"
+            className="term-key-button"
+            data-term-copy
+            onClick={(e) => actions.copy(e.currentTarget)}
+          >
+            [c] copy for standup
+          </button>
+        </div>
         {rows.map((row) => {
           const { line, status } = row
           const isSel = selected === line.id
@@ -243,7 +247,7 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
               ? `${line.ticketKey} ${line.text}`
               : line.text,
             word,
-            Math.max(10, cols - 4)
+            Math.max(10, cols - 4 - (row.offerDone && !isSel ? MARK_DONE.length + 2 : 0))
           )
           const left = word ? body.slice(0, body.length - word.length) : body
           const editing = props.editingId === line.id
@@ -262,6 +266,7 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
                 props.onActivate()
               }}
             >
+              {row.heading && <div className="term-group">{row.heading}</div>}
               <div className="term-row">
                 <button
                   type="button"
@@ -286,6 +291,18 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
                       </span>
                     )}
                   </span>
+                )}
+                {row.offerDone && !editing && !isSel && (
+                  <button
+                    type="button"
+                    className="term-key-button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      actions.toggleDone(line)
+                    }}
+                  >
+                    {MARK_DONE}
+                  </button>
                 )}
               </div>
               {isSel && !editing && (
@@ -340,7 +357,7 @@ export function TermDay(props: TermDayProps): React.JSX.Element {
       </div>
 
       <div className="term-section term-notes">
-        <div className="term-rule">{termRule('NOTES', cols)}</div>
+        <h2 className="term-rule">{termRule('Notes', cols)}</h2>
         <HomeNotes value={props.day.notes} onChange={props.onNotes} onLink={props.onNoteLink} />
       </div>
 
@@ -463,7 +480,7 @@ export function TermChief({
       <div className="term-header">
         <span className="term-rule">
           {termRule(
-            `CHIEF  ${need === 0 ? 'all clear' : `${need} waiting`}`,
+            `Chief  ${need === 0 ? 'all clear' : `${need} waiting`}`,
             cols - '[m] maximise'.length - 1
           )}
         </span>
@@ -573,7 +590,7 @@ export function TermChief({
 
       {recent.length > 0 && (
         <div className="term-section">
-          <div className="term-rule">{termRule('CONVERSATION', cols)}</div>
+          <div className="term-rule">{termRule('Conversation', cols)}</div>
           {recent.map((m) => (
             <p key={m.id} className="term-message" data-term-message={m.role}>
               <span className="term-who">{m.role === 'you' ? 'you>' : 'chief>'}</span> {m.text}

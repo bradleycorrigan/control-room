@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AttachMenu } from '../components/AttachMenu'
 import { PromptMenu } from '../components/PromptMenu'
@@ -737,7 +738,7 @@ function Composer({
                         {
                           key: 'container',
                           label: 'Dev container',
-                          hint: "The agent runs inside the project's dev container, not on this Mac",
+                          hint: `The agent runs inside the project's dev container, not on ${computer}`,
                           icon: 'Container' as const,
                           on: inContainer,
                           set: (on: boolean) => setContainerPress({ key: containerKey, on })

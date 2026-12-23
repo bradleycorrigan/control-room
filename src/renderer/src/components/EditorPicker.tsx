@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useEffect, useState } from 'react'
 import { detectEditors, type DetectedEditor } from '../api'
 import type { AppSettings } from '../../../main/store/types'
@@ -49,7 +50,7 @@ export function EditorPicker({
           <Option
             key={e.id}
             label={e.name}
-            note={e.installed ? undefined : 'Not found on this Mac'}
+            note={e.installed ? undefined : `Not found on ${computer}`}
             selected={editor === e.id}
             onPick={() => pick(e.id)}
           />

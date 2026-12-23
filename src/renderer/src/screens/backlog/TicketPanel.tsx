@@ -1,3 +1,5 @@
+import { keyText } from '../../lib/platform'
+import { isShortcutMod } from '../../keyboard'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../../main/store/types'
 import {
@@ -1389,7 +1391,7 @@ export function IssueDrawer({
                     setMention({ ...mention, index: (mention.index + step + n) % n })
                     return
                   }
-                  if ((e.key === 'Enter' && !e.metaKey) || e.key === 'Tab') {
+                  if ((e.key === 'Enter' && !isShortcutMod(e)) || e.key === 'Tab') {
                     e.preventDefault()
                     pickMention(mentionMatches[mention.index] ?? mentionMatches[0], e.currentTarget)
                     return
@@ -1401,7 +1403,7 @@ export function IssueDrawer({
                     return
                   }
                 }
-                if (e.key === 'Enter' && e.metaKey) {
+                if (e.key === 'Enter' && isShortcutMod(e)) {
                   e.preventDefault()
                   sendComment()
                 }
@@ -1457,7 +1459,7 @@ export function IssueDrawer({
               value={asNote ? 'note' : 'reply'}
               onChange={(v) => setAsNote(v === 'note')}
             />
-            <span className="backlog-note">⌘↩ to send</span>
+            <span className="backlog-note">{keyText('⌘↩ to send')}</span>
             <Button
               variant="outlined"
               size="compact"

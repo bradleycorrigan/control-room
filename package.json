@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "An Electron application with React and TypeScript",
   "main": "./out/main/index.js",
+  "desktopName": "control-room.desktop",
   "author": "Bradley Corrigan",
   "license": "MIT",
   "homepage": "https://electron-vite.org",
@@ -37,6 +38,7 @@
     "gate:focus": "node scripts/gate.mjs --only=pages --focus",
     "signing-cert": "node scripts/signing-cert.mjs",
     "install-app": "node scripts/install-app.mjs",
+    "gate:linux": "node scripts/linux/gate.mjs",
     "gate:fast": "node scripts/gate-fast.mjs",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "electron-builder install-app-deps && node scripts/fix-pty-helper.mjs",
@@ -89,7 +91,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "electron": "44.11.3",
-    "electron-builder": "26.15.3",
+    "electron-builder": "26.18.0",
     "electron-vite": "5.0.0",
     "eslint": "9.39.5",
     "eslint-plugin-react": "7.37.5",
@@ -111,8 +113,13 @@
     "node-pty@1.1.0": true
   },
   "overrides": {
-    "minimatch@9": "11.0.8",
-    "minimatch@10": "11.0.8",
-    "tar": "^8.0.5"
+    "minimatch@9": "11.0.22",
+    "minimatch@10": "11.0.22",
+    "tar": "^8.1.12",
+    "node-gyp": "^13.2.0",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "plist": "^5.0.1"
   }
 }

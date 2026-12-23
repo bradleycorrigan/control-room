@@ -1,3 +1,4 @@
+import { computer, paintFrame } from './platform'
 import { ipcMain, dialog, BrowserWindow, shell, app, clipboard } from 'electron'
 import { readPanePromptMarks, scrollPaneToLine } from './exec/promptMarks'
 import { existsSync, promises as fsp } from 'node:fs'
@@ -109,7 +110,7 @@ import {
 } from './exec/attachments'
 import { listRules, appendRule, restoreRuleBackup } from './exec/rules'
 import { detectEditors, openInEditor } from './exec/editor'
-import { checkRequiredBinaries, run as runCommand } from './exec/run'
+import { checkRequiredBinaries } from './exec/run'
 import { existingPath, actOnPath } from './exec/pathActions'
 import { discoverLiveSessions, invalidateAgentsCache, SHELL_COMMANDS } from './engine/discovery'
 import { acknowledgeSession } from './engine/status'
@@ -827,6 +828,13 @@ export function registerIpcHandlers(): void {
     return next
   })
 
+  // Linux draws its own window buttons: they take the title bar's colours.
+  ipcMain.handle('window:frame', (evt, color: unknown, symbol: unknown) => {
+    const win = BrowserWindow.fromWebContents(evt.sender)
+    const hex = /^#[0-9a-f]{6}$/i
+    if (win && hex.test(String(color)) && hex.test(String(symbol)))
+      paintFrame(win, String(color), String(symbol))
+  })
   // AppShell's overflow menu — "Open data folder". `shell.openPath` is an
   // Electron API (reveals a path in Finder/Explorer), not a spawn, so it
   // doesn't go through exec/run.ts. Returns '' on success, an error string
@@ -1122,8 +1130,8 @@ export function registerIpcHandlers(): void {
     if ('error' in t || !t.dir) return { ok: false }
     const listed = (await gitStatus(t.dir)).files.some((f) => f.path === relPath)
     if (!listed) return { ok: false }
-    const r = await runCommand('open', ['-R', join(t.dir, relPath)])
-    return { ok: r.code === 0 }
+    shell.showItemInFolder(join(t.dir, relPath))
+    return { ok: true }
   })
 
   // Removes the worktree folder (forced only when the person agreed to lose
@@ -1850,7 +1858,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('sessions:chatOnDisk', (_evt, id: string) => chatOnDisk(id))
   ipcMain.handle('sessions:reopenChat', async (_evt, id: string): Promise<ResumeSessionResult> => {
     if (!(await chatOnDisk(id)).canReopen)
-      return { ok: false, error: 'This chat is no longer on your Mac.' }
+      return { ok: false, error: `This chat is no longer on ${computer}.` }
     return resumeRecord(id, true)
   })
 

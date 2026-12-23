@@ -1,3 +1,4 @@
+import { isMac } from '../lib/platform'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getAppSettings, onSettingsChanged, setAppSettings, type AppSettingsPatch } from '../api'
 import {
@@ -109,12 +110,27 @@ function backdropCss(spec: CustomThemeSpec): string {
 // today (it feeds the Settings screen's Appearance section), so a context
 // would just add indirection. Revisit if a second consumer appears.
 
+/** Linux draws the window's own buttons over our title bar: give them its colours. */
+function paintWindowButtons(): void {
+  if (isMac) return
+  const probe = document.createElement('canvas').getContext('2d')
+  const root = getComputedStyle(document.documentElement)
+  // A canvas turns whatever the token holds into the plain hex main needs.
+  const hex = (token: string): string => {
+    if (!probe) return ''
+    probe.fillStyle = root.getPropertyValue(token).trim()
+    return probe.fillStyle
+  }
+  void window.api.invoke('window:frame', hex('--bg-frame'), hex('--text-muted'))
+}
+
 function applyTheme(id: string): void {
   const theme = getTheme(id)
   document.documentElement.setAttribute('data-theme', theme.id)
   // So the browser's own parts (scrollbars, date pickers, selects) match.
   document.documentElement.style.colorScheme = theme.isDark ? 'dark' : 'light'
   setActiveBackdrop(theme.id)
+  paintWindowButtons()
 }
 
 export interface ThemeController {

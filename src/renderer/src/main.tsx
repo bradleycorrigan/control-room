@@ -1,3 +1,4 @@
+import { isMac } from './lib/platform'
 import './assets/base.css'
 // Bundled with the app (Electron is offline): the face for page titles only.
 import '@fontsource-variable/funnel-display/wght.css'
@@ -40,6 +41,8 @@ window.addEventListener(
 
 // Anything that slips past a screen's own catch still reaches the app's log,
 // with what it was, instead of vanishing into a devtools nobody has open.
+document.documentElement.setAttribute('data-platform', isMac ? 'mac' : 'linux')
+
 window.addEventListener('error', (e) => {
   // Chromium saying a resize took one more frame. Nothing failed.
   if (e.message.startsWith('ResizeObserver loop')) return

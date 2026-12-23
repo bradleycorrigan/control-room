@@ -1,3 +1,4 @@
+import { keyText } from '../../lib/platform'
 import { useCmdHeld } from '../../state/useCmdHeld'
 import './primitives.css'
 
@@ -16,7 +17,7 @@ export default function HintChip({ keys }: HintChipProps): React.JSX.Element | n
   const held = useCmdHeld()
   if (!held) return null
   // ⌘ is already down, so the chip shows what to press with it.
-  const label = keys.startsWith('⌘') && keys.length > 1 ? keys.slice(1) : keys
+  const label = keys.startsWith('⌘') && keys.length > 1 ? keyText(keys.slice(1)) : keyText(keys)
   return (
     <span
       className="cr-kbd-hint cr-kbd-hint--overlay"

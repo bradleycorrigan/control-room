@@ -1,6 +1,7 @@
 // Shared by every page-check area: input, waiting, querying, and the context the
 // app hands to the run.
 
+import { isMac } from '../../lib/platform'
 import type { LabelId } from '../../theme/themes'
 
 export type Api = { invoke: <T>(channel: string, ...args: unknown[]) => Promise<T> }
@@ -8,9 +9,24 @@ export const api = (window as unknown as { api: Api }).api
 
 export const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 export const log = (message: string): Promise<void> => api.invoke('dev:log', message)
-export const input = (event: Record<string, unknown>): Promise<void> =>
-  api.invoke('dev:input', event)
 export type Modifier = 'meta' | 'shift' | 'alt' | 'control'
+/**
+ * Checks press the Mac's keys. On Linux ⌘ becomes Ctrl, with Shift too while the
+ * terminal has the keyboard, as a person there would press it.
+ */
+export const input = (event: Record<string, unknown>): Promise<void> => {
+  const mods = (event.modifiers ?? []) as Modifier[]
+  if (!isMac && event.keyCode === 'Meta') event = { ...event, keyCode: 'Control' }
+  if (isMac || !mods.includes('meta')) return api.invoke('dev:input', event)
+  const digit = /^[0-9,]$/.test(String(event.keyCode ?? ''))
+  const shell = 'keyCode' in event && !digit && document.activeElement?.closest('.xterm')
+  return api.invoke('dev:input', {
+    ...event,
+    modifiers: [
+      ...new Set([...mods.map((m) => (m === 'meta' ? 'control' : m)), ...(shell ? ['shift'] : [])])
+    ]
+  })
+}
 
 export async function click(
   el: Element | null | undefined,
@@ -171,4 +187,24 @@ export async function takeFocus(): Promise<void> {
     await api.invoke('dev:window', 'restore')
     await until(() => document.hasFocus(), 2000)
   }
+}
+
+/** Waits until an element has stopped moving, so a click lands on it and not on what slid under the pointer. */
+export async function stopped(find: () => Element | null | undefined): Promise<void> {
+  const at = (): string => {
+    const r = find()?.getBoundingClientRect()
+    return r ? `${r.left},${r.top}` : 'missing'
+  }
+  for (let was = '', n = 0; n < 20 && was !== at(); n++) {
+    was = at()
+    await wait(300)
+  }
+}
+
+/** Opens a project from the list. The sidebar slides the cards along as it opens or closes. */
+export async function clickProject(name: string): Promise<void> {
+  const card = (): HTMLElement | undefined => byText('.project-row-name', name)
+  await until(() => Boolean(card()), 4000)
+  await stopped(card)
+  await click(card())
 }

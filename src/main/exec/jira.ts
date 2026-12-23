@@ -1,3 +1,4 @@
+import { canEncrypt, cannotEncrypt } from '../platform'
 import { app, BrowserWindow, safeStorage } from 'electron'
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -744,7 +745,7 @@ export function jiraStatus(): JiraStatus {
     site: config?.site ?? null,
     email: config?.email ?? null,
     projects: config?.projects ?? [],
-    encryptionUnavailable: !safeStorage.isEncryptionAvailable()
+    encryptionUnavailable: !canEncrypt()
   }
 }
 
@@ -766,10 +767,10 @@ export async function configureJira(input: {
   }
   const secret = input.token.trim()
   if (!secret) return { ok: false, error: 'paste an API token' }
-  if (!safeStorage.isEncryptionAvailable()) {
+  if (!canEncrypt()) {
     return {
       ok: false,
-      error: "this Mac won't let Control Room encrypt the token, so it can't be saved"
+      error: cannotEncrypt
     }
   }
 

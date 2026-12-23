@@ -1,3 +1,4 @@
+import { isMac } from '../lib/platform'
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { DEFAULT_TERMINAL_FONT_SIZE, terminalLook, type TerminalLook } from '../state/terminalLook'
 import { Terminal as XTerm } from '@xterm/xterm'
@@ -7,7 +8,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search'
 import { IconButton } from './primitives'
-import { isShortcutMod } from '../keyboard'
+import { press } from '../keyboard'
 import { clipboardWrite, scrollReports } from '../lib/scrollReports'
 import '@xterm/xterm/css/xterm.css'
 import {
@@ -286,7 +287,8 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // ⌘F only: Ctrl+F is the shell's "forward a character".
-      if (isShortcutMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+      const p = press(e)
+      if (p.mod && !p.shift && !p.alt && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         setSearchOpen(true)
         setSearchAsk((n) => n + 1)
@@ -624,6 +626,17 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
     })
 
     term.attachCustomKeyEventHandler((e) => {
+      // Linux: Ctrl+Shift+C copies and Ctrl+Shift+V pastes (the browser's own
+      // paste, which reaches the terminal as a paste event), and an app
+      // shortcut isn't typed into the shell as well.
+      if (!isMac && e.ctrlKey) {
+        if (e.shiftKey && e.code === 'KeyC') {
+          if (e.type === 'keydown' && term.hasSelection()) void copyText(term.getSelection())
+          e.preventDefault()
+          return false
+        }
+        if ((e.shiftKey && e.code === 'KeyV') || press(e).mod) return false
+      }
       // ⌥↑ ⌥↓ jump between your messages, while marks are on.
       if (
         onJumpKeyRef.current &&

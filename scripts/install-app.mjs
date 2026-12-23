@@ -2,11 +2,14 @@
 // One command to update the installed app: build it, quit the running copy,
 // swap it into /Applications and open it again.
 //
+// On Linux it goes in ~/.local/share instead (scripts/linux/install.mjs).
+//
 // Usage: npm run install-app
 import { spawnSync } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { installOnLinux } from './linux/install.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const built = join(root, 'release', 'mac-arm64', 'Control Room.app')
@@ -32,6 +35,15 @@ const running = () =>
 const anyLeft = () => spawnSync('pgrep', ['-f', `${installed}/Contents/`]).status === 0
 
 step('build', 'npm', ['run', 'build:unpack'])
+if (process.platform === 'linux') {
+  try {
+    installOnLinux(root, { open: !process.argv.includes('--no-open') })
+  } catch (err) {
+    console.error(`install-app: ${err.message}`)
+    process.exit(1)
+  }
+  process.exit(0)
+}
 if (!existsSync(built)) {
   console.error(`install-app: no build at ${built}`)
   process.exit(1)

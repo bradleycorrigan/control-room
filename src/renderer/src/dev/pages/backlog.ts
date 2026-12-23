@@ -841,7 +841,7 @@ export function backlog(h: Harness): Section {
         await check(
           'Open in Jira says ⌘-click copies the link',
           await until(
-            () => /⌘-click to copy the link/.test($('.cr-tooltip')?.textContent ?? ''),
+            () => /(⌘|Ctrl)-click to copy the link/.test($('.cr-tooltip')?.textContent ?? ''),
             1500
           ),
           $('.cr-tooltip')?.textContent ??

@@ -1,3 +1,4 @@
+import { press } from '../keyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { ContextWindowUsage } from '../../../main/exec/transcripts'
@@ -543,7 +544,8 @@ export default function SessionDetail({
   useEffect(() => {
     if (!hasRecord) return undefined
     const onKey = (e: KeyboardEvent): void => {
-      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'j') {
+      const p = press(e)
+      if (p.mod && !p.shift && !p.alt && !p.other && e.key.toLowerCase() === 'j') {
         e.preventDefault()
         setNotesOpen((o) => !o)
       }
@@ -586,7 +588,8 @@ export default function SessionDetail({
   useEffect(() => {
     if (!isDbt) return undefined
     const onKey = (e: KeyboardEvent): void => {
-      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'l') {
+      const p = press(e)
+      if (p.mod && p.shift && !p.alt && !p.other && e.key.toLowerCase() === 'l') {
         e.preventDefault()
         setLineageFull((o) => !o)
       }

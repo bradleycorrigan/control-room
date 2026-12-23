@@ -796,9 +796,23 @@ export default function HomeDay({
   }
 
   // ---- The terminal look draws the same lines with the same actions ----
-  const termRows: TermRow[] = day.lines
-    .filter((l) => l.text.trim())
-    .map((line) => ({ line, status: statusOf(line), sessions: linked(line) }))
+  // In the document's own order: by group when it's grouped, ticked lines last.
+  const termRows: TermRow[] = sections.flatMap((sec) =>
+    sec.lines
+      .filter((l) => l.text.trim())
+      .map((line, i) => ({
+        line,
+        status: statusOf(line),
+        sessions: linked(line),
+        heading: i === 0 ? sec.group?.name : undefined,
+        offerDone: canTick(
+          line,
+          statusOf(line),
+          linked(line),
+          issueOf(line.ticketKey)?.pullRequests === 'merged'
+        )
+      }))
+  )
   const termActions: TermActions = {
     toggleDone,
     edit: (line) => setEditingId(line.id),
@@ -816,9 +830,9 @@ export default function HomeDay({
 
   const body = terminal ? (
     <div className="day-column day-column--term">
+      {header}
       {wrapCard}
       <TermDay
-        date={date}
         day={day}
         rows={termRows}
         carry={carry.map((l) => ({ id: l.id, text: l.text }))}
@@ -867,10 +881,10 @@ export default function HomeDay({
           )
         }
         active={zone === 'list' || !showDock}
-        nav={dayNav}
         onActivate={() => setZone('list')}
         onGoChief={showDock && !dockFolded ? () => setZone('chief') : undefined}
       />
+      {recent}
     </div>
   ) : inGrid ? (
     <div className="day-column day-column--wide">
@@ -1015,6 +1029,19 @@ const AUTO_GROUP = '__auto__'
 
 // ---- One line ------------------------------------------------------------
 
+/**
+ * Every linked session finished, or the ticket's pull request merged: offer to
+ * tick the line. Never ticks it itself.
+ */
+function canTick(
+  line: DayLine,
+  status: LineStatus | null,
+  sessions: LiveSession[],
+  ticketMerged: boolean
+): boolean {
+  return !line.done && ((status === 'done' && sessions.length > 0) || ticketMerged)
+}
+
 function DayRow({
   line,
   sessions,
@@ -1064,10 +1091,7 @@ function DayRow({
     (menuAnchor.current?.closest<HTMLElement>('.day-line') ?? menuAnchor.current)!
   const [menuOpen, setMenuOpen] = useState(false)
   const unread = sessions.some((s) => s.unread)
-  // Every linked session finished, or the ticket's pull request merged: offer
-  // to tick the line. Never ticks it itself.
-  const finished = (status === 'done' && sessions.length > 0) || ticketMerged
-  const offerDone = !line.done && finished
+  const offerDone = canTick(line, status, sessions, ticketMerged)
 
   if (editing) {
     return (

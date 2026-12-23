@@ -56,6 +56,10 @@ const [first, ...rest] = windows
 console.log(`fixture-tmux: creating session "${SESSION}" with ${windows.length} windows`)
 tmux(['new-session', '-d', '-s', SESSION, '-n', first, '-c', join(worktreeRoot, first)])
 
+// Lets a program in a pane write the clipboard, as the terminal check does.
+// Off by default in tmux; it only worked where someone's own config had it on.
+tmux(['set-option', '-s', 'set-clipboard', 'on'])
+
 for (const name of rest) {
   tmux(['new-window', '-t', `=${SESSION}`, '-n', name, '-c', join(worktreeRoot, name)])
 }

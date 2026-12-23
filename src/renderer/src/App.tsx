@@ -52,7 +52,7 @@ import { registerShotScreens } from './dev/shotScreens'
 // so the app people use doesn't carry it.
 import { useThemeProvider } from './theme/ThemeProvider'
 import { useChatAppearance } from './state/useChatAppearance'
-import { useKeyboardMap, isShortcutMod } from './keyboard'
+import { useKeyboardMap, press } from './keyboard'
 import { SetupDialog } from './components/SetupDialog'
 
 // Sidebar geometry. The floor is the narrowest the longest project name stays
@@ -1001,14 +1001,11 @@ function App(): React.JSX.Element {
   }, [reopenableKey, openSessionByKey])
 
   // ⌘W: close the tab you're on, or the window when you're not on one.
-  useEffect(
-    () =>
-      onCloseTabShortcut(() => {
-        if (openSessionKey && view === 'sessions') closeTab(openSessionKey)
-        else void closeWindow()
-      }),
-    [openSessionKey, view, closeTab]
-  )
+  const closeTabOrWindow = useCallback(() => {
+    if (openSessionKey && view === 'sessions') closeTab(openSessionKey)
+    else void closeWindow()
+  }, [openSessionKey, view, closeTab])
+  useEffect(() => onCloseTabShortcut(closeTabOrWindow), [closeTabOrWindow])
 
   // ⌘⇧T: reopen the last closed session tab, like a browser — everywhere,
   // including while a text field or the terminal has focus. This is ⌘⇧T's
@@ -1020,8 +1017,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (!reopenableKey) return
-      const mod = isShortcutMod(e)
-      if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
+      if (press(e).mod && e.shiftKey && e.key.toLowerCase() === 't') {
         e.preventDefault()
         e.stopPropagation()
         reopenClosedTab()
@@ -1206,6 +1202,7 @@ function App(): React.JSX.Element {
   )
 
   useKeyboardMap({
+    'close-tab': closeTabOrWindow,
     palette: () => setPaletteOpen(true),
     projects: () => setView('projects'),
     sessions: () => setView('sessions'),

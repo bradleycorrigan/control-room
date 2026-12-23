@@ -2,6 +2,7 @@
 // full-screen graph: a model's row, the model picker, and the run bar. One
 // component per idea, so the three places can't drift apart.
 
+import { isShortcutMod } from '../keyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DbtJob, DbtModelState, DbtNode } from '../api-dbt'
 import type { DbtSession } from '../state/useDbt'
@@ -319,7 +320,7 @@ export function RunBar({
           value={command}
           onChange={(e) => setEdited(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || !compact) && !running) {
+            if (e.key === 'Enter' && (isShortcutMod(e) || !compact) && !running) {
               e.preventDefault()
               void start()
             }

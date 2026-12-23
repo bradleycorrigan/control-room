@@ -1,3 +1,5 @@
+import { keyText } from '../../lib/platform'
+import { isShortcutMod } from '../../keyboard'
 import { useEffect, useRef, useState } from 'react'
 import { ESTIMATES } from '../../../../main/exec/ticketDraft'
 import { Button, Input, Modal, Textarea } from '../../components/primitives'
@@ -165,7 +167,7 @@ export function CreateTicket({
           void submit()
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.metaKey) {
+          if (e.key === 'Enter' && isShortcutMod(e)) {
             e.preventDefault()
             void submit()
           }
@@ -352,7 +354,7 @@ export function CreateTicket({
         </div>
         {error && <p className="backlog-error">{error}</p>}
         <div className="backlog-columns-actions">
-          <span className="backlog-note">⌘↩ to create</span>
+          <span className="backlog-note">{keyText('⌘↩ to create')}</span>
           <span className="backlog-card-spacer" />
           <Button type="button" onClick={onClose}>
             Cancel

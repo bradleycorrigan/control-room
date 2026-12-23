@@ -55,7 +55,8 @@ export function runNativeModuleGrep(root) {
   const start = Date.now()
   const res = spawnSync('npm', ['ls', '--all'], { cwd: root, encoding: 'utf8' })
   const lines = ((res.stdout || '') + (res.stderr || '')).split('\n')
-  const hitLines = lines.filter((l) => /node-gyp|prebuild/i.test(l))
+  // The package on each line, not the paths npm adds after "invalid:".
+  const hitLines = lines.filter((l) => /node-gyp|prebuild/i.test(l.replace(/ invalid:.*/, '')))
   const hasElectronRebuildAncestor = lines.some((l) => /@electron\/rebuild@/.test(l))
   const unexplained = hasElectronRebuildAncestor
     ? hitLines.filter((l) => !/node-gyp@/.test(l))
@@ -411,5 +412,88 @@ export async function runNoEmDashCopy(root) {
     ok: offenders.length === 0,
     ms: Date.now() - start,
     output: offenders.length ? 'use a colon or a hyphen instead:\n' + offenders.join('\n') : ''
+  }
+}
+
+/**
+ * What only one system has stays in the files made for it, so the Linux build
+ * can't quietly fall behind while the work happens on a Mac.
+ */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+export function runOnePlatformFile(root) {
+  const start = Date.now()
+  const offenders = []
+  const files = []
+  walk(join(root, 'src'), files)
+  const PLATFORM = new Set([
+    'src/main/platform.ts',
+    'src/renderer/src/lib/platform.ts',
+    'src/renderer/src/keyboard.ts',
+    'src/renderer/src/components/primitives/keyCombo.ts'
+  ])
+  const COMMANDS =
+    /run\w*\(\s*'(open|osascript|security|pbcopy|pbpaste|sips|screencapture|codesign|ditto|defaults|mdfind|sw_vers|launchctl|xdg-open|gio|wl-copy|xclip|notify-send|gsettings)'/
+  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+  const strip = (line) =>
+    /^\s*(\/\/|\/?\*|\{\/\*)/.test(line) ? '' : line.replace(/\s\/\/ .*$/, '')
+  for (const f of files) {
+    const rel = relative(root, f)
+    if (!/\.tsx?$/.test(f) || PLATFORM.has(rel) || rel.includes('/dev/')) continue
+    let inBlock = false
+    readFileSync(f, 'utf8')
+      .split('\n')
+      .forEach((raw, i, all) => {
+        // Comments may talk about any system.
+        if (inBlock) {
+          if (raw.includes('*/')) inBlock = false
+          return
+        }
+        if (/^\s*(\{\s*)?\/\*/.test(raw) && !raw.includes('*/')) {
+          inBlock = true
+          return
+        }
+        const line = strip(raw)
+        // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+        const bad = (why) => offenders.push(`${rel}:${i + 1}: ${why}: ${raw.trim().slice(0, 120)}`)
+        if (
+          /process\.platform\b/.test(line) &&
+          !rel.endsWith('preload/index.ts') &&
+          !/prebuilds\//.test(line)
+        )
+          bad('ask src/main/platform.ts which system this is')
+        if (COMMANDS.test(line))
+          bad('a command only one system has belongs in src/main/platform.ts')
+        if (/safeStorage\.isEncryptionAvailable/.test(line))
+          bad('use canEncrypt() from src/main/platform.ts')
+        if (!rel.startsWith('src/renderer/')) return
+        // Either modifier, or neither, means the same on both. ⌘ alone doesn't.
+        if (
+          /\bmetaKey\b/.test(line) &&
+          !/metaKey \|\| \w+\.ctrlKey|ctrlKey \|\| \w+\.metaKey|!\w+\.metaKey/.test(line)
+        )
+          bad('use press() or isModClick() from keyboard.ts')
+        // keys="⌘K" is drawn for the system; text has to ask for it.
+        const wrapped = /keyText\(\s*$/.test(all[i - 1] ?? '')
+        if (
+          /[⌘⌥⌃⇧]/.test(line) &&
+          !wrapped &&
+          !/keyText\(|ariaKeys\(|\b(keys|combo|shortcut|description)\b\s*[=:]/.test(line) &&
+          !/['"][⌘⌥⌃⇧]+['"]/.test(line)
+        )
+          bad('wrap shortcut text in keyText()')
+        if (
+          /\b(this|your) Mac\b|\bFinder\b|\bKeychain\b|\bbrew install\b|\bxcode-select\b/.test(
+            line
+          ) &&
+          !/InFinder|import /.test(line)
+        )
+          bad('say it with lib/platform.ts (computer, fileManager, keyStore, installCommand)')
+      })
+  }
+  return {
+    label: 'one-platform-file',
+    ok: offenders.length === 0,
+    ms: Date.now() - start,
+    output: offenders.join('\n')
   }
 }

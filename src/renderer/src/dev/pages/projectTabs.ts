@@ -13,6 +13,7 @@ import {
   settle,
   $,
   $$,
+  clickProject,
   type Section
 } from './helpers'
 import type { Harness } from './harness'
@@ -28,7 +29,7 @@ export function rulesTab(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       await until(() => Boolean($('[data-project-section="rules"]')), 4000)
       await click($('[data-project-section="rules"]'))
@@ -167,7 +168,7 @@ export function skillsTab(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       await until(() => Boolean($('[data-project-section="skills"]')), 4000)
       await click($('[data-project-section="skills"]'))
@@ -297,7 +298,7 @@ export function filesFind(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       await until(() => Boolean($('[data-project-section="files"]')), 4000)
       await click($('[data-project-section="files"]'))

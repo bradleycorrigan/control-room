@@ -99,6 +99,8 @@ async function draw(url: string): Promise<string | null> {
       backgroundThrottling: false
     }
   })
+  // Linux gives a window that's never shown its own small size: ask again.
+  win.setContentSize(WIDTH, HEIGHT)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.on('will-redirect', (e) => e.preventDefault())

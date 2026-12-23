@@ -1,3 +1,4 @@
+import { fileManager } from '../lib/platform'
 import { useEffect, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { Badge, Button, IconButton, Modal } from './primitives'
@@ -105,7 +106,7 @@ export default function WorktreeOverlay({
           />
           <IconButton
             icon="FolderOpen"
-            label="Show in Finder"
+            label={`Show in ${fileManager}`}
             size={28}
             variant="ghost"
             onClick={() =>

@@ -1,3 +1,5 @@
+import { keyName } from '../../lib/platform'
+
 const MODIFIERS = '⌘⇧⌥⌃'
 
 /**
@@ -9,7 +11,7 @@ export function splitKeys(combo: string): string[] {
   for (const word of combo.split(' ').filter(Boolean)) {
     let rest = word
     while (rest.length > 1 && MODIFIERS.includes(rest[0])) {
-      out.push(rest[0])
+      out.push(keyName(rest[0]))
       rest = rest.slice(1)
     }
     out.push(rest)
@@ -19,6 +21,8 @@ export function splitKeys(combo: string): string[] {
 
 const ARIA_NAMES: Record<string, string> = {
   '⌘': 'Meta',
+  // Linux's names, from splitKeys.
+  Ctrl: 'Control',
   '⇧': 'Shift',
   '⌥': 'Alt',
   '⌃': 'Control',

@@ -328,3 +328,14 @@
 .app-titlebar-new {
   gap: var(--space-4);
 }
+
+/* Linux: no traffic lights on the left; the system's window buttons sit over
+   the right-hand end, and the browser says how much room they take. */
+:root[data-platform='linux'] .app-titlebar-left {
+  padding-left: var(--space-8);
+}
+:root[data-platform='linux'] .app-titlebar {
+  padding-right: calc(
+    100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--space-8)
+  );
+}

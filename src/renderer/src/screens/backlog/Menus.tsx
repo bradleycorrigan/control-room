@@ -1,3 +1,4 @@
+import { keyStore, keyText } from '../../lib/platform'
 import { Fragment, useRef, useState } from 'react'
 import {
   Button,
@@ -477,7 +478,7 @@ export function SavedViews({
           <button
             type="button"
             className="backlog-filter"
-            title={i < 9 ? `${v.name} (⌥${i + 1})` : v.name}
+            title={i < 9 ? `${v.name} (${keyText(`⌥${i + 1}`)})` : v.name}
             aria-pressed={v.id === activeId}
             onClick={() => onApply(v)}
           >
@@ -676,7 +677,7 @@ export function JiraSetup({
         <Step
           number={3}
           title="Connect"
-          note="Control Room checks with Jira before it saves anything. The token is encrypted with your Mac’s Keychain and only ever sent to your Jira site. Changes you make here are made in Jira as you."
+          note={`Control Room checks with Jira before it saves anything. The token is encrypted with ${keyStore} and only ever sent to your Jira site. Changes you make here are made in Jira as you.`}
         >
           {encryptionUnavailable && (
             <p className="backlog-error">

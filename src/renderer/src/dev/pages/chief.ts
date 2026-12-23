@@ -1,6 +1,18 @@
 // Page checks: chief.
 
-import { api, wait, click, key, typeText, until, byText, $, $$, type Section } from './helpers'
+import {
+  api,
+  wait,
+  click,
+  key,
+  typeText,
+  until,
+  byText,
+  $,
+  $$,
+  stopped,
+  type Section
+} from './helpers'
 import type { Harness } from './harness'
 
 export function sessionCoordinator(h: Harness): Section {
@@ -991,7 +1003,18 @@ export function chief(h: Harness): Section {
           item('chief-w')?.hasAttribute('data-selected') === true,
         $('[data-chief-to]')?.textContent ?? 'no "Replying to" line'
       )
-      await click($('.chief-input'))
+      await stopped(() => $('.chief-input'))
+      {
+        const box = $('.chief-input')
+        const from = box?.getBoundingClientRect()
+        await click(box)
+        const to = $('.chief-input')?.getBoundingClientRect()
+        await check(
+          'clicking the reply box puts the cursor in it',
+          document.activeElement === $('.chief-input'),
+          `same box ${box === $('.chief-input')}; top ${from?.top} then ${to?.top}`
+        )
+      }
       await typeText('chiefcheck one')
       const sentAt = Date.now()
       await key('Enter')

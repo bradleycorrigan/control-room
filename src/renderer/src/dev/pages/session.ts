@@ -1,5 +1,6 @@
 // Page checks: session.
 
+import { isMac } from '../../lib/platform'
 import {
   api,
   wait,
@@ -471,7 +472,7 @@ export function sessionHeader(h: Harness): Section {
       // note whether the key reached the page, so a failure says which.
       let sawFindKey = false
       const seeFind = (e: KeyboardEvent): void => {
-        if (e.metaKey && e.key.toLowerCase() === 'f') sawFindKey = true
+        if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f') sawFindKey = true
       }
       window.addEventListener('keydown', seeFind, true)
       await key('f', ['meta'])

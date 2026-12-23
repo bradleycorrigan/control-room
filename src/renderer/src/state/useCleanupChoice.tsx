@@ -1,3 +1,4 @@
+import { fileManager } from '../lib/platform'
 import { useCallback, useRef, useState } from 'react'
 import { Button, Modal } from '../components/primitives'
 import {
@@ -121,7 +122,7 @@ export function useCleanupChoice(): [
                         variant="ghost"
                         onClick={() => void revealCleanupFile(ask.sessionId, f)}
                       >
-                        Reveal in Finder
+                        Show in {fileManager}
                       </Button>
                     </>
                   )}

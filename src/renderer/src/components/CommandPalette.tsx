@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ChiefText from './ChiefText'
 import { attentionRank, type LiveSession, type Project } from '../../../main/store/types'
@@ -1467,7 +1468,7 @@ export default function CommandPalette({
 function Hint({ keys, label }: { keys: string; label: string }): React.JSX.Element {
   return (
     <span className="command-palette-hint">
-      <kbd className="command-palette-key">{keys}</kbd>
+      <kbd className="command-palette-key">{keyText(keys)}</kbd>
       {label}
     </span>
   )

@@ -1,0 +1,29 @@
+# Runs every check inside Fedora, on each push and once a week. Most work on
+# Control Room happens on a Mac, so this is what notices when Linux breaks. The
+# weekly run catches a Fedora update that breaks it with no change here.
+name: Linux
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fedora:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Gate, in Fedora
+        run: node scripts/linux/gate.mjs
+      - name: Install, in Fedora
+        run: >-
+          docker run --rm --init control-room-linux
+          sh -c 'npm run install-app -- --no-open && test -x ~/.local/share/control-room/control-room'

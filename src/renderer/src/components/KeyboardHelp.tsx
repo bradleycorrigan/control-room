@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useMemo, useState } from 'react'
 import { KEYBOARD_MAP, KEYBOARD_SCOPES } from '../keyboard'
 import { Input, KeyChips, Modal } from './primitives'
@@ -8,7 +9,7 @@ interface Props {
 
 /** Lower-case text the filter looks in: the words, the scope and the keys. */
 function haystack(entry: (typeof KEYBOARD_MAP)[number]): string {
-  return `${entry.description} ${entry.scope} ${entry.combo}`.toLowerCase()
+  return `${entry.description} ${entry.scope} ${keyText(entry.combo)}`.toLowerCase()
 }
 
 export default function KeyboardHelp({ onClose }: Props): React.JSX.Element {
@@ -40,7 +41,7 @@ export default function KeyboardHelp({ onClose }: Props): React.JSX.Element {
             <h3 className="keyboard-help-heading">{g.scope}</h3>
             {g.entries.map((entry) => (
               <div key={entry.id} className="keyboard-help-row" data-shortcut={entry.id}>
-                <span className="keyboard-help-description">{entry.description}</span>
+                <span className="keyboard-help-description">{keyText(entry.description)}</span>
                 <KeyChips keys={entry.combo} />
               </div>
             ))}

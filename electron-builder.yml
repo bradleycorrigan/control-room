@@ -24,3 +24,11 @@ mac:
   icon: resources/icon.png
   hardenedRuntime: false
   identity: null
+# A plain folder: scripts/install-app.mjs copies it into ~/.local/share and
+# adds the app to the desktop's launcher.
+linux:
+  category: Development
+  executableName: control-room
+  target:
+    - target: dir
+  icon: resources/icon.png

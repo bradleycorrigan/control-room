@@ -3,24 +3,13 @@
 
 import type { LineStatus } from './days'
 
-const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-
 /** The terminal marker for a line: ticked, running a session, or open. */
 export function termMarker(done: boolean, status: LineStatus | null): string {
   if (done) return '[x]'
   return status ? '[●]' : '[ ]'
 }
 
-/** `── tue 16 dec ───── [c] copy for standup`, filled out to `cols` characters. */
-export function termHeader(date: Date, cols: number): string {
-  const left = `── ${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} `
-  const right = ' [c] copy for standup'
-  const fill = Math.max(3, cols - left.length - right.length)
-  return `${left}${'─'.repeat(fill)}${right}`
-}
-
-/** A rule with a label: `── NOTES ─────────`. */
+/** A rule with a label: `── Notes ─────────`. */
 export function termRule(label: string, cols: number): string {
   const left = `── ${label} `
   return `${left}${'─'.repeat(Math.max(3, cols - left.length))}`

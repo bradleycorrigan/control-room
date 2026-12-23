@@ -1,3 +1,4 @@
+import { fileManager } from '../lib/platform'
 import { Button } from './primitives'
 import { relativeTime } from '../lib/format-time'
 import './project-overview.css'
@@ -69,7 +70,7 @@ export default function ProjectOverviewHeader({
           <bdi>{path}</bdi>
         </button>
         <Button variant="ghost" size="compact" onClick={onReveal}>
-          Reveal in Finder
+          Show in {fileManager}
         </Button>
         <Button variant="outlined" size="compact" onClick={onOpenInEditor}>
           Open project in editor

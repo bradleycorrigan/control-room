@@ -49,7 +49,8 @@ mkdirSync(join(fixtureRoot, 'artifacts'), { recursive: true })
 writeFileSync(
   funnelPage,
   '<!doctype html><html><head><title>Funnel report</title></head>' +
-    '<body style="margin:0;background:royalblue;color:white;font:48px sans-serif">' +
+    '<body style="margin:0;background:royalblue;color:white;font:48px sans-serif;' +
+    'border-top:120px solid navy">' +
     '<h1 style="padding:40px">Funnel report</h1></body></html>'
 )
 mkdirSync(repoPath, { recursive: true })

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isMac } from './lib/platform'
 
 // The global keyboard map (plan section 2.0, "Keyboard map" table). One
 // source of truth for the key combos themselves — the command palette and
@@ -28,14 +29,52 @@ export type KeyboardActionId =
   | 'new-tab'
   | 'home-tab'
 
+type KeyPress = Pick<
+  KeyboardEvent | React.KeyboardEvent,
+  'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'target'
+> & { code?: string }
+
+/** Combos with their own ⌘⇧ meaning. In Linux's terminal, any other Ctrl+Shift press means plain ⌘. */
+const SHIFTED = /^(Digit[12]|Key[JIOL]|Bracket(Left|Right))$/
+
+const inTerminal = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('.xterm') !== null
+
 /**
- * The key that makes a press an app shortcut: ⌘, never Ctrl. Control Room
- * runs on macOS, where Ctrl combinations belong to the terminal: Ctrl+B is
- * tmux's prefix, Ctrl+K deletes to the end of the line, Ctrl+F moves forward
- * a character. Treating Ctrl like ⌘ took all of those away from tmux and the
- * shell.
+ * What a press means to the app, whichever computer it's on. `mod` is the
+ * shortcut key, `other` the modifier no shortcut uses.
+ *
+ * On a Mac, `mod` is ⌘ and never Ctrl: Ctrl belongs to the terminal (Ctrl+B is
+ * tmux's prefix, Ctrl+K deletes to the end of the line).
+ *
+ * On Linux, `mod` is Ctrl. In the terminal plain Ctrl still belongs to the
+ * shell, so there the app answers to Ctrl+Shift, as other Linux terminals do,
+ * plus Ctrl with a digit or a comma, which no shell uses.
  */
-export const isShortcutMod = (e: KeyboardEvent | React.KeyboardEvent): boolean => e.metaKey
+export function press(e: KeyPress): {
+  mod: boolean
+  shift: boolean
+  alt: boolean
+  other: boolean
+} {
+  if (isMac) return { mod: e.metaKey, shift: e.shiftKey, alt: e.altKey, other: e.ctrlKey }
+  const code = e.code ?? ''
+  if (!e.ctrlKey || !inTerminal(e.target))
+    return { mod: e.ctrlKey, shift: e.shiftKey, alt: e.altKey, other: e.metaKey }
+  // Ctrl+Shift+C and V copy and paste there.
+  const ours = e.shiftKey ? !/^Key[CV]$/.test(code) : /^(Digit\d|Comma)$/.test(code)
+  return { mod: ours, shift: e.shiftKey && SHIFTED.test(code), alt: e.altKey, other: e.metaKey }
+}
+
+export const isShortcutMod = (e: KeyPress): boolean => press(e).mod
+
+/** True for the key you hold to see shortcut hints: ⌘, or Ctrl on Linux outside the terminal. */
+export const isModKey = (e: KeyboardEvent): boolean =>
+  isMac ? e.key === 'Meta' : e.key === 'Control' && !inTerminal(e.target)
+
+/** A click with ⌘ held (Ctrl on Linux). */
+export const isModClick = (e: { metaKey: boolean; ctrlKey: boolean }): boolean =>
+  isMac ? e.metaKey : e.ctrlKey
 
 /** Where a shortcut works. The help list groups by this, in this order. */
 export type KeyboardScope =
@@ -171,11 +210,11 @@ export const KEYBOARD_MAP: KeyboardMapEntry[] = [
 ]
 
 // `jump-tab` takes the tab's position; everything else takes nothing.
-// `close-tab` isn't here: ⌘W belongs to the app menu, so main catches it and
-// sends it over (see App.tsx's onCloseTabShortcut).
-export type KeyboardActions = Partial<
-  Record<Exclude<KeyboardActionId, 'jump-tab' | 'close-tab'>, () => void>
-> & { 'jump-tab'?: (index: number) => void }
+// `close-tab` fires on Linux only. On a Mac ⌘W belongs to the app menu, so main
+// catches it and sends it over (see App.tsx's onCloseTabShortcut).
+export type KeyboardActions = Partial<Record<Exclude<KeyboardActionId, 'jump-tab'>, () => void>> & {
+  'jump-tab'?: (index: number) => void
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -206,10 +245,10 @@ export function useKeyboardMap(actions: KeyboardActions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const actions = actionsRef.current
-      const mod = isShortcutMod(e)
+      const { mod, shift, other } = press(e)
       const key = e.key.toLowerCase()
 
-      if (mod && !e.shiftKey && key === 'k') {
+      if (mod && !shift && key === 'k') {
         e.preventDefault()
         actions.palette?.()
         return
@@ -217,61 +256,66 @@ export function useKeyboardMap(actions: KeyboardActions): void {
       // ⌘1–9 are the session tabs, as in a browser, so the two screens they
       // used to open moved up a shift. `code`, because shift turns the digit
       // into a symbol in `key`.
-      if (mod && e.shiftKey && e.code === 'Digit1') {
+      if (mod && shift && e.code === 'Digit1') {
         e.preventDefault()
         actions.projects?.()
         return
       }
-      if (mod && e.shiftKey && e.code === 'Digit2') {
+      if (mod && shift && e.code === 'Digit2') {
         e.preventDefault()
         actions.sessions?.()
         return
       }
       // ⌘J is the chief, except inside a session, where it has always been the
       // session's notes (SessionDetail); ⌘⇧J reaches the chief from there.
-      if (mod && !e.altKey && !e.ctrlKey && e.code === 'KeyJ') {
-        if (e.shiftKey || !document.querySelector('[data-has-notes]')) {
+      if (mod && !e.altKey && !other && e.code === 'KeyJ') {
+        if (shift || !document.querySelector('[data-has-notes]')) {
           e.preventDefault()
           actions.chief?.()
         }
         return
       }
-      if (mod && e.shiftKey && !e.altKey && e.code === 'KeyI') {
+      if (mod && shift && !e.altKey && e.code === 'KeyI') {
         e.preventDefault()
         actions.inbox?.()
         return
       }
-      if (mod && !e.shiftKey && !e.altKey && e.code === 'Digit0') {
+      if (mod && !shift && !e.altKey && e.code === 'Digit0') {
         e.preventDefault()
         actions['home-tab']?.()
         return
       }
-      if (mod && !e.shiftKey && !e.altKey && /^Digit[1-9]$/.test(e.code)) {
+      if (mod && !shift && !e.altKey && /^Digit[1-9]$/.test(e.code)) {
         e.preventDefault()
         actions['jump-tab']?.(Number(e.code.slice(5)) - 1)
         return
       }
-      if (mod && !e.shiftKey && key === 't') {
+      if (!isMac && mod && !shift && !e.altKey && key === 'w') {
+        e.preventDefault()
+        actions['close-tab']?.()
+        return
+      }
+      if (mod && !shift && key === 't') {
         e.preventDefault()
         actions['new-tab']?.()
         return
       }
-      if (mod && !e.shiftKey && key === 'n') {
+      if (mod && !shift && key === 'n') {
         e.preventDefault()
         actions['new-session']?.()
         return
       }
-      if (mod && e.shiftKey && key === 'o') {
+      if (mod && shift && key === 'o') {
         e.preventDefault()
         actions['open-ide']?.()
         return
       }
-      if (mod && !e.shiftKey && key === 'b') {
+      if (mod && !shift && key === 'b') {
         e.preventDefault()
         actions['toggle-sidebar']?.()
         return
       }
-      if (mod && !e.shiftKey && key === 'g') {
+      if (mod && !shift && key === 'g') {
         e.preventDefault()
         actions.grid?.()
         return
@@ -290,7 +334,7 @@ export function useKeyboardMap(actions: KeyboardActions): void {
       // ⌘⇧[ as ⌘[ — `code` is the bracket key whatever shift makes of it.
       // ⌃Tab too, the other thing hands already know for tabs.
       if (
-        (mod && e.shiftKey && e.code === 'BracketRight') ||
+        (mod && shift && e.code === 'BracketRight') ||
         (e.ctrlKey && !e.shiftKey && key === 'tab')
       ) {
         e.preventDefault()
@@ -298,7 +342,7 @@ export function useKeyboardMap(actions: KeyboardActions): void {
         return
       }
       if (
-        (mod && e.shiftKey && e.code === 'BracketLeft') ||
+        (mod && shift && e.code === 'BracketLeft') ||
         (e.ctrlKey && e.shiftKey && key === 'tab')
       ) {
         e.preventDefault()

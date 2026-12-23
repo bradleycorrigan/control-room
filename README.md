@@ -1,19 +1,19 @@
 # Control Room
 
-A Mac app for running many Claude Code agents at once, and keeping track of them.
+A Mac and Linux app for running many Claude Code agents at once, and keeping track of them.
 
 Each **session** is one agent working on its own git worktree and branch, in its own tmux window.
 Control Room shows you every session, tells you which ones are waiting on you, and lets you answer
 them without hunting through terminal tabs.
 
-It runs entirely on your Mac. No account, no cloud, no login.
+It runs entirely on your computer. No account, no cloud, no login.
 
 ## What it does
 
 - **Home**: type a prompt, pick a project and branch, and start an agent. Attach files, turn on plan
   mode, or start it in the background.
 - **Sessions**: every agent and its status (working, waiting on you, done, errored, stopped), in a
-  list or a grid. Waiting sessions come first, and you get a macOS notification when one needs you.
+  list or a grid. Waiting sessions come first, and you get a notification when one needs you.
 - **Session view**: a live terminal attached to the agent's tmux pane, the diff it has made, and a
   ship flow that commits, pushes and opens a pull request.
 - **Projects**: your git repos, their worktrees, and Git, Files, Skills and Rules (`CLAUDE.md` /
@@ -26,7 +26,8 @@ It runs entirely on your Mac. No account, no cloud, no login.
 
 ## What you need
 
-A Mac with Apple silicon (arm64). Then:
+A Mac with Apple silicon (arm64), or Linux (tested on Fedora). On Fedora, skip to
+[Fedora](#fedora) for one command that gets the tools. On a Mac:
 
 | Tool                   | Why                               | How to get it                                                                |
 | ---------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
@@ -66,6 +67,30 @@ every build with it, so macOS sees each new build as the same app and stops aski
 
 The app isn't signed with an Apple Developer ID. If macOS blocks it the first time, right-click
 **Control Room** in `/Applications`, choose **Open**, then confirm.
+
+### Fedora
+
+```bash
+sudo dnf install nodejs npm git tmux python3 make gcc-c++
+git clone https://github.com/bradleycorrigan/control-room.git
+cd control-room
+npm install
+npm run install-app
+```
+
+You also need Claude Code (`claude`), as above. The last three packages before you clone let npm
+build the terminal, which has no ready-made Linux copy. `install-app` puts the app in
+`~/.local/share/control-room` and adds **Control Room** to your apps. It needs no admin password.
+Run `git pull && npm install && npm run install-app` to update.
+
+What's different on Linux:
+
+- Shortcuts use Ctrl where a Mac uses ⌘. While you're typing in a terminal, plain Ctrl still goes to
+  the shell, so add Shift: Ctrl+Shift+K opens search. Ctrl+Shift+C and Ctrl+Shift+V copy and paste.
+- Your Jira token is encrypted with your keyring (GNOME Keyring or KWallet). Without one, Control
+  Room won't save it.
+
+### From source
 
 To run it from the source instead, with changes showing as you save:
 
@@ -286,8 +311,8 @@ your Keychain, as **Control Room Safe Storage**. If you open the app from someth
 Finder, the Dock or your own terminal, macOS can refuse it access. Quit, open the app from
 `/Applications`, choose **Always Allow** if the Keychain asks, and connect again.
 
-**No notifications.** Check System Settings → Notifications → Control Room. Focus modes hide
-banners too.
+**No notifications.** On a Mac, check System Settings → Notifications → Control Room. Focus modes
+hide banners too. On GNOME, check Settings → Notifications and Do Not Disturb.
 
 **A session shows as "unknown".** Session discovery reads files in `~/.claude/` that aren't a
 public API, and a Claude Code update can change them. The rest of the list keeps working.

@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { Button, EmptyState, Icon, IconButton, Tooltip, useConfirm } from '../components/primitives'
@@ -1969,7 +1970,7 @@ export default function BacklogScreen({
   const disconnect = async (): Promise<void> => {
     const ok = await confirm({
       title: 'Disconnect Jira?',
-      body: 'Control Room forgets your Jira token and stops showing tickets. Nothing changes in Jira, and your session links stay on this Mac.',
+      body: `Control Room forgets your Jira token and stops showing tickets. Nothing changes in Jira, and your session links stay on ${computer}.`,
       confirmLabel: 'Disconnect',
       danger: true
     })

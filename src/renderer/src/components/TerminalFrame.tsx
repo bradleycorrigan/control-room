@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Terminal, { type TerminalHandle } from './Terminal'
 import type { PromptMarks } from '../../../main/exec/promptMarks'
@@ -394,7 +395,7 @@ export default function TerminalFrame({
               <IconButton
                 icon="Search"
                 label="Find"
-                tooltip="Find in terminal (⌘F)"
+                tooltip={keyText('Find in terminal (⌘F)')}
                 size={28}
                 variant="ghost"
                 onClick={() => termRef.current?.openFind()}
@@ -494,11 +495,11 @@ export function QuickKeysBar({
       <button
         type="button"
         className="terminal-quick-key"
-        title="Change Claude's mode (⇧Tab)"
+        title={keyText('Change Claude’s mode (⇧Tab)')}
         onClick={() => onKeys('\x1b[Z')}
       >
         <span className="terminal-quick-key-dot" data-on={mode ? true : undefined} />
-        {mode ? (MODE_LABEL[mode] ?? mode) : 'Mode'} · ⇧Tab
+        {mode ? (MODE_LABEL[mode] ?? mode) : 'Mode'} · {keyText('⇧Tab')}
       </button>
       {QUICK_KEYS.map((k) => (
         <button
@@ -564,21 +565,21 @@ export function MarksStrip({
         type="button"
         className="terminal-quick-key"
         aria-label="Your previous message"
-        title="Your previous message (⌥↑)"
+        title={keyText('Your previous message (⌥↑)')}
         disabled={none}
         onClick={() => onJump(-1)}
       >
-        ⌥↑
+        {keyText('⌥↑')}
       </button>
       <button
         type="button"
         className="terminal-quick-key"
         aria-label="Your next message"
-        title="Your next message (⌥↓)"
+        title={keyText('Your next message (⌥↓)')}
         disabled={none}
         onClick={() => onJump(1)}
       >
-        ⌥↓
+        {keyText('⌥↓')}
       </button>
     </div>
   )

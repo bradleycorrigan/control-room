@@ -1,3 +1,4 @@
+import { keyText } from '../../lib/platform'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Icon, StatusDot } from '../../components/primitives'
 import { STATUS_WORDS } from '../../components/primitives/Badge'
@@ -483,7 +484,7 @@ export function Editable({
       type="button"
       className={`backlog-edit ${className}`}
       aria-label={label}
-      title={onFilter ? `${label}. ⌥-click to show only these` : label}
+      title={onFilter ? `${label}. ${keyText('⌥-click')} to show only these` : label}
       draggable={false}
       onClick={(e) => {
         if (e.altKey && onFilter) {

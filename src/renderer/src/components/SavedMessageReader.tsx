@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useEffect, useState } from 'react'
 import type { ChatOnDisk } from '../../../main/engine/sessions'
 import type { ResumeSessionResult } from '../../../main/exec/claude'
@@ -98,7 +99,7 @@ export default function SavedMessageReader({
             {error
               ? `Couldn’t reopen the chat. ${error}`
               : chat?.state === 'gone'
-                ? 'The chat is no longer on your Mac.'
+                ? `The chat is no longer on ${computer}.`
                 : chat?.state === 'closed' && chat.freshFrom
                   ? `Its branch is gone, so the chat reopens on a new copy of ${chat.freshFrom.replace(/^origin\//, '')}.`
                   : ''}

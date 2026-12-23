@@ -15,15 +15,7 @@ import {
   WIDGETS,
   type HomeWidget
 } from '../src/main/homeGrid'
-import {
-  lineAt,
-  parseAsk,
-  slashHint,
-  termHeader,
-  termLeader,
-  termMarker,
-  termRule
-} from '../src/main/homeText'
+import { lineAt, parseAsk, slashHint, termLeader, termMarker, termRule } from '../src/main/homeText'
 
 let failures = 0
 function check(name: string, ok: boolean, detail = ''): void {
@@ -147,14 +139,9 @@ const anyOverlap = (ws: HomeWidget[]): boolean =>
 
 // Terminal text
 {
-  const d = new Date(2026, 11, 16)
-  const h = termHeader(d, 60)
-  check('header names the day', h.startsWith('── wed 16 dec ─'), h)
-  check('header ends with the copy hint', h.endsWith('[c] copy for standup'))
-  check('header fills the width', h.length === 60, String(h.length))
   check(
     'a rule fills the width',
-    termRule('NOTES', 40).length === 40 && termRule('NOTES', 40).startsWith('── NOTES ─')
+    termRule('Notes', 40).length === 40 && termRule('Notes', 40).startsWith('── Notes ─')
   )
   check(
     'markers: open, ticked, running',

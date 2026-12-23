@@ -222,6 +222,21 @@ epoch milliseconds.
   is optional, harmless when missing, and written up in the README.
 - Do not restructure the existing `main/{engine,exec,store}` code. Add to it.
 
+## Mac and Linux
+
+Control Room runs on both, and most work happens on a Mac, so Linux is the one that breaks quietly.
+
+- What only one system has goes in `src/main/platform.ts`, `src/renderer/src/lib/platform.ts` or
+  `src/renderer/src/keyboard.ts`. Nowhere else asks which system it's on, runs `open` or `osascript`,
+  tests `metaKey` alone, or says "Mac", "Finder" or "Keychain". The gate's `one-platform-file` check
+  fails if it does.
+- Write shortcuts the Mac way (`⌘K`). `keys=` props and `KEYBOARD_MAP` are translated for you; wrap
+  any other text in `keyText()`.
+- `.github/workflows/linux.yml` runs the whole gate in Fedora on every push and every Monday.
+  `npm run gate:linux` runs the same thing here, with Docker or Podman running. Run it before merging
+  a change to shortcuts, the window, anything spawned, or the build.
+- Checks press the Mac's keys; `input()` in `dev/pages/helpers.ts` turns them into Linux's.
+
 ## Recovered work (maintainer-only, optional)
 
 The grid view was once reverted during a failed verification round and recovered from file history

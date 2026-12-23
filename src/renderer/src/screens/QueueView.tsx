@@ -1,3 +1,4 @@
+import { press } from '../keyboard'
 import { age } from '../lib/format-time'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, KeyChips, Modal, StatusDot } from '../components/primitives'
@@ -235,7 +236,8 @@ export default function QueueView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // ⌘Enter runs the selected row's drafted action.
-      if (e.metaKey && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey) {
+      const p = press(e)
+      if (p.mod && e.key === 'Enter' && !p.shift && !p.alt && !p.other) {
         const t = e.target as HTMLElement | null
         const typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)
         const cur = selectedRef.current

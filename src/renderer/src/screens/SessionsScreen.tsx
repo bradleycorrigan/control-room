@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import SessionLabel from '../components/SessionLabel'
 import {
@@ -1416,7 +1417,7 @@ function StatusTabs({
       ref={containerRef}
       className="sessions-filter-tabs"
       role="group"
-      aria-label="Filter by status: click one, or ⌘-click to add more"
+      aria-label={keyText('Filter by status: click one, or ⌘-click to add more')}
     >
       <button
         type="button"
@@ -1439,7 +1440,7 @@ function StatusTabs({
               aria-pressed={on}
               data-status-filter={f.id}
               className={tabClass(on)}
-              title={on ? '⌘-click to drop this one' : 'Show only these · ⌘-click to add'}
+              title={keyText(on ? '⌘-click to drop this one' : 'Show only these · ⌘-click to add')}
               onClick={(e) => pick(f.id, e)}
             >
               {label(f)}

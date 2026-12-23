@@ -14,6 +14,7 @@ import {
   resetProjectPane,
   $,
   $$,
+  clickProject,
   type Section
 } from './helpers'
 import type { Harness } from './harness'
@@ -1118,7 +1119,7 @@ export function inlineRenameAndArchive(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       const openTab = async (name: string): Promise<void> => {
         await click($(`[data-project-section="${name.toLowerCase()}"]`))

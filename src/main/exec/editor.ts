@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { run } from './run'
+import { launch, run } from './run'
+import { computer, isMac, installedApp, openWithApp } from '../platform'
 import { log } from '../log'
 import { getState } from '../store/store'
-import { customArgv, EDITORS, editorName, type EditorInfo, type EditorId } from '../store/editors'
+import { customArgv, EDITORS, editorName, type EditorId } from '../store/editors'
 
 export interface OpenInIdeResult {
   ok: boolean
@@ -17,19 +18,19 @@ export interface OpenTarget {
   workspaceFile?: string | null
 }
 
-/** The .app it's installed as, or null. Checked each time: people install editors. */
-function installedApp(editor: EditorInfo): string | null {
-  for (const dir of ['/Applications', join(homedir(), 'Applications')]) {
-    for (const app of editor.apps) {
-      if (existsSync(join(dir, `${app}.app`))) return app
-    }
-  }
-  return null
-}
-
 async function onPath(command: string): Promise<string | null> {
   const which = await run('which', [command])
   return which.code === 0 && which.stdout.trim() ? which.stdout.trim() : null
+}
+
+/** On Linux: the first of an editor's other commands that's there. */
+async function linuxCommand(names: string[] | undefined): Promise<string | null> {
+  if (isMac) return null
+  for (const name of names ?? []) {
+    const found = await onPath(name)
+    if (found) return found
+  }
+  return null
 }
 
 export interface DetectedEditor {
@@ -38,14 +39,16 @@ export interface DetectedEditor {
   installed: boolean
 }
 
-/** Every editor in the list, and whether this Mac has it. */
+/** Every editor in the list, and whether this computer has it. */
 export async function detectEditors(): Promise<DetectedEditor[]> {
   return Promise.all(
     EDITORS.map(async (e) => ({
       id: e.id,
       name: e.name,
       installed:
-        installedApp(e) !== null || (e.cli ? (await onPath(e.cli.command)) !== null : false)
+        installedApp(e.apps) !== null ||
+        (e.cli ? (await onPath(e.cli.command)) !== null : false) ||
+        (await linuxCommand(e.linux)) !== null
     }))
   )
 }
@@ -87,13 +90,13 @@ export async function openInEditor(target: OpenTarget): Promise<OpenInIdeResult>
       ? target.workspaceFile
       : null
   const path = workspace ?? target.folder
-  const app = installedApp(editor)
+  const app = installedApp(editor.apps)
 
   const cli = editor.cli ? await onPath(editor.cli.command) : null
   if (cli && editor.cli) {
     const direct = await run(cli, [...editor.cli.newWindow, path])
     if (direct.code === 0) {
-      if (app) await run('open', ['-a', app])
+      if (app) await openWithApp(app)
       return { ok: true }
     }
     log.warn('editor: CLI failed, falling back to open -a', {
@@ -103,8 +106,14 @@ export async function openInEditor(target: OpenTarget): Promise<OpenInIdeResult>
     })
   }
 
-  if (!app) return { ok: false, error: `${editorName(choice)} isn't installed on this Mac` }
-  const fallback = await run('open', ['-a', app, path])
+  const other = await linuxCommand(editor.linux)
+  if (other) {
+    const started = await launch(other, [path])
+    return started.code === 0 ? { ok: true } : { ok: false, error: started.stderr }
+  }
+
+  if (!app) return { ok: false, error: `${editorName(choice)} isn't installed on ${computer}` }
+  const fallback = await openWithApp(app, path)
   if (fallback.code === 0) return { ok: true }
   return {
     ok: false,

@@ -16,6 +16,14 @@ import {
 } from './engine/hooks-server'
 import { guardEdit } from './engine/editGuard'
 import { checkRequiredBinaries } from './exec/run'
+import {
+  frameOptions,
+  isCloseTabPress,
+  paintsHidden,
+  platformArg,
+  quitsWithLastWindow,
+  setUpMenu
+} from './platform'
 import { stopAllPtys } from './exec/tmux-pty'
 import { stopAllControlSessions } from './exec/tmux-control'
 import { log } from './log'
@@ -81,8 +89,7 @@ function createWindow(): BrowserWindow {
     autoHideMenuBar: true,
     // Traffic lights sit in our own custom title bar (AppShell) rather than
     // a native one — see plan section 2.0.
-    titleBarStyle: 'hiddenInset',
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...frameOptions(icon),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -90,7 +97,7 @@ function createWindow(): BrowserWindow {
       sandbox: false,
       // Tells the renderer it is in a screenshot/check run (preload exposes it
       // as api.isShotMode). Only then may it talk to the dev:* handlers.
-      additionalArguments: isScreenshotMode ? ['--cr-shot'] : [],
+      additionalArguments: [platformArg, ...(isScreenshotMode ? ['--cr-shot'] : [])],
       // The gate's checks pace themselves with timers. Chromium throttles
       // those in a window you can't see (down to about one a minute), so a
       // gate run left behind other windows stalled for minutes at a time
@@ -104,12 +111,7 @@ function createWindow(): BrowserWindow {
   // and handed to the renderer, which closes the window itself when there is
   // no tab to close (window:close).
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (
-      (input.meta || input.control) &&
-      !input.shift &&
-      !input.alt &&
-      input.key.toLowerCase() === 'w'
-    ) {
+    if (isCloseTabPress(input)) {
       // Swallow the key-up too: a key-up whose key-down the page never saw
       // is an orphan, and it's no business of the page's either way.
       event.preventDefault()
@@ -123,7 +125,7 @@ function createWindow(): BrowserWindow {
   wireUiZoom(mainWindow, !isScreenshotMode)
 
   mainWindow.on('ready-to-show', () => {
-    if (!isBackgroundRun) mainWindow.show()
+    if (!isBackgroundRun || !paintsHidden) mainWindow.show()
   })
   // Logs the first load step by step and recovers when it stalls (fresh installs).
   // The Keychain (Jira's token) is only read once the window is on screen.
@@ -197,6 +199,7 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(async () => {
     // Set app user model id for windows
     electronApp.setAppUserModelId('com.electron')
+    setUpMenu()
 
     // Default open or close DevTools by F12 in development
     // and ignore CommandOrControl + R in production.
@@ -296,7 +299,7 @@ if (!gotSingleInstanceLock) {
   // for applications and their menu bar to stay active until the user quits
   // explicitly with Cmd + Q.
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
+    if (quitsWithLastWindow) {
       app.quit()
     }
   })

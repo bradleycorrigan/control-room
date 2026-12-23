@@ -18,6 +18,8 @@ const api = {
   // string on to main like any other attachment path; nothing more crosses
   // this bridge than that string.
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
+  // 'darwin' or 'linux': which keys and window frame to show (src/main/platform.ts).
+  platform: process.argv.find((a) => a.startsWith('--cr-platform='))?.slice(14) ?? process.platform,
   // True only in a screenshot/check run (see additionalArguments in
   // src/main/index.ts). The renderer calls dev:* handlers only when this is true.
   isShotMode: process.argv.includes('--cr-shot')

@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { EditorState, type Extension } from '@codemirror/state'
 import {
@@ -327,7 +328,7 @@ export default function CodeEditor({
         )}
         <span>{language.name}</span>
         <span className="code-editor-keys">
-          {readOnly ? '⌘F find' : '⌘F find · ⌘/ comment · ⌘S save'}
+          {keyText(readOnly ? '⌘F find' : '⌘F find · ⌘/ comment · ⌘S save')}
         </span>
       </div>
     </div>

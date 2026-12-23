@@ -3,6 +3,7 @@
 // main's `dev:input` and logs one PASS/FAIL line per behaviour to the run
 // output. Only ever registered as a shot screen; never runs otherwise.
 
+import { input } from './pages/helpers'
 import { failureSnapshot, trackPointer } from './failureSnapshot'
 
 type Api = { invoke: <T>(channel: string, ...args: unknown[]) => Promise<T> }
@@ -19,7 +20,6 @@ async function until(cond: () => boolean, ms = 2000): Promise<boolean> {
   return cond()
 }
 const log = (message: string): Promise<void> => api.invoke('dev:log', message)
-const input = (event: Record<string, unknown>): Promise<void> => api.invoke('dev:input', event)
 
 type Modifier = 'meta' | 'shift' | 'alt' | 'control'
 

@@ -1,3 +1,4 @@
+import { installCommand } from '../lib/platform'
 import { useEffect, useState } from 'react'
 import {
   checkSetupTools,
@@ -16,8 +17,8 @@ import './setup-dialog.css'
 
 /** How to install each tool sessions need, as one line to paste in a terminal. */
 const INSTALL: Record<string, { why: string; command: string }> = {
-  tmux: { why: 'Every session runs in a tmux window.', command: 'brew install tmux' },
-  git: { why: 'Each session gets its own worktree and branch.', command: 'xcode-select --install' },
+  tmux: { why: 'Every session runs in a tmux window.', command: installCommand('tmux') },
+  git: { why: 'Each session gets its own worktree and branch.', command: installCommand('git') },
   claude: {
     why: 'The agent itself.',
     command: 'curl -fsSL https://claude.ai/install.sh | bash'

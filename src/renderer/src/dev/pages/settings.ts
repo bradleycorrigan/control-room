@@ -542,7 +542,7 @@ export function devContainers(h: Harness): Section {
         )
         await check(
           'the row says what it does',
-          /dev container, not on this Mac/.test(toggle()?.getAttribute('title') ?? ''),
+          /dev container, not on this (Mac|computer)/.test(toggle()?.getAttribute('title') ?? ''),
           toggle()?.getAttribute('title') ?? 'no title'
         )
 

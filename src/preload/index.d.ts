@@ -5,6 +5,7 @@ export interface ControlRoomApi {
   on: (channel: string, fn: (payload: unknown) => void) => () => void
   getPathForFile: (file: File) => string
   isShotMode: boolean
+  platform: string
 }
 
 declare global {

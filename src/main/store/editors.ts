@@ -5,6 +5,7 @@
  * `apps` are the .app names looked for in /Applications and ~/Applications
  * (JetBrains Toolbox installs to the second). `cli` is the editor's own shell
  * command, used when it's on PATH because it can force a new window.
+ * `linux` are the commands that start it on Linux when `cli` isn't there.
  * `workspaceFiles`: opens a session's .code-workspace file, which carries the
  * interpreter and tasks. Editors without it get the worktree folder instead.
  */
@@ -13,6 +14,7 @@ export interface EditorInfo {
   name: string
   apps: string[]
   cli?: { command: string; newWindow: string[] }
+  linux?: string[]
   workspaceFiles: boolean
 }
 
@@ -46,6 +48,8 @@ export const EDITORS: EditorInfo[] = [
     name: 'Zed',
     apps: ['Zed'],
     cli: { command: 'zed', newWindow: ['-n'] },
+    // Fedora's own package renames it, as another tool is called zed.
+    linux: ['zeditor'],
     workspaceFiles: false
   },
   {
@@ -55,17 +59,25 @@ export const EDITORS: EditorInfo[] = [
     cli: { command: 'subl', newWindow: ['-n'] },
     workspaceFiles: false
   },
-  { id: 'webstorm', name: 'WebStorm', apps: ['WebStorm'], workspaceFiles: false },
+  {
+    id: 'webstorm',
+    name: 'WebStorm',
+    apps: ['WebStorm'],
+    linux: ['webstorm', 'webstorm.sh'],
+    workspaceFiles: false
+  },
   {
     id: 'intellij',
     name: 'IntelliJ IDEA',
     apps: ['IntelliJ IDEA', 'IntelliJ IDEA Ultimate', 'IntelliJ IDEA CE'],
+    linux: ['idea', 'idea.sh', 'idea-ultimate', 'idea-community'],
     workspaceFiles: false
   },
   {
     id: 'pycharm',
     name: 'PyCharm',
     apps: ['PyCharm', 'PyCharm Professional Edition', 'PyCharm CE'],
+    linux: ['pycharm', 'pycharm.sh', 'pycharm-professional', 'pycharm-community'],
     workspaceFiles: false
   }
 ]

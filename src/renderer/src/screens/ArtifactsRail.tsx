@@ -1,3 +1,5 @@
+import { isShortcutMod } from '../keyboard'
+import { ariaKeys } from '../components/primitives/keyCombo'
 import { useRef, useState } from 'react'
 import { MenuItems } from '../components/MenuItems'
 import { Popover } from '../components/primitives'
@@ -302,9 +304,9 @@ export default function ArtifactsRail(): React.JSX.Element {
           ) : (
             item({ type: 'folder', id: f.id }, swatch(f.id), f.name, deepCount(f.id), {
               draggable: true,
-              'aria-keyshortcuts': 'Meta+ArrowRight Meta+ArrowLeft',
+              'aria-keyshortcuts': `${ariaKeys('⌘ArrowRight')} ${ariaKeys('⌘ArrowLeft')}`,
               onKeyDown: (e) => {
-                if (!e.metaKey) return
+                if (!isShortcutMod(e)) return
                 if (e.key === 'ArrowRight') {
                   e.preventDefault()
                   moveIn(f)

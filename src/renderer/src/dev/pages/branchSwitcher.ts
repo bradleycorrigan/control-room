@@ -11,6 +11,7 @@ import {
   typeText,
   $,
   $$,
+  clickProject,
   type Section
 } from './helpers'
 import type { Harness } from './harness'
@@ -30,7 +31,7 @@ export function branchSwitcher(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 8000)
       await until(() => Boolean($('[data-project-checkout]')), 10000)
       await click($('[data-project-checkout]'))

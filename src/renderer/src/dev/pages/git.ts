@@ -1,5 +1,6 @@
 // Page checks: git.
 
+import { fileManager } from '../../lib/platform'
 import {
   wait,
   click,
@@ -11,6 +12,7 @@ import {
   typeText,
   $,
   $$,
+  clickProject,
   type Section
 } from './helpers'
 import type { Harness } from './harness'
@@ -292,7 +294,7 @@ export function gitTabCleanUp(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       await until(() => Boolean($('[data-project-checkout]')), 4000)
       await click($('[data-project-checkout]'))
@@ -403,7 +405,7 @@ export function gitTabCleanUp(h: Harness): Section {
         'Clean up with a key file in the folder names the file and says to move it out first',
         /A key file is still in the folder: move it out first\./.test(choiceText) &&
           $$('[data-cleanup-file]').some((f) => /omni_key\.p8/.test(f.textContent ?? '')) &&
-          Boolean(byText('[data-cleanup-choice] button', 'Reveal in Finder')) &&
+          Boolean(byText('[data-cleanup-choice] button', `Show in ${fileManager}`)) &&
           Boolean($('[data-cleanup-see]')) &&
           !$('[data-cleanup-aside]') &&
           !$('[data-cleanup-discard]') &&
@@ -457,7 +459,7 @@ export function gitTabActions(h: Harness): Section {
       await key('1', ['meta', 'shift'])
       await until(() => Boolean($('.projects-list-screen')), 3000)
       resetProjectPane()
-      await click(byText('.project-row-name', 'fixture-project'))
+      await clickProject('fixture-project')
       await until(() => Boolean($('.project-detail')), 3000)
       await until(() => Boolean($('[data-project-checkout]')), 4000)
       await click($('[data-project-checkout]'))

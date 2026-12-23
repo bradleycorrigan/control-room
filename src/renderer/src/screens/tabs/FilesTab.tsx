@@ -1,3 +1,5 @@
+import { keyText } from '../../lib/platform'
+import { press } from '../../keyboard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   getFileTree,
@@ -335,7 +337,8 @@ export default function FilesTab({ projectId, sessionId, onCommit }: Props): Rea
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'p') {
+      const p = press(e)
+      if (p.mod && !p.shift && !p.alt && !p.other && e.key.toLowerCase() === 'p') {
         e.preventDefault()
         searchInputRef.current?.focus()
         searchInputRef.current?.select()
@@ -404,7 +407,7 @@ export default function FilesTab({ projectId, sessionId, onCommit }: Props): Rea
             ref={searchInputRef}
             type="text"
             className="files-tab-search-input"
-            placeholder="Find a file  ⌘P"
+            placeholder={keyText('Find a file  ⌘P')}
             aria-label="Find a file"
             value={query}
             onChange={(e) => runSearch(e.target.value)}

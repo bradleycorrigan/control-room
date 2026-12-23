@@ -1,5 +1,6 @@
 // Page checks: chat.
 
+import { fileManager } from '../../lib/platform'
 import { api, wait, click, key, typeText, until, byText, $, $$, type Section } from './helpers'
 import type { Harness } from './harness'
 
@@ -43,11 +44,22 @@ export function chatView(h: Harness): Section {
           const box = scroller?.getBoundingClientRect().top ?? 0
           if (scroller && reading)
             scroller.scrollTop = reading.getBoundingClientRect().top - box + scroller.scrollTop + 2
+          // The browser picks what to hold still, and holds it, as it draws. A
+          // busy background window can take longer than a fixed wait to draw.
+          const drawn = (): Promise<void> =>
+            Promise.race([
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r()))
+              ),
+              wait(3000)
+            ])
+          await drawn()
           await wait(100)
           const before = reading?.getBoundingClientRect().top ?? 0
           const spacer = document.createElement('div')
           spacer.style.height = '60px'
           above?.append(spacer)
+          await drawn()
           await wait(100)
           const after = reading?.getBoundingClientRect().top ?? 0
           spacer.remove()
@@ -1010,8 +1022,8 @@ export function chatView(h: Harness): Section {
             (b) => b.textContent
           )
           await check(
-            'a path that exists in a reply gets Reveal in Finder and Open',
-            labels.join('|') === 'Reveal in Finder|Open',
+            'a path that exists in a reply gets Show in Finder and Open',
+            labels.join('|') === `Show in ${fileManager}|Open`,
             `sent ${sent}; chat ends "${($('.cr-chat-scroll')?.textContent ?? '').slice(-200)}"; labels ${JSON.stringify(labels)}; replies ${count} to ${$$('[data-chat-claude]').length}; last "${reply()?.textContent?.slice(0, 120)}"; code parents ${JSON.stringify([...(reply()?.querySelectorAll('code') ?? [])].map((c) => c.parentElement?.className))}`
           )
           await check(
@@ -1026,13 +1038,13 @@ export function chatView(h: Harness): Section {
             Boolean(actions) && getComputedStyle(actions!).opacity === '0',
             `opacity ${actions ? getComputedStyle(actions).opacity : 'none'}`
           )
-          await click(byText('.md-path-action', 'Reveal in Finder'))
+          await click(byText('.md-path-action', `Show in ${fileManager}`))
           await wait(300)
           const after = await api.invoke<{
             last: { action: string; path: string } | null
           }>('dev:path-actions')
           await check(
-            'Reveal in Finder asks main to reveal that path',
+            'Show in Finder asks main to reveal that path',
             after.last?.action === 'reveal' && after.last.path === real,
             JSON.stringify(after.last)
           )

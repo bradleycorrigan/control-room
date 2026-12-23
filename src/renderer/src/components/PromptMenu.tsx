@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PromptEntry } from '../../../main/store/types'
@@ -116,7 +117,7 @@ export function PromptMenu({
                   close()
                   const ok = await confirm({
                     title: `Delete ${s.name}?`,
-                    body: 'This snippet is removed from this Mac. Nothing else changes.',
+                    body: `This snippet is removed from ${computer}. Nothing else changes.`,
                     confirmLabel: 'Delete snippet',
                     danger: true
                   })

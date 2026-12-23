@@ -1,3 +1,4 @@
+import { computer } from '../lib/platform'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   checkSetupTools,
@@ -94,7 +95,7 @@ export default function HealthSection({
             : known
               ? known.installed
                 ? known.name
-                : `${known.name} isn’t on this Mac`
+                : `${known.name} isn’t on ${computer}`
               : chosen,
         fix: ok ? undefined : { label: 'Choose editor', run: () => onOpenSection('editor') }
       })

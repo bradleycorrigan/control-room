@@ -1,3 +1,5 @@
+import { isModClick } from '../../keyboard'
+import { keyText } from '../../lib/platform'
 import { age } from '../../lib/format-time'
 import { useEffect, useState } from 'react'
 import {
@@ -427,14 +429,14 @@ export function useTicketPullRequests(
   }
   return { rows, own, ownRecordId, jiraError }
 }
-export const OPEN_IN_JIRA_TIP = 'Open in Jira (⌘-click to copy the link)'
+export const OPEN_IN_JIRA_TIP = keyText('Open in Jira (⌘-click to copy the link)')
 /** Opens a ticket in Jira; ⌘-click copies its link instead, with the usual toast. */
 export function openInJira(
   e: React.MouseEvent,
   url: string,
   copy: (text: string, what: string) => void
 ): void {
-  if (e.metaKey) copy(url, 'the link')
+  if (isModClick(e)) copy(url, 'the link')
   else void openExternal(url)
 }
 export const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/

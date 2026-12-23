@@ -129,6 +129,21 @@ export function spawnStream(
 }
 
 /**
+ * Starts a desktop app and leaves it running: resolves once it has started, or
+ * fails to. `run()` would wait for the app to close, then stop it at the time limit.
+ */
+export function launch(file: string, args: string[]): Promise<{ code: number; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(file, args, { env: ENV, shell: false, detached: true, stdio: 'ignore' })
+    child.once('error', (err) => resolve({ code: 1, stderr: err.message }))
+    child.once('spawn', () => {
+      child.unref()
+      resolve({ code: 0, stderr: '' })
+    })
+  })
+}
+
+/**
  * Every tmux invocation goes through here. `-u` tells tmux the client is
  * UTF-8 capable regardless of the environment, which stops it sanitizing the
  * 0x1f field separator out of `-F` format output (see the ENV note above).

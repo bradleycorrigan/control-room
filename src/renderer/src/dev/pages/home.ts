@@ -1282,13 +1282,21 @@ export function homeLayouts(h: Harness): Section {
           lineEl(1)?.hasAttribute('data-selected') === true &&
             !lineEl(0)?.hasAttribute('data-selected')
         )
+        const ticked = lineEl(1)?.querySelector('[data-term-text]')?.textContent
         await key('x')
         await check(
-          'x ticks the selected line',
-          await until(
-            () => $$('[data-term-line] .term-marker')[1]?.textContent?.trim() === '[x]',
-            1500
-          )
+          'x ticks the selected line, which moves below the open ones and stays selected',
+          await until(() => {
+            const last = $$('[data-term-line]').at(-1)
+            return (
+              last?.querySelector('.term-marker')?.textContent?.trim() === '[x]' &&
+              last.querySelector('[data-term-text]')?.textContent === ticked &&
+              last.hasAttribute('data-selected')
+            )
+          }, 1500),
+          $$('[data-term-line]')
+            .map((l) => l.textContent)
+            .join(' | ')
         )
         await check(
           'the tick is saved to the day',
@@ -1303,7 +1311,7 @@ export function homeLayouts(h: Harness): Section {
           await until(() => Boolean($('[data-term-line] [data-day-input="edit"]')), 1500)
         )
         await key('Escape')
-        await click(lineEl(2))
+        await click(lineEl(1))
         await key('d')
         await check(
           'd deletes the selected line',
@@ -1398,6 +1406,31 @@ export function homeLayouts(h: Harness): Section {
               cs?.backgroundColor === 'rgba(0, 0, 0, 0)',
             `${cs?.borderTopWidth} ${cs?.backgroundColor}`
           )
+          // The look changes the face and the layout moves things about. The day
+          // itself (its title, its size, what's under it) is the same in all four.
+          const seen: string[] = []
+          for (const homeLayout of ['document', 'grid'] as const)
+            for (const homeLook of ['standard', 'terminal'] as const) {
+              await api.invoke('settings:set', { homeLayout, homeLook })
+              await wait(500)
+              const title = $('.day-title')
+              const ts = title ? getComputedStyle(title) : null
+              seen.push(
+                [
+                  title?.textContent,
+                  ts?.fontSize,
+                  ts?.lineHeight,
+                  $('.day-subline') ? 'line under it' : 'no line under it'
+                ].join(', ')
+              )
+            }
+          await check(
+            'the day’s title is the same words and size in every layout and look',
+            new Set(seen).size === 1 && seen[0].includes('36px'),
+            seen.join(' | ')
+          )
+          await api.invoke('settings:set', { homeLayout: 'grid', homeLook: 'terminal' })
+          await wait(300)
         }
         await api.invoke('settings:set', { homeLook: 'standard' })
         await wait(300)

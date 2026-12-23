@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
@@ -225,20 +226,26 @@ export default function AppShell({
           onClick={onOpenPalette}
           title={
             fold >= 1
-              ? 'Search sessions, projects, commands… (⌘K)'
+              ? keyText('Search sessions, projects, commands… (⌘K)')
               : 'Search sessions, projects, commands…'
           }
           aria-label="Search sessions, projects, commands…"
         >
           <Icon name="Search" size={14} />
           <span className="app-titlebar-search-text">Search</span>
-          <kbd className="app-titlebar-search-kbd">⌘K</kbd>
+          <kbd className="app-titlebar-search-kbd">{keyText('⌘K')}</kbd>
         </button>
 
         {/* The one accent control on the bar: what waits on you. On Home, where
             the chief is docked, it folds and opens that column; elsewhere it
             opens the chief. */}
-        <Tooltip label={need > 0 ? `${chiefWaiting} ${chiefWaiting === 1 ? 'needs' : 'need'} you` : 'Nothing needs you'}>
+        <Tooltip
+          label={
+            need > 0
+              ? `${chiefWaiting} ${chiefWaiting === 1 ? 'needs' : 'need'} you`
+              : 'Nothing needs you'
+          }
+        >
           <button
             type="button"
             className={`app-titlebar-need app-titlebar-no-drag${need > 0 ? ' app-titlebar-need--on' : ''}`}

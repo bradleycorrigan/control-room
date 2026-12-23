@@ -1,3 +1,4 @@
+import { keyText } from '../lib/platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import MarkdownText from './MarkdownText'
 import type { PushToast } from '../state/useToasts'
@@ -152,7 +153,7 @@ function NoteEditorBody({
           className="cr-textarea project-note-input"
           aria-label={ariaLabel}
           value={value}
-          placeholder="Write in Markdown. Click away or press ⌘S to save."
+          placeholder={keyText('Write in Markdown. Click away or press ⌘S to save.')}
           onChange={(e) => setValue(e.target.value)}
           onBlur={() => {
             void save().then(() => setEditing(false))

@@ -31,7 +31,8 @@ import {
   runEveryActionHasHandler,
   runNoBareZIndex,
   runDropsKeepCopies,
-  runNoEmDashCopy
+  runNoEmDashCopy,
+  runOnePlatformFile
 } from './gate-checks.mjs'
 // Tests get a tmux server of their own (see scripts/test-tmux.ts for why).
 // One test tmux server per checkout, so parallel gates in different
@@ -68,10 +69,16 @@ function endOrphanShells(checkout) {
   const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).stdout ?? ''
   const orphans = new Set()
   const parents = new Set()
+  // Linux hands orphans to the user's own systemd rather than to process 1.
+  const adopters = new Set(['1'])
+  for (const line of ps.split('\n')) {
+    const [pid, , comm] = line.trim().split(/\s+/)
+    if (comm === 'systemd') adopters.add(pid)
+  }
   for (const line of ps.split('\n')) {
     const [pid, ppid, comm] = line.trim().split(/\s+/)
     if (ppid) parents.add(ppid)
-    if (ppid === '1' && /zsh$/.test(comm ?? '')) orphans.add(pid)
+    if (adopters.has(ppid) && /(zsh|bash)$/.test(comm ?? '')) orphans.add(pid)
   }
   if (orphans.size === 0) return
   // A shell still running this checkout's fake Claude kept it (and the shell)
@@ -89,7 +96,8 @@ function endOrphanShells(checkout) {
     }
   }
   const lsof =
-    spawnSync('lsof', ['-a', '-d', 'cwd', '-c', 'zsh', '-Fpn'], { encoding: 'utf8' }).stdout ?? ''
+    spawnSync('lsof', ['-a', '-d', 'cwd', '-c', '/^(zsh|bash)$/', '-Fpn'], { encoding: 'utf8' })
+      .stdout ?? ''
   let pid = ''
   for (const line of lsof.split('\n')) {
     if (line.startsWith('p')) pid = line.slice(1)
@@ -298,6 +306,7 @@ const STATIC_STEPS = [
   'no-bare-z-index',
   'drops-keep-copies',
   'no-em-dash-copy',
+  'one-platform-file',
   ...VERIFY_SCRIPTS.map((name) => `verify: ${name}`)
 ]
 for (const step of STATIC_STEPS) console.log(`gate: ${step}...`)
@@ -316,6 +325,7 @@ const staticRuns = [
   runNoBareZIndex(root),
   runDropsKeepCopies(root),
   runNoEmDashCopy(root),
+  runOnePlatformFile(root),
   ...VERIFY_SCRIPTS.map((name) =>
     runAsync(`verify: ${name}`, 'npx', ['tsx', `scripts/${name}.ts`], { tail: 20 })
   )
@@ -609,7 +619,7 @@ try {
       // A timeout kills npm but not the Electron it started; left running, that
       // instance holds the fixture profile and the next run can't start.
       if (res.error || res.signal) {
-        spawnSync('pkill', ['-f', join(root, 'node_modules', 'electron', 'dist', 'Electron.app')])
+        spawnSync('pkill', ['-f', join(root, 'node_modules', 'electron', 'dist')])
       }
       const text = (res.stdout || '') + (res.stderr || '')
       // The message sits in a JSON log line: read up to its closing quote,

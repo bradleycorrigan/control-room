@@ -233,11 +233,15 @@ let drafting = false
 /** Asks the model for wording for every proposal still in template words. One call; the templates stand when it fails. */
 async function draftTemplates(): Promise<void> {
   if (drafting) return
-  const todo = list().filter(
-    (p) => p.drafted === 'template' && isLive(p) && p.action !== 'merge' && p.action !== 'clean-up'
-  )
+  const undrafted = (): Proposal[] =>
+    list().filter(
+      (p) =>
+        p.drafted === 'template' && isLive(p) && p.action !== 'merge' && p.action !== 'clean-up'
+    )
+  const todo = undrafted()
   if (todo.length === 0) return
   drafting = true
+  let more = false
   try {
     const bin = await haikuBin()
     if (!bin) return
@@ -285,11 +289,14 @@ async function draftTemplates(): Promise<void> {
       return { ...p, payload: d.payload, reason: d.reason || p.reason, drafted: 'model' as const }
     })
     save(next)
+    // One that came in while the model was writing wasn't asked about: ask again.
+    more = undrafted().some((p) => !entries.some((e) => e.id === p.id))
   } catch (err) {
     log.warn('chief proposals: drafting failed', { error: String(err) })
   } finally {
     drafting = false
   }
+  if (more) await draftTemplates()
 }
 
 // ---- the brief --------------------------------------------------------------

@@ -332,7 +332,7 @@ check(
     ticks[ticks.length - 1]!.label === 'now' &&
       ticks
         .slice(0, -1)
-        .every((t) => /^\d\d:\d\d$/.test(t.label) && t.fraction > 0 && t.fraction < 1) &&
+        .every((t) => /^\d\d:\d\d( [AP]M)?$/.test(t.label) && t.fraction > 0 && t.fraction < 1) &&
       ticks.length >= 4 &&
       ticks.length <= 5,
     ticks.map((t) => t.label).join(' ')

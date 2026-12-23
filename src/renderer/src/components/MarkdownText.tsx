@@ -1,3 +1,4 @@
+import { fileManager } from '../lib/platform'
 import { useContext, useEffect, useState } from 'react'
 import CopyButton from './CopyButton'
 import { openExternal, openPath, pathExists, revealPath } from '../api'
@@ -359,7 +360,7 @@ function InlineCode({ text }: { text: string }): React.JSX.Element {
       {exists && (
         <span className="md-path-actions">
           <button type="button" className="md-path-action" onClick={() => void revealPath(path)}>
-            Reveal in Finder
+            Show in {fileManager}
           </button>
           <button type="button" className="md-path-action" onClick={() => void openPath(path)}>
             Open

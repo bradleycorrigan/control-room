@@ -1,3 +1,4 @@
+import { keyText, computer, isMac } from '../lib/platform'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   copyText,
@@ -113,7 +114,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     id: 'containers',
     label: 'Dev containers',
     icon: 'Container',
-    blurb: 'Run agents inside a dev container instead of on this Mac.'
+    blurb: `Run agents inside a dev container instead of on ${computer}.`
   },
   {
     id: 'appearance',
@@ -131,7 +132,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: IconName; blurb: str
     id: 'health',
     label: 'Health',
     icon: 'HeartPulse',
-    blurb: 'What Control Room needs, and whether this Mac has it.'
+    blurb: `What Control Room needs, and whether ${computer} has it.`
   }
 ]
 
@@ -603,7 +604,7 @@ export default function SettingsScreen({
                             onClick={async () => {
                               const ok = await confirm({
                                 title: `Delete ${e.name}?`,
-                                body: `This ${noun} is removed from this Mac. Nothing else changes.`,
+                                body: `This ${noun} is removed from ${computer}. Nothing else changes.`,
                                 confirmLabel: `Delete ${noun}`,
                                 danger: true
                               })
@@ -699,7 +700,9 @@ export default function SettingsScreen({
                 <Card className="settings-group">
                   <Item
                     label="Interface size"
-                    note="Everything in the window, the terminal too. ⌘+ and ⌘− change it as well."
+                    note={keyText(
+                      'Everything in the window, the terminal too. ⌘+ and ⌘− change it as well.'
+                    )}
                   >
                     <SegmentedControl
                       value={nearestUiSize(settings.uiZoom ?? 1)}
@@ -770,7 +773,9 @@ export default function SettingsScreen({
                   <Item
                     as="label"
                     label="Mark your messages"
-                    note="A strip over the terminal shows the message of yours you're reading, the scrollbar marks each one, and ⌥↑ ⌥↓ jump between them."
+                    note={keyText(
+                      "A strip over the terminal shows the message of yours you're reading, the scrollbar marks each one, and ⌥↑ ⌥↓ jump between them."
+                    )}
                   >
                     <Switch
                       aria-label="Mark your messages"
@@ -912,7 +917,7 @@ export default function SettingsScreen({
                   note={
                     theme.themeFollowsSystem
                       ? 'Using a configured dark theme in dark mode and a light theme in light mode.'
-                      : 'Switch between a dark and a light theme when macOS does.'
+                      : `Switch between a dark and a light theme when ${isMac ? 'macOS' : 'your desktop'} does.`
                   }
                 >
                   <Switch
@@ -1114,7 +1119,7 @@ export default function SettingsScreen({
                 <div className="settings-item settings-item--prose">
                   <p className="settings-hooks-detail" data-settings-container-hooks>
                     Hooks are optional. Without them, statuses still update, from a check every 30
-                    seconds. Agents in a dev container that shares this Mac&rsquo;s ~/.claude get
+                    seconds. Agents in a dev container that shares {computer}&rsquo;s ~/.claude get
                     the hooks from here too. For a container with its own ~/.claude, copy the dev
                     container hooks into its settings.json.
                   </p>

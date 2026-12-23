@@ -1,5 +1,6 @@
 // Page checks: palette.
 
+import { keyName } from '../../lib/platform'
 import {
   wait,
   input,
@@ -262,7 +263,7 @@ export function paletteAndTitleBar(h: Harness): Section {
           'a command shows its shortcut as key chips on the right',
           JSON.stringify(
             [...(item?.querySelectorAll('.command-palette-key') ?? [])].map((k) => k.textContent)
-          ) === '["⌘","N"]'
+          ) === JSON.stringify([keyName('⌘'), 'N'])
         )
       }
       await typeText('sess')
