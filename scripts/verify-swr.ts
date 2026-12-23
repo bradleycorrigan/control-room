@@ -22,7 +22,8 @@ async function main(): Promise<void> {
   check('an ask after it finished fetches again', calls === 2, `calls ${calls}`)
 
   calls = 0
-  const swr = new Swr<number>('t', 20, 1000)
+  // Fresh for long enough that a busy machine can't age it between two lines.
+  const swr = new Swr<number>('t', 300, 5000)
   const first = await swr.get('x', slow)
   const fresh = await swr.get('x', slow)
   check(
@@ -30,7 +31,7 @@ async function main(): Promise<void> {
     first === 1 && fresh === 1 && calls === 1,
     `calls ${calls}`
   )
-  await sleep(40)
+  await sleep(350)
   let refreshed: number | null = null
   const stale = await swr.get('x', slow, (v) => (refreshed = v))
   check('an old answer comes back at once', stale === 1, `got ${stale}`)

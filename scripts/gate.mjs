@@ -353,6 +353,7 @@ const PAGE_SHARDS = [
     'Chat view',
     'Chat dropped image',
     'Saved messages',
+    'Unsent messages',
     'Message search',
     'Command palette search',
     'Command palette and title bar',

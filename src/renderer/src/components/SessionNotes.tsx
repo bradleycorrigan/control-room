@@ -33,7 +33,7 @@ export default function SessionNotes({
     const hit = resolveNoteLink(target, sessions)
     if (hit?.kind === 'ticket' && onOpenTicket) onOpenTicket(hit.key)
     else if (hit?.kind === 'session' && onOpenSession) onOpenSession(hit.liveKey)
-    else if (hit?.kind === 'ticket') pushToast(`Cannot open ${hit.key} here.`)
+    else if (hit?.kind === 'ticket') pushToast(`Couldn’t open ${hit.key} here.`)
     else pushToast(`No session called "${target}".`)
   }
   const openSession = onOpenSession ?? ((): void => undefined)

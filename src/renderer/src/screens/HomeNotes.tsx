@@ -86,7 +86,7 @@ export default function HomeNotes({
       const reply = await askChief(question)
       text = reply?.text ?? 'The chief had no answer.'
     } catch {
-      text = 'Could not reach the chief.'
+      text = 'Couldn’t reach the chief.'
     }
     setAnswers((cur) => cur.map((a) => (a.id === id ? { ...a, text } : a)))
   }

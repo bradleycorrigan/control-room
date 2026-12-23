@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import { getLastReply } from '../api'
 import { getShipInfo, type ShipInfo } from '../api-sessions'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { splitByRanges } from '../lib/paletteMatch'
 import { statusWord } from '../lib/statusWords'
 import type { PaletteItem, PaletteTicket } from './commandPaletteTypes'
@@ -102,9 +102,7 @@ export default function PalettePreview({
           <StatusDot status={session.status} size={8} read />
           <span>{statusWord(session.status)}</span>
           {session.activityAt != null && (
-            <span className="command-palette-preview-faint">
-              · {relativeTime(session.activityAt)}
-            </span>
+            <span className="command-palette-preview-faint">· {age(session.activityAt)}</span>
           )}
         </div>
         <div className="command-palette-preview-title">{item.label}</div>

@@ -1,3 +1,4 @@
+import { age } from '../lib/format-time'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, KeyChips, Modal, StatusDot } from '../components/primitives'
 import { SidebarPortal } from '../components/SidebarSlot'
@@ -8,7 +9,7 @@ import type { ReviewQueue, ReviewGroup } from '../state/useReviewQueue'
 import { listProjects } from '../api'
 import { dayKey } from '../../../main/days'
 import { primaryLabel, type Proposal } from '../../../main/engine/proposals'
-import { QUEUE_DOT, queueAge, type QueueRow } from '../lib/queueRows'
+import { QUEUE_DOT, type QueueRow } from '../lib/queueRows'
 import { clock } from '../lib/lanes'
 import { keysFree } from '../lib/keysFree'
 import { ProposalMessage } from './ChiefProposals'
@@ -95,7 +96,7 @@ function Row({
             ? clock(row.at)
             : row.snoozedUntil
               ? `until ${clock(row.snoozedUntil)}`
-              : queueAge(row.at, now)}
+              : age(row.at, now)}
       </span>
     </div>
   )

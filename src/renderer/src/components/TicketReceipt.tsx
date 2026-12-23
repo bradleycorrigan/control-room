@@ -4,7 +4,7 @@ import { StatusGlyph } from '../screens/backlogGlyphs'
 import { assignJiraIssue, setJiraSprint } from '../api'
 import { useChiefUi } from '../state/useChief'
 import { refreshChiefKnown, useChiefKnown } from '../state/useChiefKnown'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 
 export interface MadeTicket {
   key: string
@@ -62,7 +62,7 @@ export default function TicketReceipt({
           {made.length === 1 ? '1 ticket made' : `${made.length} tickets made`}
           {project ? ` in ${project}` : ''}
         </h3>
-        {at && <span className="cr-receipt-when">{relativeTime(Date.parse(at))}</span>}
+        {at && <span className="cr-receipt-when">{age(Date.parse(at))}</span>}
       </div>
       {rows.map((r) => (
         <div key={r.key} className="cr-receipt-row" data-receipt-row={r.key}>

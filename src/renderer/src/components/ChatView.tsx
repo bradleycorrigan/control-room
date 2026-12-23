@@ -30,6 +30,7 @@ import CopyButton from './CopyButton'
 import SaveStar from './SaveStar'
 import SavedStrip from './SavedStrip'
 import { scrollToEntry, takeJump } from '../state/savedMessages'
+import UnsentMessages from './UnsentMessages'
 import AttachmentChips from './AttachmentChips'
 import { useAttachments } from './useAttachments'
 import ChiefText from './ChiefText'
@@ -361,7 +362,7 @@ export default function ChatView({
     return window.api.on('prompts:changed', (p) => setPrompts(p as PendingPrompt[]))
   }, [])
 
-  // "Open in session" from Saved messages: once this session's messages are
+  // "Open chat" from a saved message: once this session's messages are
   // on screen, scroll to the one asked for.
   const loadedEntries = entries !== undefined && entries !== null
   useEffect(() => {
@@ -642,6 +643,7 @@ export default function ChatView({
               }}
             />
           ))}
+          {files && <UnsentMessages sessionId={files.sessionId} />}
           {after}
           {mine.map((p) => (
             <PromptCard key={p.id} prompt={p} />
@@ -1377,9 +1379,9 @@ function OutgoingMessage({
       {m.state === 'failed' && (
         <span className="cr-chat-outgoing-note cr-chat-outgoing-note--failed" role="alert">
           <Icon name="CircleAlert" size={14} />
-          <span title={m.error ?? undefined}>Didn’t send</span>
+          <span title={m.error ?? undefined}>Not sent</span>
           <button type="button" className="cr-chat-outgoing-retry" onClick={onRetry}>
-            Retry
+            Try again
           </button>
         </span>
       )}

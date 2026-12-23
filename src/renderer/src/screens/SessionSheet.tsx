@@ -6,8 +6,9 @@ import { getShipInfo, pushSessionBranch } from '../api-sessions'
 import { useDismissible } from '../keyboard'
 import { shipSessionFiles } from '../lib/shipSession'
 import { relativeTime } from '../lib/format-time'
+import { tidyMessage } from '../lib/tidyMessage'
 import { ClaudeMessage } from '../components/ChatView'
-import { Button, Icon, StatusDot } from '../components/primitives'
+import { Button, Icon, KeyChips, StatusDot } from '../components/primitives'
 import { useProjectBranches } from '../state/useProjectBranches'
 import type { PushToast } from '../state/useToasts'
 import GitTab from './tabs/GitTab'
@@ -22,10 +23,10 @@ interface Entry {
 
 /** The words that name the state, as the chief's card does. */
 function stateWord(status: string): string {
-  if (status === 'working') return 'working'
-  if (status === 'waiting') return 'asks a question'
-  if (status === 'errored') return 'failed'
-  return 'finished'
+  if (status === 'working') return 'Working'
+  if (status === 'waiting') return 'Needs an answer'
+  if (status === 'errored') return 'Errored'
+  return 'Your turn'
 }
 
 /**
@@ -139,7 +140,7 @@ export default function SessionSheet({
 
   const fail = (what: string, error?: string): void => {
     setBusy(null)
-    setStatus(`Failed: ${error ?? what}`)
+    setStatus(tidyMessage(error ?? what))
   }
   const done = (): void => {
     setBusy(null)
@@ -152,20 +153,20 @@ export default function SessionSheet({
     setStatus('Shipping…')
     if (prOpen) {
       const r = await pushSessionBranch(record.id)
-      return r.ok ? done() : fail('the push did not go through', r.error)
+      return r.ok ? done() : fail('Couldn’t push', r.error)
     }
     const st = await getGitStatus(record.projectId, record.id).catch(() => null)
     const split = st ? splitReviewFiles(st.files) : null
     const files = split ? [...split.changes, ...split.fresh].map((f) => f.path) : []
     const r = await shipSessionFiles(record.id, files, record.title)
     if (r.ok) return done()
-    fail('the ship did not go through', r.error)
+    fail('Couldn’t ship it', r.error)
   }
   const aside = async (): Promise<void> => {
     setBusy('aside')
     const when = new Date().toLocaleString()
     const r = await putAside(record.projectId, `${record.branch} · ${when}`, record.id)
-    return r.ok ? done() : fail('could not put it aside', r.error)
+    return r.ok ? done() : fail('Couldn’t put it aside', r.error)
   }
   const reply = async (): Promise<void> => {
     const text = draft.trim()
@@ -177,13 +178,13 @@ export default function SessionSheet({
       record.id,
       text
     )
-    if (!d || d.state === 'failed') return fail('the reply was not delivered', d?.reason)
+    if (!d || d.state === 'failed') return fail('Couldn’t send the reply', d?.reason)
     setDraft('')
     done()
   }
   const openEditor = async (): Promise<void> => {
     const r = await openSessionInIde(record.id)
-    if (!r.ok) pushToast(r.error ?? 'Could not open the editor.', { tone: 'error' })
+    if (!r.ok) pushToast(r.error ?? 'Couldn’t open the editor.', { tone: 'error' })
   }
 
   return (
@@ -199,14 +200,15 @@ export default function SessionSheet({
         {/* The dot says what the word says: a session up for review is finished,
             even when its pane has gone (stopped), so no in-progress spinner. */}
         <StatusDot
-          status={stateWord(session.status) === 'finished' ? 'done' : session.status}
+          status={stateWord(session.status) === 'Your turn' ? 'done' : session.status}
           size={8}
           aria-label={stateWord(session.status)}
         />
         <b className="session-sheet-title">{record.title}</b>
-        <span className="session-sheet-muted">
-          {stateWord(session.status)} · {projectName}
+        <span className="session-sheet-word" data-status={session.status}>
+          {stateWord(session.status)}
         </span>
+        <span className="session-sheet-muted">{projectName}</span>
         <span className="session-sheet-grow" />
         <Button
           variant="ghost"
@@ -231,7 +233,7 @@ export default function SessionSheet({
       </header>
       <div className="session-sheet-body">
         <section className="session-sheet-said" aria-label={`${record.title} said`}>
-          <div className="session-sheet-cap">{record.title} said</div>
+          <div className="session-sheet-cap">Last message</div>
           <div className="session-sheet-said-body" data-sheet-said>
             {said?.text ? (
               <ClaudeMessage
@@ -247,8 +249,8 @@ export default function SessionSheet({
             )}
             {asked?.text && (
               <div className="session-sheet-earlier">
-                Earlier · you asked “{asked.text.split('\n')[0].slice(0, 80)}”
-                {asked.at ? ` · ${relativeTime(Date.parse(asked.at))}` : ''}
+                You asked: “{asked.text.split('\n')[0].slice(0, 80)}”
+                {asked.at ? `, ${relativeTime(Date.parse(asked.at))}` : ''}
               </div>
             )}
           </div>
@@ -256,7 +258,7 @@ export default function SessionSheet({
             <textarea
               className="session-sheet-reply-box"
               aria-label={`Reply to ${record.title}`}
-              placeholder={`Reply to ${record.title}…`}
+              placeholder="Reply"
               rows={2}
               value={draft}
               data-sheet-reply
@@ -268,6 +270,7 @@ export default function SessionSheet({
                 }
               }}
             />
+            <KeyChips keys="⏎" className="session-sheet-reply-key" />
           </div>
         </section>
         <section className="session-sheet-changes" aria-label="Changes">
@@ -275,7 +278,7 @@ export default function SessionSheet({
             <b>Changes</b>
             <span className="session-sheet-muted">
               {record.branch} → {mainName}
-              {stat ? ` · ${stat.files} file${stat.files === 1 ? '' : 's'}` : ''}
+              {stat ? `, ${stat.files} file${stat.files === 1 ? '' : 's'}` : ''}
               {stat && (stat.added || stat.removed) ? (
                 <>
                   , <span className="session-sheet-add">+{stat.added}</span>{' '}
@@ -330,7 +333,7 @@ export default function SessionSheet({
             </Button>
             <span className="session-sheet-grow" />
             <span className="session-sheet-muted" data-sheet-status role="status">
-              {status ?? 'Press Enter in the reply box to send'}
+              {status}
             </span>
           </div>
         </section>

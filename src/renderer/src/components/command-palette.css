@@ -451,11 +451,10 @@
 .command-palette-preview-cap {
   display: block;
   margin-bottom: var(--space-4);
-  color: var(--text-faint);
-  font-size: var(--text-meta-size);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text);
 }
 
 .command-palette-preview-commits {

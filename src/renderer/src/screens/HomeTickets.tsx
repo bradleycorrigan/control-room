@@ -3,7 +3,7 @@ import '../components/session-card.css'
 import { loadTicketPullRequests, openExternal, type JiraIssue } from '../api'
 import { Icon, IconButton, StatusDot } from '../components/primitives'
 import { STATUS_WORDS } from '../components/primitives/Badge'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { PriorityGlyph, StatusGlyph } from './backlogGlyphs'
 import {
   pickHomeTickets,
@@ -132,7 +132,7 @@ export default function HomeTickets({
                     </span>
                   )}
                   <span className="cr-ticket-card-time">
-                    {issue.updated ? relativeTime(Date.parse(issue.updated)) : ''}
+                    {issue.updated ? age(Date.parse(issue.updated)) : ''}
                   </span>
                 </span>
               </button>

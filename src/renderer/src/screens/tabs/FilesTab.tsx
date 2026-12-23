@@ -228,7 +228,7 @@ export default function FilesTab({ projectId, sessionId, onCommit }: Props): Rea
       })
       .catch(() => {
         if (cancelled) return
-        setTreeError('Could not load the file tree.')
+        setTreeError('Couldn’t load the file tree.')
         setEntries([])
       })
       .finally(() => {
@@ -264,7 +264,7 @@ export default function FilesTab({ projectId, sessionId, onCommit }: Props): Rea
         .catch(() => {
           setContent('')
           setSavedContent('')
-          setContentError('Could not read this file.')
+          setContentError('Couldn’t read this file.')
         })
         .finally(() => setContentLoading(false))
     },

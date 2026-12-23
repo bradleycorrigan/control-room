@@ -99,6 +99,9 @@ function toPane(id: string | undefined): ProjectPane {
     : 'overview'
 }
 
+/** A worktree by its folder, not its whole path. */
+const folderName = (path: string): string => path.replace(/\/+$/, '').split('/').pop() ?? path
+
 export default function ProjectDetail({
   project,
   sessions,
@@ -448,10 +451,10 @@ function OverviewTab({
         onSessionsChanged()
         listSessionRecordsForProject(project.id).then(setRecords)
       } else {
-        pushToast(result.error ?? 'Could not start the session.')
+        pushToast(result.error ?? 'Couldn’t start the session.')
       }
     } catch {
-      pushToast('Could not start the session.')
+      pushToast('Couldn’t start the session.')
     } finally {
       setBusy(false)
     }
@@ -466,13 +469,13 @@ function OverviewTab({
     try {
       const record = await adoptWorktree(project.id, path)
       if (!record) {
-        pushToast(`Could not adopt worktree at ${path}.`)
+        pushToast(`Couldn’t adopt ${folderName(path)}`)
         return
       }
       refreshWorktrees()
       onSessionsChanged()
     } catch {
-      pushToast(`Could not adopt worktree at ${path}.`)
+      pushToast(`Couldn’t adopt ${folderName(path)}`)
     }
   }
 
@@ -497,10 +500,10 @@ function OverviewTab({
   const handleResume = async (record: SessionRecord): Promise<void> => {
     const result = await resumeSession(record.id).catch(() => null)
     if (!result?.ok) {
-      pushToast(result?.error ?? `Could not resume ${record.title}.`)
+      pushToast(result?.error ?? `Couldn’t resume ${record.title}.`)
       return
     }
-    pushToast(`${record.title} resumed.`)
+    pushToast(`Resumed: ${record.title}`)
     refreshWorktrees()
     refreshRecords()
     onSessionsChanged()
@@ -522,12 +525,12 @@ function OverviewTab({
     if (!confirmed) return
     try {
       const res = await removeWorktree(project.id, path)
-      if (!res.ok) pushToast(res.error ?? `Could not remove worktree at ${path}.`)
+      if (!res.ok) pushToast(res.error ?? `Couldn’t remove ${folderName(path)}`)
       refreshWorktrees()
       refreshRecords()
       onSessionsChanged()
     } catch {
-      pushToast(`Could not remove worktree at ${path}.`)
+      pushToast(`Couldn’t remove ${folderName(path)}`)
     }
   }
 
@@ -552,7 +555,7 @@ function OverviewTab({
     try {
       const res = await wrapUpWorktree(project.id, path, lost > 0)
       if (!res.ok) {
-        pushToast(res.error ?? `Could not wrap up the worktree at ${path}.`)
+        pushToast(res.error ?? `Couldn’t wrap up ${folderName(path)}`)
         return
       }
       pushToast(
@@ -564,7 +567,7 @@ function OverviewTab({
       refreshRecords()
       onSessionsChanged()
     } catch {
-      pushToast(`Could not wrap up the worktree at ${path}.`)
+      pushToast(`Couldn’t wrap up ${folderName(path)}`)
     }
   }
 
@@ -606,7 +609,7 @@ function OverviewTab({
           void navigator.clipboard
             .writeText(project.repoPath)
             .then(() => pushToast('Copied'))
-            .catch(() => pushToast('Could not copy the path'))
+            .catch(() => pushToast('Couldn’t copy the path'))
         }}
         onReveal={() => {
           void revealProjectInFinder(project.id).then((error) => {
@@ -615,7 +618,7 @@ function OverviewTab({
         }}
         onOpenInEditor={() => {
           void openProjectInIde(project.id).then((r) => {
-            if (!r.ok) pushToast(r.error ?? 'Could not open the editor.')
+            if (!r.ok) pushToast(r.error ?? 'Couldn’t open the editor.')
           })
         }}
       />

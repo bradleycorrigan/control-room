@@ -211,7 +211,7 @@ async function runShip(p: Proposal): Promise<Done> {
 /** A merge that stopped part way: what landed, and what did not and why. */
 function mergeStopped(done: ProposalPr[], why: string): Done {
   if (done.length > 0) markDay(dayKey(new Date()), { tick: done.map((d) => d.sessionId) })
-  const said = `${done.length > 0 ? `Merged ${done.map(prName).join(', ')}. ` : ''}Could not merge ${why}`
+  const said = `${done.length > 0 ? `Merged ${done.map(prName).join(', ')}. ` : ''}Couldn’t merge ${why}`
   note(said)
   return { ok: false, result: said, merged: done }
 }
@@ -257,7 +257,7 @@ async function runCleanUp(p: Proposal, hints: RunHints): Promise<Done> {
   const sent = { sentTo: p.title, sentPayload: p.payload }
   if (hints.cleanup?.declined) return { ok: false, result: hints.cleanup.declined, ...sent }
   const preview = await cleanupPreview(sid)
-  if (!preview.ok) return { ok: false, result: String(preview.error ?? 'Could not check it.') }
+  if (!preview.ok) return { ok: false, result: String(preview.error ?? 'Couldn’t check it.') }
   const unpushed = Number(preview.unpushed ?? 0)
   const choice = hints.cleanup?.choice ?? null
   // Remove anyway keeps the commits (a backup tag) and the changes (put aside).
@@ -274,7 +274,7 @@ async function runCleanUp(p: Proposal, hints: RunHints): Promise<Done> {
     const a = root
       ? await stashPut(root, 'Put aside before clean-up')
       : { ok: false, error: 'unknown checkout' }
-    if (!a.ok) return { ok: false, result: a.error ?? 'Could not put the changes aside.' }
+    if (!a.ok) return { ok: false, result: a.error ?? 'Couldn’t put the changes aside.' }
   }
   const opts = {
     discardChanges: choice === 'discard',

@@ -89,7 +89,7 @@ function ReplyBox({
       <Button type="submit" variant="filled" size="compact" disabled={!text.trim() || sending}>
         Send
       </Button>
-      {failed && <span className="cr-grid-reply-error">Could not send. Open the session.</span>}
+      {failed && <span className="cr-grid-reply-error">Couldn’t send. Open the session.</span>}
     </form>
   )
 }

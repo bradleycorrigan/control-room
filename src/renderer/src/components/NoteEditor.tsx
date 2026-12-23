@@ -87,7 +87,7 @@ function NoteEditorBody({
     }
     const res = await write(value)
     if (!res.ok) {
-      pushToast(res.error ?? 'Could not save the note.')
+      pushToast(res.error ?? 'Couldn’t save the note.')
       return false
     }
     setSavedValue(value)

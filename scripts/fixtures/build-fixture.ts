@@ -530,6 +530,21 @@ const sessions = [
       claudeSessionId: 'fixture-claude-archived'
     })
   ),
+  // deleted: its worktree and branch are gone, but Claude's record of the chat
+  // is still on disk, so a message saved from it can bring the chat back.
+  {
+    ...archived(
+      record({
+        id: 'fixture-rec-deleted',
+        title: 'Deleted session',
+        branch: 'fixture/deleted',
+        dirName: 'feature-deleted',
+        worktreePath: join(worktreeRoot, 'feature-deleted'),
+        claudeSessionId: 'fixture-claude-deleted'
+      })
+    ),
+    deletedAt: now - 2 * 60 * 60 * 1000
+  },
   // missing: registered, but the worktree directory was never created —
   // simulates `wtrm` running behind the app's back.
   // Two busy sessions in the other projects, so the Orbit map has slices to
@@ -1064,6 +1079,9 @@ function claudeSaidMore(sessionId: string, lines: string[]): void {
       .join('\n') + '\n'
   )
 }
+claudeSaid('fixture-claude-deleted', [
+  '## Done\n\nThe export reads from the **orders** model now. Run `npm test` before you merge.'
+])
 claudeSaidMore('fixture-idle', [
   '## Done\n\nRefunds now come through the subscription models, and the README says how. I added a helper for the amounts.'
 ])

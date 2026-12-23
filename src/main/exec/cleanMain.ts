@@ -141,7 +141,7 @@ export async function updateCleanMain(
     timeoutMs: 60_000
   })
   if (fetch.code !== 0) {
-    return { ok: false, error: fetch.stderr.trim().slice(0, 200) || 'Could not fetch from origin.' }
+    return { ok: false, error: fetch.stderr.trim().slice(0, 200) || 'Couldn’t fetch from origin.' }
   }
   const ref = `origin/${branch}`
   const listed = await listWorktrees(project.repoPath, { withCleanMain: true })
@@ -160,7 +160,7 @@ export async function updateCleanMain(
   const move = await run('git', ['-C', path, 'checkout', '--detach', ref])
   return move.code === 0
     ? { ok: true }
-    : { ok: false, error: move.stderr.trim().slice(0, 200) || 'Could not move to the latest.' }
+    : { ok: false, error: move.stderr.trim().slice(0, 200) || 'Couldn’t move to the latest.' }
 }
 
 export async function openCleanMain(

@@ -227,7 +227,7 @@ export function addArtifact(
   if (title.trim()) saved.names[url] = title.trim()
   writeSaved(saved)
   const artifact = listArtifacts().find((a) => a.url === url)
-  return artifact ? { ok: true, artifact } : { ok: false, error: 'Could not save the link.' }
+  return artifact ? { ok: true, artifact } : { ok: false, error: 'Couldn’t save the link.' }
 }
 
 /** Takes a link you added off the list. Ones a session made or read stay. */

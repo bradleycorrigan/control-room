@@ -1744,16 +1744,16 @@ export default function SessionsScreen({
     // trusting the poll this screen holds. Never fail silently: say it
     // failed, and name the exact reason wherever the evidence lets us
     // tell them apart.
-    let message = 'Could not adopt this session.'
+    let message = 'Couldn’t adopt this session.'
     if (!projects.some((p) => p.id === projectId)) {
-      message = 'Could not adopt: that project no longer exists.'
+      message = 'Couldn’t adopt: that project no longer exists.'
     } else {
       const fresh = await listSessions().catch(() => null)
       const match = fresh?.find((s) => s.key === session.key)
       if (match?.record) {
         message = 'This session has already been adopted.'
       } else if (!match) {
-        message = 'Could not adopt: this session is no longer running.'
+        message = 'Couldn’t adopt: this session is no longer running.'
       }
     }
     if (pushToast) pushToast(message)

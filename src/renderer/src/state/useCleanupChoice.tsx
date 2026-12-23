@@ -207,7 +207,7 @@ export async function cleanUpWithChoice(
   // Remove anyway puts any changes aside too: it never throws work away.
   if (choice === 'aside' || (choice === 'force' && changed > 0)) {
     const a = await putAside(projectId, 'Put aside before clean-up', sessionId)
-    if (!a.ok) return { ok: false, error: a.error ?? 'Could not put the changes aside.' }
+    if (!a.ok) return { ok: false, error: a.error ?? 'Couldn’t put the changes aside.' }
   }
   return cleanupSessionBranch(sessionId, {
     discardChanges: choice === 'discard',
@@ -229,7 +229,7 @@ export async function cleanUpSession(
   opts: { onSeeChanges?: (sessionId: string) => void; pushToast?: PushToast } = {}
 ): Promise<{ ok: boolean; result: string }> {
   const preview = await previewCleanup(sessionId)
-  if (!preview.ok) return { ok: false, result: preview.error ?? 'Could not check it.' }
+  if (!preview.ok) return { ok: false, result: preview.error ?? 'Couldn’t check it.' }
   let choice: 'aside' | 'discard' | 'force' | null = null
   if ((preview.changed ?? 0) > 0 || (preview.unpushed ?? 0) > 0) {
     const picked = await ask(sessionId, preview)

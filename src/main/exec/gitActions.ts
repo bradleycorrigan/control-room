@@ -13,9 +13,7 @@ import { isSecretPath } from './reviewFilter'
  * (index.lock): our own status polling, an editor, a terminal. Git fails at
  * once in that case, so wait a moment and try again, up to about 3 seconds.
  */
-async function runGit(
-  args: string[]
-): Promise<RunResult> {
+async function runGit(args: string[]): Promise<RunResult> {
   let res = await run('git', args)
   for (let i = 0; i < 15 && res.code !== 0 && /\.lock'?: File exists/.test(res.stderr); i++) {
     await new Promise((r) => setTimeout(r, 200))
@@ -168,7 +166,7 @@ export async function stashPop(
       conflict: true,
       error: 'Some of these changes clash with what is in the folder now. They are still put aside.'
     }
-  return { ok: false, error: res.stderr.trim() || 'Could not bring the changes back.' }
+  return { ok: false, error: res.stderr.trim() || 'Couldn’t bring the changes back.' }
 }
 
 export async function stashDrop(
@@ -400,7 +398,13 @@ export async function switchableBranches(
 export type SwitchPlan =
   | { kind: 'free' }
   | { kind: 'clean'; folder: string }
-  | { kind: 'busy'; folder: string; reason: 'changes' | 'session'; sessionId?: string; sessionTitle?: string }
+  | {
+      kind: 'busy'
+      folder: string
+      reason: 'changes' | 'session'
+      sessionId?: string
+      sessionTitle?: string
+    }
   | { kind: 'unknown' }
 
 /** What picking this branch needs: nothing, freeing a clean worktree, or it is busy. */
@@ -414,7 +418,14 @@ export async function planSwitch(
   if (!row.worktree) return { kind: 'free' }
   const folder = basename(row.worktree)
   const owner = sessions.find((s) => s.path === row.worktree)
-  if (owner) return { kind: 'busy', folder, reason: 'session', sessionId: owner.id, sessionTitle: owner.title }
+  if (owner)
+    return {
+      kind: 'busy',
+      folder,
+      reason: 'session',
+      sessionId: owner.id,
+      sessionTitle: owner.title
+    }
   const st = await runGit(['-C', row.worktree, 'status', '--porcelain'])
   if (st.code !== 0 || st.stdout.trim()) return { kind: 'busy', folder, reason: 'changes' }
   return { kind: 'clean', folder }
@@ -444,7 +455,8 @@ export async function switchBranch(
     const wt = await heldPath(root, branch)
     if (!wt) return { ok: false, error: 'Unknown branch' }
     const d = await runGit(['-C', wt, 'checkout', '--detach'])
-    if (d.code !== 0) return { ok: false, error: `Failed: ${d.stderr.trim().split('\n')[0] || 'detach'}` }
+    if (d.code !== 0)
+      return { ok: false, error: `Failed: ${d.stderr.trim().split('\n')[0] || 'detach'}` }
   }
   const res = await runGit(['-C', root, 'switch', branch])
   if (res.code !== 0)

@@ -241,15 +241,18 @@
   white-space: nowrap;
 }
 
-/* ---- Group caption (P4): 11px small caps, faint ---------------------------- */
+/* ---- Section heading: sentence case, its count beside it in a quieter weight.
 .cr-caption {
   margin: 0;
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text);
+}
+.cr-caption-count {
+  margin-left: var(--space-4);
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 /* ---- Panel header strip (P5): 40px, hairline under, actions on the right ---- */

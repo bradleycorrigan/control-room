@@ -372,7 +372,7 @@ export function registerProjectsIpc(): void {
         ?.branch?.replace(/^refs\/heads\//, '')
       if (!branch) return fail('This worktree has no branch.')
       const pr = (await pullRequestsByBranch(wt.repoPath)).get(branch)
-      if (pr?.state !== 'MERGED') return fail('Could not confirm the pull request is merged.')
+      if (pr?.state !== 'MERGED') return fail('Couldn’t confirm the pull request is merged.')
       if (!discardChanges && (await hasUncommittedChanges(worktreePath)))
         return fail('This worktree has uncommitted changes. Commit or discard them first.')
       const project = getState().projects.find((p) => p.id === projectId)
@@ -390,7 +390,7 @@ export function registerProjectsIpc(): void {
       await retireSessionsInWorktree(worktreePath)
       await closePanesIn(worktreePath, liveSessions)
       const removed = await removeWorktreeFully(project, worktreePath)
-      if (!removed.ok) return fail(removed.error ?? 'Could not remove the worktree.')
+      if (!removed.ok) return fail(removed.error ?? 'Couldn’t remove the worktree.')
 
       const branchDeleted = (await deleteMergedBranch(wt.repoPath, branch, pr)).ok
       return {

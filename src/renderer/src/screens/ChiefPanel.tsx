@@ -3,8 +3,9 @@ import { Button, Card, IconButton, Pill, StatusDot } from '../components/primiti
 import { useDismissible } from '../keyboard'
 import { loadJiraBoard, getJiraStatus, openExternal, type JiraBoardData } from '../api'
 import { CreateTicket } from './backlog/CreateTicket'
-import { relativeTime } from '../lib/format-time'
-import { useNeedCount } from '../state/useQueue'
+import { age } from '../lib/format-time'
+import { useNeedCount, useNeeds } from '../state/useQueue'
+import { FEED_DOT, QUEUE_DOT, type QueueRow } from '../lib/queueRows'
 import { useChiefUi } from '../state/useChief'
 import ChiefText from '../components/ChiefText'
 import {
@@ -20,7 +21,6 @@ import {
   type PrNeed
 } from '../../../main/engine/chiefLogic'
 import type { PendingPrompt } from '../../../main/engine/prompts'
-import type { SessionStatus } from '../../../main/store/types'
 import { promptAnswers } from './chiefPrompts'
 import ChiefSays from './ChiefSays'
 import { DeliveryThread } from './ChiefThread'
@@ -41,14 +41,6 @@ export type ChiefVariant = 'docked' | 'overlay' | 'max'
 interface Props {
   /** Docked sits in a page (Home); overlay slides in over any screen; max is full screen. */
   variant: ChiefVariant
-}
-
-const DOT: Record<FeedKind, SessionStatus> = {
-  question: 'needs_attention',
-  error: 'errored',
-  ready: 'ready',
-  finished: 'done',
-  pr: 'ready'
 }
 
 type Filter = 'all' | FeedKind
@@ -182,7 +174,7 @@ function ItemMessage({
   return (
     <ChiefSays
       at={item.at}
-      dot={DOT[item.kind]}
+      dot={FEED_DOT[item.kind]}
       title={item.title}
       what={ITEM_WHAT[item.kind]}
       role="listitem"
@@ -390,6 +382,71 @@ function PrMessage({ need, items }: { need: PrNeed; items: FeedItem[] }): React.
   )
 }
 
+/** Something that needs you with no message of its own: the session, why, and the way in. */
+function NeedRow({ row }: { row: QueueRow }): React.JSX.Element {
+  const ui = useChiefUi()
+  return (
+    <ChiefSays
+      at={row.at}
+      dot={QUEUE_DOT[row.kind] ?? 'ready'}
+      title={row.title}
+      what={row.word}
+      role="listitem"
+      data-chief-need={row.key}
+    >
+      <p className="chief-message-text">{row.what}</p>
+      <div className="chief-item-actions">
+        {row.group ? (
+          <Button
+            variant="outlined"
+            size="compact"
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent('cr:review-sheet', { detail: row.sessionId }))
+            }
+          >
+            See changes
+          </Button>
+        ) : (
+          (row.liveKey || row.sessionId) && (
+            <Button
+              variant="outlined"
+              size="compact"
+              onClick={() => ui.openSessionKey(row.liveKey ?? `record:${row.sessionId}`)}
+            >
+              Open session
+            </Button>
+          )
+        )}
+      </div>
+    </ChiefSays>
+  )
+}
+
+/** Lines on Today that nothing is working on yet. */
+function PlanRows({ rows }: { rows: QueueRow[] }): React.JSX.Element {
+  const { chief } = useChiefUi()
+  // Under a brief that has its own Today, these are the lines written since.
+  const since = chief.messages.some((m) => m.brief)
+  return (
+    <div className="chief-message" role="listitem" data-chief-plan-left>
+      <div className="chief-brief-head">
+        <h3 className="chief-brief-title">{since ? 'Added since' : 'Today'}</h3>
+        <span className="chief-brief-aside">{rows.length} left</span>
+      </div>
+      <ul className="chief-plan-lines">
+        {rows.map((r) => (
+          <li key={r.key}>{r.title}</li>
+        ))}
+      </ul>
+      <div className="chief-item-actions">
+        <Button variant="outlined" size="compact" onClick={() => void chief.brief()}>
+          {since ? 'Update the brief' : 'Brief me'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element | null {
   const { chief } = useChiefUi()
   if (message.delivery)
@@ -430,7 +487,7 @@ function Bubble({ message }: { message: ChiefMessage }): React.JSX.Element | nul
         {mine && message.targets && message.targets.length > 0
           ? ` to ${message.targets.map((t) => t.title).join(', ')}`
           : ''}
-        <span className="chief-message-time">{relativeTime(message.at)}</span>
+        <span className="chief-message-time">{age(message.at)}</span>
       </span>
       {mine ? (
         <p className="chief-message-text">{message.text}</p>
@@ -454,6 +511,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   const { chief } = ui
   // The title bar's number, so the header never says something else.
   const need = useNeedCount(chief.waiting)
+  const needs = useNeeds()
   const max = variant === 'max'
   const [filter, setFilter] = useState<Filter>('all')
   const [draft, setDraft] = useState('')
@@ -534,6 +592,37 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
   // Proposals that stand in for a feed message are listed once, as the message was.
   const sideProposals = visibleProposals
   const handled = shown.filter((f) => f.handled && isToday(f.at, now))
+  const working = ui.sessions.filter((s) => s.status === 'working').length
+  // The number in the header counts these too, so the list shows them: whatever
+  // needs you that no message above stands for.
+  const inBrief = new Set(
+    chief.messages.filter((m) => isToday(m.at, now)).flatMap((m) => m.brief?.plan ?? [])
+  )
+  const briefNotes = new Set(
+    chief.messages.filter((m) => isToday(m.at, now)).flatMap((m) => m.brief?.notes ?? [])
+  )
+  const briefed = allProposals.filter((p) => inBrief.has(p.id))
+  const listedSessions = new Set(
+    [
+      ...shown.filter((f) => !f.handled).map((f) => f.sessionId),
+      ...visibleProposals.map((p) => p.sessionId),
+      ...visibleProposals.flatMap((p) => (p.prs ?? []).map((x) => x.sessionId)),
+      ...briefed.map((p) => p.sessionId)
+    ].filter(Boolean)
+  )
+  const listedFeed = new Set(shown.filter((f) => !f.handled).flatMap((f) => f.ids))
+  const missing =
+    filter === 'all'
+      ? needs.filter(
+          (r) =>
+            !(r.sessionId && listedSessions.has(r.sessionId)) &&
+            !r.feedIds.some((id) => listedFeed.has(id)) &&
+            !r.proposals.some((p) => visibleProposals.some((v) => v.id === p.id)) &&
+            !(r.lineId && (briefNotes.has(r.lineId) || briefed.some((p) => p.lineId === r.lineId)))
+        )
+      : []
+  const unlisted = missing.filter((r) => r.kind !== 'plan' && r.proposals.length === 0)
+  const planRows = missing.filter((r) => r.kind === 'plan')
   const selected = chief.replyTo
   const mentioned = /(^|\s)@[a-z0-9]/i.test(draft)
 
@@ -602,7 +691,7 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
                 data-chief-earlier
                 onClick={() => setEarlierOpen((v) => !v)}
               >
-                Earlier · {b.items.length}
+                Earlier <span className="cr-caption-count">{b.items.length}</span>
               </Button>
               {earlierOpen && b.items.map(itemMessage)}
             </div>
@@ -629,14 +718,25 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
           </div>
         )
       })}
+      {unlisted.map((r) => (
+        <NeedRow key={r.key} row={r} />
+      ))}
+      {planRows.length > 0 && <PlanRows rows={planRows} />}
       <TicketDraftMessage />
-      {!blocks.some(
-        (b) =>
-          b.type === 'item' || b.type === 'prs' || b.type === 'earlier' || b.type === 'proposal'
-      ) &&
+      {need === 0 &&
+        !blocks.some(
+          (b) =>
+            b.type === 'item' || b.type === 'prs' || b.type === 'earlier' || b.type === 'proposal'
+        ) &&
         !chief.asking && (
-          <p className="chief-empty" data-chief-empty>
-            Nothing needs you. I&rsquo;ll post here when a session finishes or asks something.
+          <p className="chief-empty chief-clear" data-chief-empty>
+            <StatusDot status="done" size={8} aria-label="All clear" />
+            <b>All clear</b>
+            {working > 0 && (
+              <span>
+                {working} {working === 1 ? 'session' : 'sessions'} working
+              </span>
+            )}
           </p>
         )}
       {chief.asking && (
@@ -772,15 +872,16 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
     </div>
   )
 
+  const needText = need === 0 ? 'All clear' : `${need} ${need === 1 ? 'needs' : 'need'} you`
   const captionText = [
-    need === 0 ? 'All clear' : `${need} waiting on you`,
+    needText,
     liveProposals.length > 0 && liveProposals.length !== need
       ? `${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`
       : null,
     ui.inboxUnread > 0 ? `${ui.inboxUnread} ${ui.inboxUnread === 1 ? 'update' : 'updates'}` : null
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
   const header = (
     <div className="chief-header cr-panel-header">
       <div className="chief-heading cr-panel-header__heading">
@@ -790,13 +891,13 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
           data-needs={need > 0 || undefined}
           title={captionText}
         >
-          {need === 0 ? 'All clear' : `${need} waiting on you`}
+          {needText}
           {liveProposals.length > 0 &&
             liveProposals.length !== need &&
-            ` · ${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`}
+            `, ${liveProposals.length} ${liveProposals.length === 1 ? 'proposal' : 'proposals'}`}
           {ui.inboxUnread > 0 && (
             <>
-              {' · '}
+              {', '}
               <button
                 type="button"
                 className="chief-inbox-link"
@@ -863,11 +964,11 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
       data-selected={chief.selectedId === item.id || undefined}
       onClick={() => jump(item)}
     >
-      <StatusDot status={DOT[item.kind]} size={8} aria-label={KIND_WORD[item.kind]} />
+      <StatusDot status={FEED_DOT[item.kind]} size={8} aria-label={KIND_WORD[item.kind]} />
       <span className="chief-side-text">
         <span className="chief-side-title">{item.title}</span>
         <span className="chief-side-kind">
-          {KIND_WORD[item.kind]} · {relativeTime(item.at)}
+          {KIND_WORD[item.kind]} · {age(item.at)}
         </span>
       </span>
     </button>
@@ -890,7 +991,8 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
           ))}
         </div>
         <h3 className="chief-side-head">
-          Waiting on you · {waiting.length + sideProposals.length}
+          Needs you{' '}
+          <span className="cr-caption-count">{waiting.length + sideProposals.length}</span>
         </h3>
         <div className="chief-side-list" data-chief-waiting>
           {waiting.map(row)}
@@ -910,13 +1012,15 @@ export default function ChiefPanel({ variant }: Props): React.JSX.Element {
               <span className="chief-side-text">
                 <span className="chief-side-title">{p.title}</span>
                 <span className="chief-side-kind">
-                  {ACTION_WORD[p.action]} · {relativeTime(p.createdAt)}
+                  {ACTION_WORD[p.action]} · {age(p.createdAt)}
                 </span>
               </span>
             </button>
           ))}
         </div>
-        <h3 className="chief-side-head">Handled today · {handled.length}</h3>
+        <h3 className="chief-side-head">
+          Handled today <span className="cr-caption-count">{handled.length}</span>
+        </h3>
         <div className="chief-side-list" data-chief-handled>
           {handled.map(row)}
         </div>

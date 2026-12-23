@@ -1,3 +1,4 @@
+import { plainPreview } from '../../lib/firstLine'
 import { useEffect, useState } from 'react'
 import { getLastReply } from '../../api'
 import { Button } from '../../components/primitives'
@@ -26,7 +27,7 @@ export function LinkedSession({
     if (!id) return
     let live = true
     void getLastReply(id).then((r) => {
-      if (live) setReply({ id, text: r?.replace(/\s+/g, ' ').trim() || null })
+      if (live) setReply({ id, text: (r && plainPreview(r).replace(/\s+/g, ' ')) || null })
     })
     return () => {
       live = false

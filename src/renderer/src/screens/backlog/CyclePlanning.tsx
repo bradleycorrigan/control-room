@@ -1,3 +1,4 @@
+import { daysLeftText } from './shared'
 import { useState } from 'react'
 import { Button } from '../../components/primitives'
 import type { BacklogPrefs, JiraIssue, JiraSprint } from '../../api'
@@ -124,10 +125,7 @@ export function CycleStrip({
     setGoalDraft(null)
   }
   const dates = cycle ? cycleDates(cycle) : null
-  const daysLeft =
-    cycle?.state === 'active' && cycle?.endDate
-      ? Math.max(0, Math.ceil((new Date(cycle.endDate).getTime() - now) / DAY_MS))
-      : null
+  const left = cycle?.state === 'active' ? daysLeftText(cycle.endDate, now) : null
 
   if (kind !== 'next' || !cycle) {
     const unfinished = items.filter((i) => i.statusCategory !== 'done').length
@@ -135,7 +133,7 @@ export function CycleStrip({
       <div className="cycle-strip" data-cycle-strip={kind}>
         <div className="cycle-strip-facts">
           {dates && <span>{dates}</span>}
-          {daysLeft !== null && <span>{daysLeft} days left</span>}
+          {left && <span>{left.text}</span>}
           <Facts issues={items} onNoEstimate={onNoEstimate} />
           {hidden > 0 && <span>{hidden} hidden by filters</span>}
           {onComplete && (
@@ -192,7 +190,7 @@ export function CycleStrip({
     <div className="cycle-strip" data-cycle-strip="next">
       <div className="cycle-strip-facts">
         {dates && <span>{dates}</span>}
-        {daysLeft !== null && <span>{daysLeft} days left</span>}
+        {left && <span>{left.text}</span>}
         <Facts issues={planned} onNoEstimate={onNoEstimate} />
         {carrying.length > 0 && <span>incl. {carrying.length} carrying over</span>}
         {hidden > 0 && <span>{hidden} hidden by filters</span>}

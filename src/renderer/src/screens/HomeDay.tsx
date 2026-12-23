@@ -300,7 +300,7 @@ export default function HomeDay({
         prompt: text
       })
       if (!result.ok || !result.record) {
-        pushToast?.(`Could not start the session: ${result.error ?? 'unknown error'}`)
+        pushToast?.(`Couldn’t start the session: ${result.error ?? 'unknown error'}`)
         return
       }
       const record = result.record
@@ -415,7 +415,7 @@ export default function HomeDay({
     })
     const r = await copyText(text)
     if (!r.ok) {
-      pushToast?.(`Could not copy: ${r.error ?? 'unknown error'}`)
+      pushToast?.(`Couldn’t copy: ${r.error ?? 'unknown error'}`)
       return
     }
     copyAnchor.current = anchor
@@ -741,17 +741,17 @@ export default function HomeDay({
   const chiefButton = dock && chiefOn && narrow && !inGrid && (
     <Button variant="outlined" size="compact" data-day-chief onClick={() => setChiefMode('panel')}>
       <Icon name="ChefHat" size={14} />
-      Chief{needYou > 0 ? ` · ${needYou} waiting` : ''}
+      Chief{needYou > 0 ? `, ${needYou} waiting` : ''}
     </Button>
   )
 
   const workingNow = sessions.filter((s) => s.status === 'working' && !s.record?.archivedAt).length
   const subline = [
-    needYou > 0 ? `${needYou} need you` : '',
+    needYou > 0 ? `${needYou} ${needYou === 1 ? 'needs' : 'need'} you` : '',
     workingNow > 0 ? `${workingNow} session${workingNow === 1 ? '' : 's'} working` : ''
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 
   const header = (
     <header className="day-header">
@@ -791,7 +791,7 @@ export default function HomeDay({
           />
         )
       case 'saved':
-        return <SavedWidget onOpenSession={(k) => onOpenSession?.(k)} />
+        return <SavedWidget />
     }
   }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveSession } from '../../../main/store/types'
 import type { ContextWindowUsage } from '../../../main/exec/transcripts'
 import TerminalFrame from '../components/TerminalFrame'
+import UnsentMessages from '../components/UnsentMessages'
 import ChatView, { FileViewer, type FileFocus } from '../components/ChatView'
 import { useDbt } from '../state/useDbt'
 import { LineagePanel } from '../components/DbtLineage'
@@ -617,10 +618,19 @@ export default function SessionDetail({
     setResuming(true)
     try {
       const result = await resumeSession(session.record.id)
-      pushToast?.(result.error ?? 'Session resumed.')
-      if (result.ok) onSessionUpdated?.()
+      if (result.ok) {
+        pushToast?.(result.error ?? `Resumed: ${session.record.title}`, { tone: 'success' })
+        onSessionUpdated?.()
+      } else
+        pushToast?.(result.error ?? `Couldn’t resume ${session.record.title}`, {
+          tone: 'error',
+          action: { label: 'Try again', onClick: () => void handleResume() }
+        })
     } catch {
-      pushToast?.('Failed to resume session.')
+      pushToast?.(`Couldn’t resume ${session.record.title}`, {
+        tone: 'error',
+        action: { label: 'Try again', onClick: () => void handleResume() }
+      })
     } finally {
       setResuming(false)
     }
@@ -632,12 +642,12 @@ export default function SessionDetail({
     setRelaunching(mode)
     try {
       const result = await relaunchSession(session.record.id, mode)
-      if (!result.ok) pushToast?.(result.error ?? 'Could not start Claude.')
+      if (!result.ok) pushToast?.(result.error ?? 'Couldn’t start Claude.')
       else if (result.error) pushToast?.(result.error)
       else pushToast?.(mode === 'resume' ? 'Resuming the conversation.' : 'Starting a new Claude.')
       if (result.ok) onSessionUpdated?.()
     } catch {
-      pushToast?.('Could not start Claude.')
+      pushToast?.('Couldn’t start Claude.')
     } finally {
       setRelaunching(null)
     }
@@ -778,7 +788,7 @@ export default function SessionDetail({
             title={`Open in ${editor}`}
             onClick={() => {
               void openSessionInIde(session.record!.id).then((result) => {
-                if (!result.ok) pushToast?.(result.error ?? `Could not open in ${editor}.`)
+                if (!result.ok) pushToast?.(result.error ?? `Couldn’t open in ${editor}.`)
               })
             }}
           >
@@ -836,7 +846,7 @@ export default function SessionDetail({
                 className="session-detail-rename-form"
                 onRenamed={() => {
                   setRenaming(false)
-                  pushToast?.('Session renamed.')
+                  pushToast?.('Renamed')
                   onSessionUpdated?.()
                 }}
                 onCancel={cancelRename}
@@ -1103,6 +1113,11 @@ export default function SessionDetail({
       <DbtUiContext.Provider value={dbtUi}>
         <div className="session-detail-body">
           <div className="session-detail-pane">
+            {session.record && !(canChat && paneView === 'chat') && (
+              <div className="session-detail-unsent">
+                <UnsentMessages sessionId={session.record.id} failedOnly />
+              </div>
+            )}
             {canChat && paneView === 'chat' ? (
               <ChatView
                 claudeSessionId={session.claudeSessionId}

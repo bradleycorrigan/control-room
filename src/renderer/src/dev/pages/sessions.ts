@@ -1079,7 +1079,7 @@ export function inlineRenameAndArchive(h: Harness): Section {
       await until(() => Boolean(byText('.toast-action', 'Undo')), 3000)
       await check(
         'Archive files it away with a toast that has Undo, and no confirm dialog',
-        /archived/.test($('.toast-message')?.textContent ?? '') && !modalOpen(),
+        /^Archived: /.test($('.toast-message')?.textContent ?? '') && !modalOpen(),
         $('.toast-message')?.textContent ?? 'no toast'
       )
       // It really is archived, in the stored record: the row may move out of view.

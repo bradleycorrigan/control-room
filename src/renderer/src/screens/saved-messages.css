@@ -61,6 +61,7 @@
 }
 .saved-card-text {
   margin: 0;
+  cursor: pointer;
   color: var(--text);
   line-height: var(--text-body-line);
   white-space: pre-wrap;

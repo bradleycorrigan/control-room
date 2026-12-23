@@ -38,7 +38,7 @@ import { Button, Icon, IconButton, useConfirm } from '../../components/primitive
 import { Picker, type PickerOption } from '../backlog/Picker'
 import { heldLabel, orderBranches } from '../../lib/branchPicker'
 import CodeEditor from '../../components/CodeEditor'
-import { isSecretPath } from '../../../../main/exec/reviewFilter'
+import { isSecretPath, reviewKind } from '../../../../main/exec/reviewFilter'
 import GitDiffView from './GitDiffView'
 import GitCommitView from './GitCommitView'
 import GitStashes from './GitStashes'
@@ -47,7 +47,7 @@ import CopyButton from '../../components/CopyButton'
 import PrChip from '../../components/PrChip'
 import type { PushToast } from '../../state/useToasts'
 import './GitTab.css'
-import { relativeTime } from '../../lib/format-time'
+import { age } from '../../lib/format-time'
 import { avatarColour, groupByDay, initials, parseCommitSubject } from '../../lib/commit-log'
 
 interface Props {
@@ -121,6 +121,7 @@ export default function GitTab({
   const [tabChoice, setTabChoice] = useState<{ key: string; tab: 'changes' | 'commits' } | null>(
     null
   )
+  const [junkOpen, setJunkOpen] = useState(false)
   const [pickedPath, setPickedPath] = useState<{ key: string; path: string } | null>(null)
   const [diff, setDiff] = useState<{ key: string; patch: string; truncated: boolean } | null>(null)
 
@@ -179,14 +180,14 @@ export default function GitTab({
     try {
       const result = await getGitStatus(projectId, sessionId)
       if (result === null) {
-        setStatusError('Could not read git status for this project.')
+        setStatusError('Couldn’t read git status for this project.')
         setStatus(null)
       } else {
         setStatus(result)
         setStatusError(null)
       }
     } catch {
-      setStatusError('Could not read git status for this project.')
+      setStatusError('Couldn’t read git status for this project.')
       setStatus(null)
     } finally {
       setStatusLoading(false)
@@ -204,7 +205,7 @@ export default function GitTab({
         setLogHasMore(result.hasMore)
         setLogError(null)
       } catch {
-        setLogError('Could not load the commit log.')
+        setLogError('Couldn’t load the commit log.')
       } finally {
         setLogLoading(false)
       }
@@ -225,7 +226,7 @@ export default function GitTab({
       .then((result) => {
         if (cancelled) return
         if (result === null) {
-          setStatusError('Could not read git status for this project.')
+          setStatusError('Couldn’t read git status for this project.')
           setStatus(null)
         } else {
           setStatus(result)
@@ -234,7 +235,7 @@ export default function GitTab({
       })
       .catch(() => {
         if (cancelled) return
-        setStatusError('Could not read git status for this project.')
+        setStatusError('Couldn’t read git status for this project.')
         setStatus(null)
       })
       .finally(() => {
@@ -255,7 +256,7 @@ export default function GitTab({
       })
       .catch(() => {
         if (cancelled) return
-        setLogError('Could not load the commit log.')
+        setLogError('Couldn’t load the commit log.')
       })
       .finally(() => {
         if (!cancelled) setLogLoading(false)
@@ -307,7 +308,7 @@ export default function GitTab({
     setCommentBusy(true)
     const r = await continueWithSession(sessionId, commentText.trim(), [])
     setCommentBusy(false)
-    if (!r.ok) return pushToast?.(r.error ?? 'Could not send the comment.', { tone: 'error' })
+    if (!r.ok) return pushToast?.(r.error ?? 'Couldn’t send the comment.', { tone: 'error' })
     setCommentText('')
     setCommenting(false)
     pushToast?.('Sent to Claude.')
@@ -389,7 +390,7 @@ export default function GitTab({
             ? await pushSessionBranch(sessionId)
             : { ok: false, error: 'Nothing to push.' }
       if (!result.ok) {
-        pushToast?.(result.error ?? `Could not ${kind}.`, { tone: 'error' })
+        pushToast?.(result.error ?? `Couldn’t ${kind}.`, { tone: 'error' })
         return
       }
       await loadStatus()
@@ -482,7 +483,7 @@ export default function GitTab({
       real.map((f) => f.path),
       sessionId
     )
-    if (!r.ok) pushToast?.(r.error ?? 'Could not discard.', { tone: 'error' })
+    if (!r.ok) pushToast?.(r.error ?? 'Couldn’t discard.', { tone: 'error' })
     setEdit(null)
     await afterChange()
   }
@@ -497,7 +498,7 @@ export default function GitTab({
     setStashBusy(true)
     try {
       const r = await putAside(projectId, `${status?.branch ?? 'detached'} · ${when}`, sessionId)
-      if (!r.ok) pushToast?.(r.error ?? 'Could not put the changes aside.', { tone: 'error' })
+      if (!r.ok) pushToast?.(r.error ?? 'Couldn’t put the changes aside.', { tone: 'error' })
       await afterChange()
     } finally {
       setStashBusy(false)
@@ -592,7 +593,7 @@ export default function GitTab({
     setStashBusy(true)
     try {
       const r = await bringBack(projectId, s.ref, sessionId)
-      if (!r.ok) pushToast?.(r.error ?? 'Could not bring the changes back.', { tone: 'error' })
+      if (!r.ok) pushToast?.(r.error ?? 'Couldn’t bring the changes back.', { tone: 'error' })
       await afterChange()
     } finally {
       setStashBusy(false)
@@ -614,7 +615,7 @@ export default function GitTab({
     setStashBusy(true)
     try {
       const r = await throwAway(projectId, s.ref, sessionId)
-      if (!r.ok) pushToast?.(r.error ?? 'Could not throw them away.', { tone: 'error' })
+      if (!r.ok) pushToast?.(r.error ?? 'Couldn’t throw them away.', { tone: 'error' })
       await loadStashes()
     } finally {
       setStashBusy(false)
@@ -625,7 +626,7 @@ export default function GitTab({
   const startEdit = async (path: string): Promise<void> => {
     const r = await readFile(projectId, path, sessionId)
     if (!r.ok) {
-      pushToast?.(r.error || 'Could not open the file to edit.', { tone: 'error' })
+      pushToast?.(r.error || 'Couldn’t open the file to edit.', { tone: 'error' })
       return
     }
     setEdit({ key: checkoutKey, path, text: r.content, saved: r.content, error: null })
@@ -634,7 +635,7 @@ export default function GitTab({
     if (!edit) return
     const r = await writeFile(projectId, edit.path, edit.text, sessionId)
     if (!r.ok) {
-      setEdit({ ...edit, error: r.error ?? 'Could not save.' })
+      setEdit({ ...edit, error: r.error ?? 'Couldn’t save.' })
       return
     }
     setSavedNote({ key: checkoutKey, path: edit.path })
@@ -668,10 +669,15 @@ export default function GitTab({
       : changed.length
         ? 'changes'
         : 'commits'
+  // The review sheet folds away what tools leave behind (.venv, __pycache__).
+  const junk = embedded
+    ? changed.filter((f) => reviewKind(f.path, f.worktree === '?') === 'junk')
+    : []
+  const listed = junk.length > 0 ? changed.filter((f) => !junk.includes(f)) : changed
   const selectedPath =
     (pickedPath?.key === checkoutKey && changed.some((f) => f.path === pickedPath.path)
       ? pickedPath.path
-      : changed[0]?.path) ?? null
+      : (listed[0] ?? changed[0])?.path) ?? null
   const diffKey = `${checkoutKey}|${selectedPath ?? ''}|${files.length}|${stagedPaths.size}|${refreshTick}`
   const diffLines =
     diff?.key === diffKey ? ([...splitPatchByFile(diff.patch).values()][0] ?? []) : null
@@ -737,7 +743,7 @@ export default function GitTab({
   }
   const openInEditor = async (): Promise<void> => {
     const r = sessionId ? await openSessionInIde(sessionId) : await openProjectInIde(projectId)
-    if (!r.ok) pushToast?.(r.error ?? 'Could not open the editor.', { tone: 'error' })
+    if (!r.ok) pushToast?.(r.error ?? 'Couldn’t open the editor.', { tone: 'error' })
   }
 
   // The selected file's diff. Read again when the file list or what's staged
@@ -1047,7 +1053,7 @@ export default function GitTab({
                     </span>
                   </label>
                   <ul className="git-changes-files">
-                    {changed.map((f) => (
+                    {[...listed, ...(junkOpen ? junk : [])].map((f) => (
                       <li
                         key={f.path}
                         className="git-changes-file"
@@ -1110,6 +1116,20 @@ export default function GitTab({
                         )}
                       </li>
                     ))}
+                    {junk.length > 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          className="git-changes-junk"
+                          aria-expanded={junkOpen}
+                          data-git-junk
+                          onClick={() => setJunkOpen((v) => !v)}
+                        >
+                          <Icon name={junkOpen ? 'ChevronDown' : 'ChevronRight'} size={14} />
+                          {junk.length} tool {junk.length === 1 ? 'file' : 'files'}
+                        </button>
+                      </li>
+                    )}
                   </ul>
                   <div className="git-tab-commit" hidden={embedded}>
                     <textarea
@@ -1419,7 +1439,7 @@ function CommitRow({
         <span className="git-tab-commit-sha">{commit.sha.slice(0, 7)}</span>
         <CopyButton text={commit.sha} label="Copy commit hash" />
       </span>
-      <span className="git-tab-commit-date">{relativeTime(commit.authoredAt)}</span>
+      <span className="git-tab-commit-date">{age(commit.authoredAt)}</span>
     </li>
   )
 }

@@ -2083,7 +2083,7 @@
 
 .backlog-sidebar .projects-rail-item.backlog-sidebar-item--card.projects-rail-item-selected,
 .backlog-sidebar .projects-rail-item.backlog-sidebar-item--card.projects-rail-item-selected:hover {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  background: var(--row-selected);
 }
 
 .backlog-cycle-card {
@@ -2213,7 +2213,7 @@
 }
 
 .projects-rail .backlog-view-tab--selected .backlog-filter {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  background: var(--row-selected);
 }
 
 .projects-rail .backlog-filter:hover {
@@ -2234,7 +2234,7 @@
 
 /* Views rows carry .backlog-filter for the checks; the rail's look wins. */
 .projects-rail .projects-rail-item.backlog-filter--selected {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  background: var(--row-selected);
 }
 
 /* The epic picked in the sidebar, shown in the filter bar too. */
@@ -3372,7 +3372,11 @@
   gap: var(--space-8);
 }
 
-/* Planning: type an estimate straight onto a row that has none. */
+/* Planning: type an estimate straight onto a row that has none. The column
+   widens to fit the word "Estimate" while those boxes are showing. */
+.backlog:not(.backlog--no-estimate):has(.backlog-row-estimate-input) {
+  --w-estimate: 84px;
+}
 .backlog-row-estimate-input {
   flex: none;
   width: 72px;

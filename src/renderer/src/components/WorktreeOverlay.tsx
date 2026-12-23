@@ -99,7 +99,7 @@ export default function WorktreeOverlay({
             variant="ghost"
             onClick={() =>
               void openWorktreeInIde(projectId, worktree.path).then((r) => {
-                if (!r.ok) pushToast(r.error ?? `Could not open it in ${editor}.`)
+                if (!r.ok) pushToast(r.error ?? `Couldn’t open it in ${editor}.`)
               })
             }
           />
@@ -119,7 +119,7 @@ export default function WorktreeOverlay({
             label="Copy path"
             size={28}
             variant="ghost"
-            onClick={() => void copyText(worktree.path).then(() => pushToast('Path copied.'))}
+            onClick={() => void copyText(worktree.path).then(() => pushToast('Copied'))}
           />
         </div>
 

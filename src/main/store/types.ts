@@ -1,6 +1,7 @@
 import type { EditorChoice } from './editors'
 import type { BackdropScene, SessionBackdrop } from './scene'
 import type { SavedMessage } from '../savedMessages'
+import type { UnsentMessage } from '../unsent'
 import type { DayDoc } from '../days'
 import type { HomeWidget } from '../homeGrid'
 import type { ChiefKinds, ChiefMessage } from '../engine/chiefLogic'
@@ -348,6 +349,8 @@ export interface StateFile {
   hiddenSessionIds: string[]
   /** Chat messages you starred, across sessions (src/main/savedMessages.ts). */
   savedMessages?: SavedMessage[]
+  /** Messages on their way to a session that is starting, or that never got there (src/main/unsent.ts). */
+  unsent?: UnsentMessage[]
   /** The Home day document, by local date YYYY-MM-DD (src/main/days.ts). Last 120 days. */
   days?: Record<string, DayDoc>
   /** The chief's conversation, by day ("2026-12-16"). Thirty days are kept. */

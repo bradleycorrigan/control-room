@@ -4,9 +4,9 @@
 
 import { useEffect, useState } from 'react'
 import type { SessionBranch, WorktreePullRequest } from '../../api'
-import { Icon, Input, Skeleton } from '../../components/primitives'
+import { Button, Icon, Input, Skeleton } from '../../components/primitives'
 import type { ReviewGroup } from '../../state/useReviewQueue'
-import { relativeTime } from '../../lib/format-time'
+import { age, relativeTime } from '../../lib/format-time'
 import {
   BRANCH_GROUPS,
   branchGroup,
@@ -155,7 +155,7 @@ export function BranchList({
       {reviewRows.length > 0 && (
         <section className="git-branches-group" data-branch-group="to-review">
           <h3 className="git-branches-group-head sidebar-caption-type">
-            To review · {reviewRows.length}
+            To review <span className="cr-caption-count">{reviewRows.length}</span>
           </h3>
           <ul className="git-branches-list">
             {reviewRows.map((b) => {
@@ -211,11 +211,11 @@ export function BranchList({
                   onClick={() => (id === 'gone' ? setShowGone((v) => !v) : setShowQuiet((v) => !v))}
                 >
                   <Icon name={folded ? 'ChevronRight' : 'ChevronDown'} size={12} />
-                  {label} · {list.length}
+                  {label} <span className="cr-caption-count">{list.length}</span>
                 </button>
               ) : (
                 <>
-                  {label} · {list.length}
+                  {label} <span className="cr-caption-count">{list.length}</span>
                 </>
               )}
             </h3>
@@ -258,7 +258,7 @@ export function BranchList({
                         <span className="git-branches-line">
                           <span className="git-tab-branch-name cr-list-row__sub">{b.branch}</span>
                           <span className="git-branches-when cr-list-row__fact" data-branch-when>
-                            {relativeTime(active)}
+                            {age(active)}
                           </span>
                         </span>
                       </button>
@@ -424,9 +424,14 @@ export function BranchGraph({ branches, prs, now, onPick }: GraphProps): React.J
         })}
       </div>
       {quiet > 0 && (
-        <button type="button" className="git-tab-load-more" onClick={() => setShowQuiet((v) => !v)}>
+        <Button
+          variant="ghost"
+          size="compact"
+          className="git-branches-quiet"
+          onClick={() => setShowQuiet((v) => !v)}
+        >
           {showQuiet ? 'Hide quiet branches' : `Show ${quiet} quiet branches`}
-        </button>
+        </Button>
       )}
     </section>
   )

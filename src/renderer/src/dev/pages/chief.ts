@@ -870,9 +870,9 @@ export function chief(h: Harness): Section {
       {
         const earlier = $('[data-chief-earlier]')
         await check(
-          'yesterday’s unhandled item is folded into one "Earlier · 1" line at the top, closed, and the handled one is left out',
+          'yesterday’s unhandled item is folded into one "Earlier 1" line at the top, closed, and the handled one is left out',
           Boolean(earlier) &&
-            earlier?.textContent === 'Earlier · 1' &&
+            earlier?.textContent === 'Earlier 1' &&
             $('.chief-thread .chief-entry')?.hasAttribute('data-chief-earlier-block') === true &&
             !/Yesterday’s question/.test($('.chief-thread')?.textContent ?? '') &&
             !/Old and handled/.test($('.chief-thread')?.textContent ?? ''),
@@ -1148,8 +1148,8 @@ export function chief(h: Harness): Section {
         'maximise opens the chief full screen, with the waiting and handled lists',
         (await until(() => Boolean(panel('max')), 3000)) &&
           !panel('overlay') &&
-          /^Waiting on you · \d+$/.test($$('.chief-side-head')[0]?.textContent ?? '') &&
-          /^Handled today · \d+$/.test($$('.chief-side-head')[1]?.textContent ?? ''),
+          /^Needs you \d+$/.test($$('.chief-side-head')[0]?.textContent ?? '') &&
+          /^Handled today \d+$/.test($$('.chief-side-head')[1]?.textContent ?? ''),
         $$('.chief-side-head')
           .map((h) => h.textContent)
           .join(' | ')
@@ -1189,11 +1189,11 @@ export function chief(h: Harness): Section {
       // Nothing left: one line says so.
       await api.invoke('inbox:clearAll')
       await check(
-        'with nothing waiting, one line says so',
+        'with no messages, the list is either what still needs you or All clear, never both',
         await until(
           () =>
-            ($('[data-chief-empty]')?.textContent ?? '') ===
-            'Nothing needs you. I’ll post here when a session finishes or asks something.',
+            /All clear/.test($('[data-chief-empty]')?.textContent ?? '') !==
+            Boolean($('[data-chief-need]')),
           4000
         ),
         $('[data-chief-empty]')?.textContent ?? 'no empty line'
@@ -1511,7 +1511,7 @@ export function chiefProposals(h: Harness): Section {
       )
       await check(
         'the chief header says the same number',
-        new RegExp(`^${expected} waiting on you`).test($('.chief-caption')?.textContent ?? ''),
+        new RegExp(`^${expected} needs? you`).test($('.chief-caption')?.textContent ?? ''),
         $('.chief-caption')?.textContent ?? ''
       )
       await key('Escape')

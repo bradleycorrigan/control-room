@@ -27,7 +27,7 @@ export function reviewSheet(h: Harness): Section {
       await check(
         "the left column shows the session's last message in the chat's own renderer",
         ($('[data-sheet-said] [data-chat-claude]')?.textContent ?? '').trim().length > 0 &&
-          /Earlier · you asked/.test($('[data-sheet-said]')?.textContent ?? ''),
+          /You asked: /.test($('[data-sheet-said]')?.textContent ?? ''),
         $('[data-sheet-said]')?.textContent?.slice(0, 120) ?? 'no left column'
       )
       await until(() => $$('[data-session-sheet] [data-git-file]').length > 0, 8000)
@@ -64,6 +64,18 @@ export function reviewSheet(h: Harness): Section {
         !$('.project-detail') && Boolean($('[data-chief-session-chat]')),
         document.querySelector('[aria-label="Primary view"] [aria-current]')?.textContent ?? 'none'
       )
+
+      // It belongs to the page it opened on.
+      seeChanges('fixture-rec-idle')
+      await until(() => Boolean(sheet()), 4000)
+      await ctx.goTo('sessions')
+      await check(
+        'going to another page closes it',
+        await until(() => !sheet(), 3000),
+        'still open'
+      )
+      await ctx.goTo('chief')
+      await wait(600)
 
       // A reply from the sheet reaches the session and closes the sheet.
       await api.invoke('dev:fake-claude', 'fixture-rec-working', true)

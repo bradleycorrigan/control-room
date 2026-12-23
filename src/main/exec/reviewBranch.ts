@@ -65,7 +65,7 @@ export async function moveChangesToNewBranch(
   if (!app.isPackaged && process.env.CR_SHIP_FIXTURE) return { ok: true, branch }
   const sw = await git(worktreePath, ['switch', '-c', branch, '--no-track', baseRef])
   if (sw.code !== 0) {
-    return { ok: false, error: sw.stderr.trim() || 'Could not start a new branch from here.' }
+    return { ok: false, error: sw.stderr.trim() || 'Couldn’t start a new branch from here.' }
   }
   const add = await git(worktreePath, ['add', '--', ...paths])
   if (add.code !== 0) return { ok: false, error: add.stderr.trim() || 'git add failed' }
@@ -81,5 +81,5 @@ export async function moveChangesToNewBranch(
 /** Throws away uncommitted changes to the given paths: tracked files restored, untracked ones deleted, key files left alone. */
 export async function discardChanges(worktreePath: string, paths: string[]): Promise<ShipResult> {
   const r = await discardPaths(worktreePath, paths)
-  return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'Could not discard.' }
+  return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'Couldn’t discard.' }
 }

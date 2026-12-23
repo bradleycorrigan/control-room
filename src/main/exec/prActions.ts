@@ -161,7 +161,7 @@ async function deleteRemoteBranch(
     ['api', '-X', 'DELETE', `repos/${repository}/git/refs/heads/${ref}`],
     { cwd, timeoutMs: 30_000 }
   )
-  return res.code === 0 ? { ok: true } : failed(res, 'Could not delete the branch.')
+  return res.code === 0 ? { ok: true } : failed(res, 'Couldn’t delete the branch.')
 }
 
 async function thenDeleteBranch(

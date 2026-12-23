@@ -35,13 +35,13 @@ export default function HandoffNoteDialog({
     void Promise.all([getSessionHandoffNote(record.id), getSessionTicketLinks()])
       .then(([result, links]) => {
         if (cancelled) return
-        setNote(result?.note ?? 'Could not build a hand-off note for this session.')
+        setNote(result?.note ?? 'Couldn’t build a hand-off note for this session.')
         setTicketKey(links[record.id] ?? null)
         setLoading(false)
       })
       .catch(() => {
         if (cancelled) return
-        setNote('Could not build a hand-off note for this session.')
+        setNote('Couldn’t build a hand-off note for this session.')
         setLoading(false)
       })
     return () => {
@@ -58,17 +58,17 @@ export default function HandoffNoteDialog({
       pushToast?.(`Posted to ${ticketKey}.`)
       onClose()
     } else {
-      pushToast?.(result.error ?? 'Could not post the comment.')
+      pushToast?.(result.error ?? 'Couldn’t post the comment.')
     }
   }
 
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(note)
-      pushToast?.('Hand-off note copied.')
+      pushToast?.('Copied')
       onClose()
     } catch {
-      pushToast?.('Could not copy the note - try selecting and copying it by hand.')
+      pushToast?.('Couldn’t copy the note. Select it and copy it by hand.')
     }
   }
 

@@ -306,6 +306,22 @@
   gap: var(--space-8);
 }
 
+.sessions-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--control-h);
+  padding: 0 var(--space-8);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-label-size);
+  cursor: pointer;
+}
+
+.sessions-sort-button:hover,
 .sessions-sort-button[aria-expanded='true'] {
   background: var(--surface);
   color: var(--text);

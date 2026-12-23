@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Button } from '../components/primitives'
+import { Button, StatusDot } from '../components/primitives'
 import { archiveSession, copyText, getDay } from '../api'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
 import { useChiefKnown } from '../state/useChiefKnown'
 import { StatusGlyph } from './backlogGlyphs'
 import { seeChanges } from '../components/useSessionActions'
-import { dayKey, type ChiefMessage } from '../../../main/engine/chiefLogic'
+import { dayKey, KIND_WORD, type ChiefMessage } from '../../../main/engine/chiefLogic'
+import { FEED_DOT } from '../lib/queueRows'
 import type { DayLine } from '../../../main/days'
 import type { PlanKind } from '../../../main/engine/planKind'
 import {
@@ -269,7 +270,8 @@ function useDayLines(at: number): DayLine[] {
     return window.api.on('days:changed', (changed) => {
       if (changed === date) load()
     })
-  }, [date])
+    // `at` moves when the brief is brought up to date, which can add lines.
+  }, [date, at])
   return lines
 }
 
@@ -330,7 +332,7 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
   const date = dayKey(message.at)
   const items = brief.plan
     .map((id) => pr.all.find((p) => p.id === id))
-    .filter((p): p is Proposal => Boolean(p))
+    .filter((p): p is Proposal => Boolean(p) && p?.state !== 'skipped')
   const notes = (brief.notes ?? [])
     .map((id) => dayLines.find((l) => l.id === id))
     .filter((l): l is DayLine => Boolean(l))
@@ -349,24 +351,58 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
       else next.add(id)
       return next
     })
+  if (brief.lines.length === 0 && items.length === 0 && notes.length === 0) return null
+  const left = items.filter(isLive).length + notes.filter((l) => !l.done).length
+  const copy = (
+    <Button
+      variant="ghost"
+      size="compact"
+      className="chief-brief-copy"
+      data-chief-brief-copy
+      onClick={() => {
+        void copyText(standupText(brief, pr.all)).then((r) =>
+          setSaid(r.ok ? 'Copied' : 'Couldn’t copy')
+        )
+      }}
+    >
+      {said || 'Copy for standup'}
+    </Button>
+  )
   return (
-    <div className="chief-message chief-card cr-list-row chief-brief" data-chief-brief>
-      <p className="cr-caption">
-        {brief.kind === 'morning' ? 'Morning brief' : 'Brief'} · {clock(message.at)}
-      </p>
-      <h3 className="chief-brief-title">While you were away</h3>
-      {brief.lines.length > 0 ? (
+    <div className="chief-message chief-brief" data-chief-brief>
+      <div className="chief-brief-head">
+        <h3 className="chief-brief-title">While you were away</h3>
+        <span className="chief-brief-aside">Updated {clock(message.at)}</span>
+      </div>
+      {brief.items ? (
+        brief.items.length > 0 && (
+          <ul className="chief-brief-items" data-chief-brief-lines>
+            {brief.items.map((it, i) => (
+              <li key={i} className="chief-brief-item">
+                <StatusDot status={FEED_DOT[it.kind]} size={8} aria-label={KIND_WORD[it.kind]} />
+                <span className="chief-brief-what">
+                  <b>{it.title}</b> {it.detail}
+                </span>
+                <span className="chief-brief-aside">{age(it.at)}</span>
+              </li>
+            ))}
+            {brief.more ? <li className="chief-brief-aside">And {brief.more} more</li> : null}
+          </ul>
+        )
+      ) : (
         <ul className="chief-brief-lines" data-chief-brief-lines>
           {brief.lines.map((l, i) => (
             <li key={i}>{l}</li>
           ))}
         </ul>
-      ) : (
-        <p className="chief-reason">Nothing new since you last looked.</p>
       )}
       {(items.length > 0 || notes.length > 0) && (
         <>
-          <p className="cr-caption chief-brief-plan-head">Plan for today</p>
+          <div className="chief-brief-head chief-brief-plan-head">
+            <h3 className="chief-brief-title">Today</h3>
+            {left > 0 && <span className="chief-brief-aside">{left} left</span>}
+            {copy}
+          </div>
           <ul className="chief-plan" data-chief-plan>
             {items.map((p) => {
               const live = isLive(p)
@@ -511,18 +547,7 @@ export function BriefMessage({ message }: { message: ChiefMessage }): React.JSX.
             Do the {ticked.length} ticked
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="compact"
-          data-chief-brief-copy
-          onClick={() => {
-            void copyText(standupText(brief, pr.all)).then((r) =>
-              setSaid(r.ok ? 'Copied' : 'Could not copy')
-            )
-          }}
-        >
-          {said || 'Copy for standup'}
-        </Button>
+        {items.length === 0 && notes.length === 0 && copy}
       </div>
     </div>
   )
@@ -548,7 +573,9 @@ export function ChiefLog({ onBack }: { onBack: () => void }): React.JSX.Element 
         <Button variant="ghost" size="compact" data-chief-log-back onClick={onBack}>
           Back to the chief
         </Button>
-        <p className="cr-caption">Sent for you · {sent.length}</p>
+        <p className="cr-caption">
+          Sent for you <span className="cr-caption-count">{sent.length}</span>
+        </p>
       </div>
       {sent.length === 0 && (
         <p className="chief-empty">Nothing yet. Each thing you approve is listed here.</p>
@@ -563,7 +590,7 @@ export function ChiefLog({ onBack }: { onBack: () => void }): React.JSX.Element 
           <span className="chief-log-line">
             <b>{p.undone ? `${p.result ?? p.title} (undone)` : (p.result ?? p.title)}</b>
             <span className="chief-message-time">
-              {when(p.handledAt ?? p.createdAt)} · {relativeTime(p.handledAt ?? p.createdAt)}
+              {when(p.handledAt ?? p.createdAt)} · {age(p.handledAt ?? p.createdAt)}
             </span>
           </span>
           {p.sentTo && <span className="chief-reason">To {p.sentTo}</span>}

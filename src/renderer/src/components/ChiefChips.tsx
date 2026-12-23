@@ -3,7 +3,7 @@ import type { LiveSession } from '../../../main/store/types'
 import TicketHoverCard from './TicketHoverCard'
 import { StatusDot } from './primitives'
 import { STATUS_WORDS } from '../lib/statusWords'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import type { KnownTicket } from '../state/useChiefKnown'
 import './chief-chips.css'
 
@@ -125,7 +125,7 @@ export function SessionRows({
               <span className="cr-chief-row-name">{session.record?.title}</span>
               <span className="cr-chief-row-word">{STATUS_WORDS[session.status]}</span>
               {rest && <span className="cr-chief-row-rest">{rest}</span>}
-              <span className="cr-chief-row-time">{relativeTime(session.updatedAt)}</span>
+              <span className="cr-chief-row-time">{age(session.updatedAt)}</span>
             </button>
           </li>
         )

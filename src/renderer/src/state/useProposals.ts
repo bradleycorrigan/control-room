@@ -299,7 +299,7 @@ export function useProposals({
       const sid = p.sessionId
       if (!sid) return { declined: 'Failed: no session' }
       const preview = await previewCleanup(sid)
-      if (!preview.ok) return { declined: preview.error ?? 'Could not check it.' }
+      if (!preview.ok) return { declined: preview.error ?? 'Couldn’t check it.' }
       const picked = await askCleanup(sid, preview)
       if (picked === 'see') onSeeChangesRef.current?.(sid)
       if (picked === 'aside' || picked === 'discard' || picked === 'force')

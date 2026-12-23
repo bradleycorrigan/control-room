@@ -65,12 +65,10 @@
 
 .day-section-title {
   margin: 0;
-  font-size: var(--text-meta-size);
-  line-height: var(--text-meta-line);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text);
 }
 
 .day-section-head {
@@ -278,6 +276,9 @@
 .day-line--editing {
   height: 36px;
   align-items: center;
+}
+.day-line--new > .day-dot-button {
+  align-self: center;
 }
 .day-line--new > *,
 .day-line--editing > * {

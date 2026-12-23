@@ -70,7 +70,7 @@ export function savedLabel(m: SavedMessage, max = 40): string {
   return flat.length > max ? `${flat.slice(0, max).trimEnd()}…` : flat
 }
 
-// "Open in session" on the Saved messages page: the chat that opens next
+// "Open chat" on a saved message: the chat that opens next
 // scrolls to this message once its transcript has loaded.
 let pending: { claudeSessionId: string; entryId: string } | null = null
 

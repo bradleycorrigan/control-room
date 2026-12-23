@@ -1,3 +1,4 @@
+import { age } from '../../lib/format-time'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   listRules,
@@ -61,7 +62,7 @@ export default function RulesTab({ projectId, pushToast }: Props): React.JSX.Ele
       })
       .catch(() => {
         if (cancelled) return
-        setError('Could not load rules.')
+        setError('Couldn’t load rules.')
         setRules([])
       })
       .finally(() => {
@@ -121,7 +122,7 @@ export default function RulesTab({ projectId, pushToast }: Props): React.JSX.Ele
           label: 'Undo',
           onClick: () => {
             restoreRuleBackup(result.scope, projectId, result.backupPath!).then((r) => {
-              pushToast(r.ok ? 'Restored.' : (r.error ?? 'Could not restore the backup.'))
+              pushToast(r.ok ? 'Restored.' : (r.error ?? 'Couldn’t restore the backup.'))
               reload()
             })
           }
@@ -140,7 +141,7 @@ export default function RulesTab({ projectId, pushToast }: Props): React.JSX.Ele
             : { status: 'error', error: r.error }
         )
       )
-      .catch(() => setSuggest({ status: 'error', error: 'Could not ask Claude.' }))
+      .catch(() => setSuggest({ status: 'error', error: 'Couldn’t ask Claude.' }))
   }
 
   const visibleSuggestions =
@@ -344,22 +345,11 @@ function tildify(p: string): string {
 }
 
 /** "now", "5m", "3h", "2d", "6w". */
-function shortAge(ms: number): string {
-  const minutes = Math.floor((Date.now() - ms) / 60_000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 14) return `${days}d`
-  return `${Math.floor(days / 7)}w`
-}
-
 function sizeAndAge(rule: RuleInfo): string {
   if (!rule.exists) return 'Not created'
   const parts: string[] = []
   if (rule.lines !== undefined) parts.push(`${rule.lines} ${rule.lines === 1 ? 'line' : 'lines'}`)
-  if (rule.mtimeMs !== undefined) parts.push(shortAge(rule.mtimeMs))
+  if (rule.mtimeMs !== undefined) parts.push(age(rule.mtimeMs))
   return parts.join(' · ')
 }
 
@@ -458,7 +448,7 @@ function RulePane({
         setEditing(false)
         setVersion((v) => v + 1)
         onSaved()
-      } else setSaveError(r.error ?? 'Could not save the file.')
+      } else setSaveError(r.error ?? 'Couldn’t save the file.')
     } finally {
       setSaving(false)
     }

@@ -469,7 +469,7 @@ function Composer({
         attach.readyPaths()
       )
       if (!result.ok || !result.record) {
-        setError(result.error ?? 'Could not resume that session.')
+        setError(result.error ?? 'Couldn’t resume that session.')
         setExisting(null)
         return
       }

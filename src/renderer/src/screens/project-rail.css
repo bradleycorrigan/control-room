@@ -96,7 +96,7 @@
    sections each with an accent block read as four alarms. */
 .projects-rail-item-selected,
 .projects-rail-item-selected:hover {
-  background: color-mix(in srgb, var(--text) 10%, var(--surface));
+  background: var(--row-selected);
   color: var(--text);
   font-weight: var(--text-label-weight);
 }
@@ -225,7 +225,7 @@
 
 .projects-rail-session--open,
 .projects-rail-session--open:hover {
-  background: var(--accent-soft);
+  background: var(--row-selected);
   color: var(--text);
 }
 

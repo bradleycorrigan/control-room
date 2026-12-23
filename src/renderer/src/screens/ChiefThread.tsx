@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, StatusDot } from '../components/primitives'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { useChiefUi } from '../state/useChief'
 import ChiefText from '../components/ChiefText'
 import { threadOf } from './chiefThreads'
@@ -109,7 +109,7 @@ export function DeliveryThread({ message }: { message: ChiefMessage }): React.JS
             >
               <span className="chief-message-who">
                 {i === 0 ? `You to ${x.title}` : 'You'}
-                <span className="chief-message-time">{relativeTime(m.at)}</span>
+                <span className="chief-message-time">{age(m.at)}</span>
               </span>
               <p className="chief-message-text">{m.text}</p>
             </div>

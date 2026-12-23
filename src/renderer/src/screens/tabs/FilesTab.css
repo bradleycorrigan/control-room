@@ -120,7 +120,7 @@
 }
 
 .files-tab-file-result-active {
-  background: var(--accent-soft);
+  background: var(--row-selected);
 }
 
 .files-tab-file-result-name {
@@ -234,7 +234,7 @@
 }
 
 .files-tab-tree-file-selected {
-  background: var(--accent-soft);
+  background: var(--row-selected);
   color: var(--text);
 }
 

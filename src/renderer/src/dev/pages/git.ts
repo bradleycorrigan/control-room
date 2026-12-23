@@ -308,7 +308,7 @@ export function gitTabCleanUp(h: Harness): Section {
       await check(
         'each group lists the most recently active branch first, with its age on the row',
         sortedGroups &&
-          $$('[data-branch-when]').every((w) => /ago|just now/.test(w.textContent ?? '')),
+          $$('[data-branch-when]').every((w) => /now$|\d[mhd]$/.test(w.textContent ?? '')),
         $$('[data-branch-when]')
           .map((w) => w.textContent)
           .join(', ')
@@ -622,7 +622,7 @@ export function gitTabActions(h: Harness): Section {
         'Put aside makes the folder clean and lists the entry',
         (await until(() => Boolean($('.git-tab-clean')), 4000)) &&
           (await until(() => $$('[data-git-stash]').length === 1, 3000)) &&
-          /^Put aside · 1/.test($('.git-stashes-heading')?.textContent ?? '') &&
+          /^Put aside 1/.test($('.git-stashes-heading')?.textContent ?? '') &&
           ($('[data-git-stash]')?.textContent ?? '').includes('fixture/waiting') &&
           (await read('fixture-rec-waiting', 'README.md')).content === readme,
         $('[data-git-stashes]')?.textContent ?? 'no list'

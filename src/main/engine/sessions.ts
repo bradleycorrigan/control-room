@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import { randomUUID, randomInt, randomBytes } from 'node:crypto'
 import { BrowserWindow } from 'electron'
 import { run } from '../exec/run'
+import { holdMessage, settleMessage } from '../unsent'
 import {
   fetchOriginResult,
   localBranchExists,
@@ -279,21 +280,23 @@ export function sessionInWorktree(worktreePath: string): SessionRecord | null {
 }
 
 /**
- * Types a message into a pane once the agent there is ready for one. Not
- * awaited by callers: the agent can take several seconds to start.
+ * Types a message into a pane once the agent there is ready for one, which can
+ * take several seconds. Null once it's in, else why it isn't.
  */
 export async function deliverWhenReady(
   paneId: string,
   prompt: string,
   inDevContainer = false
-): Promise<void> {
+): Promise<string | null> {
   const wait = inDevContainer ? DEV_CONTAINER_PROMPT_WAIT_TIMEOUT_MS : PROMPT_WAIT_TIMEOUT_MS
   if (!(await waitForPrompt(paneId, wait))) {
     log.warn('sessions: agent never reached a prompt, message not sent', { paneId })
-    return
+    return 'Claude didn’t start'
   }
   const delivered = await pastePrompt(paneId, prompt)
-  if (!delivered.ok) log.warn('sessions: message not taken', { error: delivered.error })
+  if (delivered.ok) return null
+  log.warn('sessions: message not taken', { error: delivered.error })
+  return delivered.error ?? 'the terminal didn’t take it'
 }
 
 interface WriteWorkspaceFileResult {
@@ -971,7 +974,13 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
     )
     if (promptReady) {
       const delivered = await pastePrompt(created.paneId, prompt)
-      if (!delivered.ok) log.warn('sessions: prompt not taken', { error: delivered.error })
+      if (!delivered.ok) {
+        log.warn('sessions: prompt not taken', { error: delivered.error })
+        settleMessage(
+          holdMessage(recordId, prompt),
+          delivered.error ?? 'the terminal didn’t take it'
+        )
+      }
       emitProgress(creationId, 'prompt', delivered.ok, delivered.error ?? undefined)
       return
     }
@@ -997,6 +1006,7 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
           : 'timed out waiting for the agent to start - open the session and check its terminal'
       )
       log.warn('sessions: agent never reached a prompt', { recordId, paneId: created.paneId })
+      settleMessage(holdMessage(recordId, prompt), 'Claude didn’t start')
     }
   }
 
@@ -1222,12 +1232,15 @@ export async function shelveSessionsInWorktree(worktreePath: string): Promise<vo
  * A kept session whose worktree was removed: put the worktree back at the
  * same path from its branch (local, else origin's), so Claude's conversation,
  * filed under that path, resumes as it was. Nothing to do when it's there.
+ *
+ * `reopen`: you asked for a deleted session's chat back. Its branch has often
+ * gone too, so the same name is cut again from the project's base branch.
  */
-export async function restoreWorktree(recordId: string): Promise<GitOpResult> {
+export async function restoreWorktree(recordId: string, reopen = false): Promise<GitOpResult> {
   const record = getState().sessions.find((s) => s.id === recordId)
   if (!record) return { ok: false, error: 'session not found' }
   if (existsSync(record.worktreePath)) return { ok: true }
-  if (record.deletedAt) return { ok: false, error: 'this session was deleted' }
+  if (record.deletedAt && !reopen) return { ok: false, error: 'this session was deleted' }
   const project = getState().projects.find((p) => p.id === record.projectId)
   if (!project) return { ok: false, error: 'its project is no longer registered' }
   const branch = record.branch
@@ -1243,17 +1256,63 @@ export async function restoreWorktree(recordId: string): Promise<GitOpResult> {
     )
   } else {
     await fetchOriginResult(project.repoPath)
-    result = (await remoteBranchExists(project.repoPath, branch))
-      ? await addWorktreeExistingRemoteBranchResult(project.repoPath, record.worktreePath, branch)
-      : { ok: false, error: `its branch ${branch} no longer exists` }
+    if (await remoteBranchExists(project.repoPath, branch))
+      result = await addWorktreeExistingRemoteBranchResult(
+        project.repoPath,
+        record.worktreePath,
+        branch
+      )
+    else if (reopen)
+      result = await addWorktreeNewBranchResult(
+        project.repoPath,
+        record.worktreePath,
+        branch,
+        await reopenBase(project)
+      )
+    else result = { ok: false, error: `its branch ${branch} no longer exists` }
   }
   if (!result.ok) return result
+  if (reopen) {
+    // As a new session's folder gets: a deleted session's was cleared out.
+    if (project.worktreeSparseDirectories && project.worktreeSparseDirectories.length > 0)
+      await setSparseCheckout(record.worktreePath, project.worktreeSparseDirectories)
+    await carryIgnoredFiles(
+      project.repoPath,
+      record.worktreePath,
+      project.ignoredFilesMode ?? 'symlink'
+    )
+  }
   carryClaudeLocalSettings(project.repoPath, record.worktreePath)
   mutate((draft) => {
     const target = draft.sessions.find((s) => s.id === recordId)
     if (target) target.worktreeRemovedAt = null
   })
   return { ok: true }
+}
+
+/** What a reopened session starts from when its own branch is gone. */
+const reopenBase = async (project: Project): Promise<string> =>
+  project.worktreeBaseBranch ?? `origin/${await getDefaultBranch(project.repoPath)}`
+
+export interface ChatOnDisk {
+  /** Claude's record of the conversation is there and has somewhere to run. */
+  canReopen: boolean
+  /** Its branch is gone: what it would start from instead. */
+  freshFrom: string | null
+}
+
+/** Whether a stopped, finished or deleted session's chat can be brought back. */
+export async function chatOnDisk(recordId: string): Promise<ChatOnDisk> {
+  const no: ChatOnDisk = { canReopen: false, freshFrom: null }
+  const record = getState().sessions.find((s) => s.id === recordId)
+  if (!record?.claudeSessionId || !findSessionTranscriptPath(record.claudeSessionId)) return no
+  if (existsSync(record.worktreePath)) return { canReopen: true, freshFrom: null }
+  const project = getState().projects.find((p) => p.id === record.projectId)
+  if (!project || !record.branch || record.investigation) return no
+  const branchThere =
+    (await localBranchExists(project.repoPath, record.branch)) ||
+    (await remoteBranchExists(project.repoPath, record.branch))
+  return { canReopen: true, freshFrom: branchThere ? null : await reopenBase(project) }
 }
 
 export async function retireSessionsInWorktree(worktreePath: string): Promise<void> {

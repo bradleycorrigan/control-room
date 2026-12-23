@@ -344,12 +344,12 @@ async function start(restart: boolean): Promise<ChiefStatus> {
     } else if (existing) pane = existing
     if (!pane) {
       const made = await newWindowOrSession(CHIEF_TMUX_SESSION, WINDOW, chiefDir())
-      if (!made) throw new Error('Could not open a terminal window for the chief.')
+      if (!made) throw new Error('Couldn’t open a terminal window for the chief.')
       pane = made
     }
     const command = launchCommand()
     const sent = await sendKeysResult(pane.paneId, command)
-    if (!sent.ok) throw new Error(sent.error ?? 'Could not start Claude.')
+    if (!sent.ok) throw new Error(sent.error ?? 'Couldn’t start Claude.')
     launchedWith = current
     launchedAt = Date.now()
     void acceptTrustDialog(pane.paneId)

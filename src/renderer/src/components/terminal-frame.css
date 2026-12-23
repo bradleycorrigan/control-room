@@ -244,6 +244,7 @@
   line-height: var(--text-micro-line);
 }
 
+.pane-output-jump,
 .terminal-frame-jump {
   position: absolute;
   bottom: var(--space-4);
@@ -260,6 +261,7 @@
   font-family: var(--font-ui);
 }
 
+.pane-output-jump:hover,
 .terminal-frame-jump:hover {
   background: var(--surface);
 }

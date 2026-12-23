@@ -244,6 +244,19 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   const [firstKey, secondKey] = cards()
     .map(keyOf)
     .filter((k): k is string => Boolean(k) && !stored().includes(k!))
+  const dbg = (): string => {
+    const r = cardFor(firstKey)?.getBoundingClientRect()
+    return `keys ${firstKey}/${secondKey} cards ${cards().length} at ${r ? [r.x, r.y, r.width, r.height].map(Math.round).join(',') : 'none'}`
+  }
+  // Home is still filling in on a busy machine: wait until the card has held
+  // its place for half a second, or the click lands where it used to be.
+  for (let held = 0, was = '', i = 0; held < 5 && i < 60; i++) {
+    const now = dbg()
+    held = now === was && !now.endsWith('none') ? held + 1 : 0
+    was = now
+    await wait(100)
+  }
+  const spotBefore = dbg()
   await click(cardFor(firstKey) ?? null, 'left', ['meta'])
   await click(cardFor(secondKey) ?? null, 'middle')
   const toast = [...document.querySelectorAll('.toast, [class*="toast"]')].some((t) =>
@@ -252,7 +265,7 @@ export async function runTabsCheck(ctx: TabsCheckContext): Promise<void> {
   await check(
     '⌘/middle-click on Home cards open background tabs',
     stored().length === storedBefore + 2 && !onSessionScreen(),
-    `stored ${storedBefore} → ${stored().length}`
+    `stored ${storedBefore} → ${stored().length}; before: ${spotBefore}; now: ${dbg()}; window ${window.innerWidth}x${window.innerHeight}`
   )
   await check('a toast confirms the background tab', toast)
   await click(cards()[0])

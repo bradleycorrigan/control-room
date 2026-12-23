@@ -66,7 +66,7 @@ export default function SkillsTab({ projectId, pushToast }: Props): React.JSX.El
       })
       .catch(() => {
         if (cancelled) return
-        setError('Could not load skills.')
+        setError('Couldn’t load skills.')
         setSkills([])
       })
       .finally(() => {

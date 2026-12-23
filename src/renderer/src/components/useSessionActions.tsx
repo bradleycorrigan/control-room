@@ -69,7 +69,7 @@ export function startFork(
   pushToast?.(`Forking ${record.title}…`)
   void forkSession(record.id, at).then((result) => {
     if (!result.ok || !result.record) {
-      pushToast?.(result.error ?? 'Could not fork it.')
+      pushToast?.(result.error ?? 'Couldn’t fork it.')
       return
     }
     onChanged()
@@ -141,7 +141,7 @@ export function useSessionActions({
         onClick: () => {
           if (!id) return
           void openSessionFolderInIde(id).then((result) => {
-            if (!result.ok) pushToast?.(result.error ?? `Could not open in ${editor}.`)
+            if (!result.ok) pushToast?.(result.error ?? `Couldn’t open in ${editor}.`)
           })
         }
       },
@@ -164,7 +164,7 @@ export function useSessionActions({
             pushToast?.(
               result.ok
                 ? 'Hidden. It won’t come back, even while it keeps running.'
-                : (result.error ?? 'Could not hide it.')
+                : (result.error ?? 'Couldn’t hide it.')
             )
             if (result.ok) onChanged()
           })
@@ -216,7 +216,7 @@ export function useSessionActions({
         if (hide && (await dismissBackgroundAgent(session.backgroundAgentId)).ok) onChanged()
         return
       }
-      pushToast?.(result.error ?? 'Could not end it.')
+      pushToast?.(result.error ?? 'Couldn’t end it.')
       return
     }
     if (session.claudeSessionId) await hideSession(session.claudeSessionId)
@@ -246,17 +246,17 @@ export function useSessionActions({
     if (session.tmux) {
       const killed = await killSessionWindow(session.tmux.windowId)
       if (!killed.ok) {
-        pushToast?.(killed.error ?? 'Could not close its terminal.', { tone: 'error' })
+        pushToast?.(killed.error ?? 'Couldn’t close its terminal.', { tone: 'error' })
         return
       }
     }
     const result = await archiveSession(record.id)
     if (!result.ok) {
-      pushToast?.(result.error ?? 'Could not archive it.', { tone: 'error' })
+      pushToast?.(result.error ?? 'Couldn’t archive it.', { tone: 'error' })
       return
     }
     onChanged()
-    pushToast?.(`${record.title} archived.`, {
+    pushToast?.(`Archived: ${record.title}`, {
       tone: 'success',
       action: {
         label: 'Undo',
@@ -264,7 +264,7 @@ export function useSessionActions({
           void (async () => {
             const back = await unarchiveSession(record.id)
             if (!back.ok) {
-              pushToast?.(back.error ?? 'Could not undo that.', { tone: 'error' })
+              pushToast?.(back.error ?? 'Couldn’t undo that.', { tone: 'error' })
               return
             }
             if (hadTerminal) await resumeSession(record.id)
@@ -291,7 +291,7 @@ export function useSessionActions({
     }
     const result = await deleteSession(record.id, true, changed > 0)
     if (!result.ok) {
-      pushToast?.(result.error ?? 'Could not remove the worktree.', { tone: 'error' })
+      pushToast?.(result.error ?? 'Couldn’t remove the worktree.', { tone: 'error' })
       return
     }
     pushToast?.(result.warning ?? 'Worktree removed.', { tone: 'success' })
@@ -325,7 +325,7 @@ export function useSessionActions({
         group: 'work',
         onClick: () => {
           void openSessionInIde(record.id).then((result) => {
-            if (!result.ok) pushToast?.(result.error ?? `Could not open in ${editor}.`)
+            if (!result.ok) pushToast?.(result.error ?? `Couldn’t open in ${editor}.`)
           })
         }
       },
@@ -369,7 +369,7 @@ export function useSessionActions({
         onClick: () => {
           void setSessionPinned(record.id, !record.pinned).then((result) => {
             if (result.ok) onChanged()
-            else pushToast?.(result.error ?? 'Could not pin it.')
+            else pushToast?.(result.error ?? 'Couldn’t pin it.')
           })
         }
       },
@@ -384,7 +384,7 @@ export function useSessionActions({
                 pushToast?.(
                   result.ok
                     ? `${record.title} is active again.`
-                    : (result.error ?? 'Could not move it back.')
+                    : (result.error ?? 'Couldn’t move it back.')
                 )
                 if (result.ok) onChanged()
               })
@@ -405,7 +405,7 @@ export function useSessionActions({
         onClick: () => {
           void copyWorktreePath(record.id).then((result) => {
             pushToast?.(
-              result.ok ? 'Worktree path copied.' : (result.error ?? 'Failed to copy the path.')
+              result.ok ? 'Worktree path copied.' : (result.error ?? 'Couldn’t copy the path')
             )
           })
         }
@@ -422,7 +422,7 @@ export function useSessionActions({
                   pushToast?.(
                     result.ok
                       ? 'Attach command copied.'
-                      : (result.error ?? 'Failed to copy the attach command.')
+                      : (result.error ?? 'Couldn’t copy the command')
                   )
                 })
               }

@@ -114,7 +114,7 @@ export default function WorktreeCleanupDialog({
         setSelected(new Set(list.filter((w) => w.preselect).map((w) => w.path)))
       })
       .catch(() => {
-        if (!cancelled) setError('Could not list worktrees.')
+        if (!cancelled) setError('Couldn’t list worktrees.')
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -201,7 +201,7 @@ export default function WorktreeCleanupDialog({
         pushToast(
           result.removed.length > 0
             ? `Removed ${result.removed.length}, ${result.failed.length} could not be removed.`
-            : `Could not remove ${result.failed.length === 1 ? 'that worktree' : 'those worktrees'}.`
+            : `Couldn’t remove ${result.failed.length === 1 ? 'that worktree' : 'those worktrees'}.`
         )
       } else if (result.removed.length > 0) {
         pushToast(
@@ -223,7 +223,7 @@ export default function WorktreeCleanupDialog({
         setSelected(new Set())
       }
     } catch {
-      setError('Could not remove those worktrees.')
+      setError('Couldn’t remove those worktrees.')
     } finally {
       setBusy(false)
     }

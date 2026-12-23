@@ -390,7 +390,7 @@ function appendMessage(message: ChiefMessage): ChiefMessage {
  * line gets a tick box and nothing to run). Nothing in it runs
  * until you tick and press "Do the N ticked".
  */
-function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
+function makeBrief(kind: 'morning' | 'away', auto: boolean): ChiefMessage | null {
   const now = Date.now()
   syncLineProposals(dayKey(new Date(now)))
   const view = inboxView()
@@ -407,6 +407,13 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
     .slice(0, 5)
     .map((f) => (f.kind === 'pr' ? f.detail : `${f.title}: ${f.detail}`).replace(/\s+/g, ' '))
   if (feed.length > 5) lines.push(`And ${feed.length - 5} more.`)
+  const items = feed.slice(0, 5).map((f) => ({
+    // Red checks are a failure to look at, not something ready.
+    kind: f.kind === 'pr' && /checks failed/.test(f.detail) ? ('error' as const) : f.kind,
+    title: f.kind === 'pr' && f.prNumber ? `#${f.prNumber}` : f.title,
+    detail: f.detail.replace(/\s+/g, ' ').replace(/^Pull request #\d+: /, ''),
+    at: f.at
+  }))
 
   const todayLines = planLines(now)
   const starts = todayLines
@@ -418,12 +425,52 @@ function makeBrief(kind: 'morning' | 'away'): ChiefMessage {
     .filter(isLive)
     .sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action) || a.createdAt - b.createdAt)
     .map((p) => p.id)
+
+  // One brief a day, brought up to date. Coming back to nothing new leaves it alone.
+  const today = dayKey(new Date(now))
+  const old = (getState().chief?.[today] ?? []).filter((m) => m.brief)
+  const last = old[old.length - 1]?.brief
+  const news =
+    lines.length > 0 ||
+    plan.some((id) => !last?.plan.includes(id)) ||
+    notes.some((id) => !last?.notes?.includes(id))
+  if (auto && !news) return null
+  if (!last && lines.length === 0 && plan.length === 0 && notes.length === 0)
+    return appendMessage({
+      id: randomUUID(),
+      at: now,
+      role: 'note',
+      text: 'Nothing new since you last looked.'
+    })
+  // What the earlier one already dealt with stays, with its Undo.
+  const byId = new Map(list().map((p) => [p.id, p]))
+  const doneLines = new Set(
+    (getState().days?.[today]?.lines ?? []).filter((l) => l.done).map((l) => l.id)
+  )
+  const handled = [...new Set(old.flatMap((m) => m.brief?.plan ?? []))].filter((id) => {
+    const p = byId.get(id)
+    return p !== undefined && !isLive(p)
+  })
+  const ticked = [...new Set(old.flatMap((m) => m.brief?.notes ?? []))].filter((id) =>
+    doneLines.has(id)
+  )
+  const allNotes = [...notes, ...ticked]
+  mutate((d) => {
+    if (d.chief?.[today]) d.chief[today] = d.chief[today].filter((m) => !m.brief)
+  })
   return appendMessage({
-    id: randomUUID(),
+    id: old[old.length - 1]?.id ?? randomUUID(),
     at: now,
     role: 'chief',
     text: kind === 'morning' ? 'Morning brief' : 'Brief',
-    brief: { kind, lines, plan, ...(notes.length ? { notes } : {}) }
+    brief: {
+      kind,
+      ...(lines.length > 0 || !last
+        ? { lines, items, ...(feed.length > 5 ? { more: feed.length - 5 } : {}) }
+        : { lines: last.lines, items: last.items, more: last.more }),
+      plan: [...plan, ...handled],
+      ...(allNotes.length ? { notes: allNotes } : {})
+    }
   })
 }
 
@@ -770,7 +817,7 @@ export function registerProposalsIpc(): void {
   )
 
   // A brief, now: what happened and a plan to tick.
-  ipcMain.handle('proposals:brief', (_evt, kind: unknown): ChiefMessage =>
-    makeBrief(kind === 'morning' ? 'morning' : 'away')
+  ipcMain.handle('proposals:brief', (_evt, kind: unknown, auto: unknown): ChiefMessage | null =>
+    makeBrief(kind === 'morning' ? 'morning' : 'away', auto === true)
   )
 }

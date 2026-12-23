@@ -1,0 +1,24 @@
+.cr-unsent-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  color: var(--text-muted);
+}
+/* Above the terminal: the same rows, in a strip of their own. */
+.session-detail-unsent {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+.session-detail-unsent:empty {
+  display: none;
+}

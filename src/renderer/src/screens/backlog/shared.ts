@@ -1,3 +1,4 @@
+import { age } from '../../lib/format-time'
 import { useEffect, useState } from 'react'
 import {
   loadTicketPullRequests,
@@ -50,25 +51,10 @@ export interface Lane {
 export function when(iso: string): string {
   const short = ago(iso)
   if (!short) return ''
+  if (short === 'now') return 'just now'
   return /\d[mhd]$/.test(short) ? `${short} ago` : `on ${short}`
 }
-export function ago(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime()
-  if (!Number.isFinite(ms)) return ''
-  const m = Math.round(ms / 60000)
-  if (m < 60) return `${Math.max(m, 1)}m`
-  const h = Math.round(m / 60)
-  if (h < 24) return `${h}h`
-  const d = Math.round(h / 24)
-  if (d < 60) return `${d}d`
-  // Older than that, the date; with the year once it isn't this year's.
-  const date = new Date(iso)
-  return date.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {})
-  })
-}
+export const ago = (iso: string): string => age(new Date(iso).getTime())
 export function fullDate(iso: string): string {
   const d = new Date(iso)
   return Number.isFinite(d.getTime())

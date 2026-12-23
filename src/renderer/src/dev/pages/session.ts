@@ -969,7 +969,7 @@ export function sessionHeader(h: Harness): Section {
           Boolean(group('current')?.querySelector('[data-cycle-strip="next"]'))
         )) &&
           !$('.backlog-row-carry') &&
-          /days left/.test(
+          /days? left|Ends today|Ended/.test(
             group('current')?.querySelector('[data-cycle-strip="next"]')?.textContent ?? ''
           ),
         group('current')?.querySelector('.cycle-strip')?.textContent?.slice(0, 120) ?? 'no strip'
@@ -1651,7 +1651,7 @@ export function sessionHeader(h: Harness): Section {
           'Copy pushes a toast confirming the note was copied',
           // Post's own toast may still be showing; look at every toast.
           await until(() =>
-            $$('.toast-message').some((t) => /copied|could not copy/i.test(t.textContent ?? ''))
+            $$('.toast-message').some((t) => /copied|couldn.t copy/i.test(t.textContent ?? ''))
           ),
           $$('.toast-message')
             .map((t) => t.textContent)

@@ -22,7 +22,7 @@ import {
 import { getAllSessionPrNumbers } from '../api-sessions'
 import { useEditorName } from '../state/useEditorName'
 import { KEYBOARD_MAP, type KeyboardActionId } from '../keyboard'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { needsYou } from '../lib/needsYou'
 import { parseTicketRequest } from '../../../main/engine/chiefLogic'
 import { parseMergeRequest } from '../../../main/engine/proposals'
@@ -600,7 +600,7 @@ export default function CommandPalette({
   }, [commandsOnly, searchTerm, branchCache, onSelectBranch])
 
   // Messages that matched this exact query. Choosing one opens its session in
-  // Chat at that message, as Open in session does on the Saved messages page.
+  // Chat at that message, as Open chat does on a saved message.
   const messageHits = useMemo<MessageHit[]>(
     () => (wantMessages && messageSearch?.query === searchTerm ? messageSearch.result.hits : []),
     [wantMessages, messageSearch, searchTerm]
@@ -997,11 +997,11 @@ export default function CommandPalette({
       tone: sessionTone(s.status),
       label: sessionTitle(s),
       sublabel: card
-        ? (s.waitingFor ?? (s.activityAt ? relativeTime(s.activityAt) : undefined))
+        ? (s.waitingFor ?? (s.activityAt ? age(s.activityAt) : undefined))
         : [projects.find((p) => p.id === s.record?.projectId)?.name, s.record?.branch]
             .filter(Boolean)
             .join(' · ') || undefined,
-      meta: card ? undefined : s.activityAt ? relativeTime(s.activityAt) : undefined,
+      meta: card ? undefined : s.activityAt ? age(s.activityAt) : undefined,
       searchText: sessionTitle(s),
       session: s,
       status: s.status,

@@ -8,7 +8,7 @@ import {
   type MainStatus
 } from '../../api-projects'
 import { Button, useConfirm } from '../../components/primitives'
-import { relativeTime } from '../../lib/format-time'
+import { age } from '../../lib/format-time'
 import type { PushToast } from '../../state/useToasts'
 import './MainTab.css'
 
@@ -211,7 +211,7 @@ export default function MainTab({
                   <span className="main-tab-subject" title={c.subject}>
                     {c.subject}
                   </span>
-                  <span className="main-tab-when">{relativeTime(c.authoredAt)}</span>
+                  <span className="main-tab-when">{age(c.authoredAt)}</span>
                 </li>
               ))}
             </ul>

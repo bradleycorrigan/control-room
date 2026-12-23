@@ -21,7 +21,13 @@ import {
 import { artifactPinning, artifacts } from './pages/artifacts'
 import { backlog } from './pages/backlog'
 import { branchSwitcher } from './pages/branchSwitcher'
-import { chatDroppedImage, chatView, messageSearch, savedMessages } from './pages/chat'
+import {
+  chatDroppedImage,
+  chatView,
+  messageSearch,
+  savedMessages,
+  unsentMessages
+} from './pages/chat'
 import { titleBarLayout } from './pages/titleBarLayout'
 import { buttonScaleScreens } from './pages/buttonScaleScreens'
 import { chiefReplies } from './pages/chiefReplies'
@@ -140,6 +146,7 @@ export async function runPagesCheck(ctx: PagesCheckContext): Promise<void> {
     chatDroppedImage(h),
     scrollingFullScreenAgent(h),
     savedMessages(h),
+    unsentMessages(h),
     messageSearch(h),
     terminalSettings(h),
     sessionHeader(h),

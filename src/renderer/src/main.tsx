@@ -41,6 +41,8 @@ window.addEventListener(
 // Anything that slips past a screen's own catch still reaches the app's log,
 // with what it was, instead of vanishing into a devtools nobody has open.
 window.addEventListener('error', (e) => {
+  // Chromium saying a resize took one more frame. Nothing failed.
+  if (e.message.startsWith('ResizeObserver loop')) return
   void window.api.invoke('log:rendererError', {
     screen: document.querySelector('.main-pane')?.getAttribute('data-screen') ?? 'unknown',
     message: e.message,

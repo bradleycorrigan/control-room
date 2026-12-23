@@ -4,7 +4,7 @@
 // already knows (generateProposals); main keeps the list (mergeOffers), asks the
 // model for better wording, and the renderer acts only when you tap.
 
-import type { FeedItem } from './chiefLogic'
+import type { FeedItem, FeedKind } from './chiefLogic'
 import type { HandledRecord } from '../days'
 
 export type ProposalAction =
@@ -558,6 +558,10 @@ export interface Brief {
   kind: 'morning' | 'away'
   /** What happened, one line each. */
   lines: string[]
+  /** The same, in parts, for drawing: which session, what it did and when. Missing on old briefs. */
+  items?: { kind: FeedKind; title: string; detail: string; at: number }[]
+  /** More happened than the ones listed. */
+  more?: number
   /** The proposals in the plan, in the order they run. */
   plan: string[]
   /** Today lines that are only notes: a tick box, nothing to run. By line id. */
@@ -616,7 +620,7 @@ export function planLine(p: Proposal): string {
 /** What happened to a proposal, as the one line that replaces it. */
 export function handledLine(p: Proposal): string {
   if (p.state === 'skipped') return `Skipped · ${p.title}`
-  if (p.state === 'failed') return `Could not ${ACTION_WORD[p.action].toLowerCase()} ${p.title}`
+  if (p.state === 'failed') return `Couldn’t ${ACTION_WORD[p.action].toLowerCase()} ${p.title}`
   return p.result ? `✓ ${p.result}` : `✓ ${ACTION_WORD[p.action]} ${p.title}`
 }
 
@@ -625,7 +629,7 @@ export function historyLine(p: Proposal): string {
   if (p.state === 'failed') {
     const r = (p.result ?? '').trim()
     if (!r) return `Failed: ${ACTION_WORD[p.action].toLowerCase()}`
-    return /^(failed|could not|not |undeliverable)/i.test(r) ? r : `Failed: ${r}`
+    return /^(failed|could not|couldn[’']t|not |undeliverable)/i.test(r) ? r : `Failed: ${r}`
   }
   return handledLine(p).replace(/^✓ /, '')
 }

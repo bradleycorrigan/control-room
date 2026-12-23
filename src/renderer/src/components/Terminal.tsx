@@ -343,7 +343,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
         lines.push(buffer.getLine(i)?.translateToString(true) ?? '')
       }
       const r = await copyText(lines.join('\n').replace(/\n+$/, ''))
-      flashNote(r.ok ? 'Copied' : 'Could not copy to the clipboard')
+      flashNote(r.ok ? 'Copied' : 'Couldn’t copy to the clipboard')
     }
   }))
 
@@ -576,7 +576,7 @@ const Terminal = forwardRef<TerminalHandle, Props>(function Terminal(
       const text = clipboardWrite(data)
       if (text) {
         void copyText(text).then((r) => {
-          if (!disposed) flashNote(r.ok ? 'Copied' : 'Could not copy to the clipboard')
+          if (!disposed) flashNote(r.ok ? 'Copied' : 'Couldn’t copy to the clipboard')
         })
       }
       return true

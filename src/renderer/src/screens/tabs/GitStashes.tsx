@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { StashEntry } from '../../api'
 import { Button } from '../../components/primitives'
-import { relativeTime } from '../../lib/format-time'
+import { age } from '../../lib/format-time'
 
 /**
  * "Put aside": changes saved away with `git stash`. This branch's first, then
@@ -32,7 +32,7 @@ export default function GitStashes({
         <span className="git-stash-message">{s.message}</span>
         <span className="git-stash-meta">
           {s.branch ? `${s.branch} · ` : ''}
-          {relativeTime(s.at)} · {s.files} file{s.files === 1 ? '' : 's'}
+          {age(s.at)} · {s.files} file{s.files === 1 ? '' : 's'}
         </span>
       </span>
       <Button
@@ -58,7 +58,9 @@ export default function GitStashes({
 
   return (
     <section className="git-stashes" data-git-stashes>
-      <h4 className="git-stashes-heading">Put aside · {mine.length}</h4>
+      <h4 className="git-stashes-heading">
+        Put aside <span className="cr-caption-count">{mine.length}</span>
+      </h4>
       {mine.length > 0 ? (
         <ul className="git-stash-list">{mine.map(row)}</ul>
       ) : (

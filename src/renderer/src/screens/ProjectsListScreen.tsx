@@ -11,10 +11,10 @@ import type { PushToast } from '../state/useToasts'
 type SortMode = 'changed' | 'lastSession' | 'activeSessions' | 'visits'
 
 const SORT_OPTIONS: { value: SortMode; label: string }[] = [
-  { value: 'changed', label: 'Recently Changed' },
-  { value: 'lastSession', label: 'Last Session' },
-  { value: 'activeSessions', label: 'Active Sessions' },
-  { value: 'visits', label: 'Most Visited' }
+  { value: 'changed', label: 'Recently changed' },
+  { value: 'lastSession', label: 'Last session' },
+  { value: 'activeSessions', label: 'Active sessions' },
+  { value: 'visits', label: 'Most visited' }
 ]
 
 interface Props {
@@ -200,7 +200,7 @@ export default function ProjectsListScreen({
   const handlePin = async (project: Project): Promise<void> => {
     const result = await updateProject(project.id, { pinned: !project.pinned })
     if (!result) {
-      pushToast('Failed to update project.')
+      pushToast('Couldn’t update the project')
       return
     }
     // The row re-sorts under the cursor, which on its own reads as a glitch

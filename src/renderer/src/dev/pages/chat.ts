@@ -1123,6 +1123,53 @@ export function chatView(h: Harness): Section {
   }
 }
 
+export function unsentMessages(h: Harness): Section {
+  const { openSessionByTitle, check } = h
+  // ---- Unsent messages ----
+  // A message whose Claude never started stays in the chat with a way to send it again.
+  return {
+    name: 'Unsent messages',
+    run: async () => {
+      type Unsent = { id: string; sessionId: string; state: string }
+      const held = (): Promise<Unsent[]> => api.invoke<Unsent[]>('unsent:list')
+      for (const m of await held()) await api.invoke('unsent:drop', m.id)
+      await openSessionByTitle('Waiting session')
+      await click(byText('.session-detail-actions .cr-segmented__option', 'Chat'))
+      await until(() => Boolean($('[data-chat-view] [data-chat-you]')), 4000)
+      await api.invoke('dev:unsent', 'fixture-rec-waiting', 'unsentcheck keep me')
+      const row = (): HTMLElement | null => $('[data-chat-view] [data-unsent="failed"]')
+      await until(() => Boolean(row()), 3000)
+      await check(
+        'a message Claude never got stays in the chat, says why, and offers Try again and Copy',
+        /unsentcheck keep me/.test(row()?.textContent ?? '') &&
+          /Not sent: Claude didn’t start/.test(row()?.textContent ?? '') &&
+          Boolean(row()?.querySelector('[data-unsent-retry]')) &&
+          Boolean(byText('[data-unsent] button', 'Copy')),
+        row()?.textContent ?? 'no row'
+      )
+      await check(
+        'a pop-up says so too, wherever you are',
+        await until(
+          () =>
+            $$('.toast-message').some((t) =>
+              /Couldn’t send your message to Waiting session/.test(t.textContent ?? '')
+            ),
+          3000
+        ),
+        $$('.toast-message')
+          .map((t) => t.textContent)
+          .join(' | ')
+      )
+      await click(row()?.querySelector<HTMLElement>('[aria-label="Discard this message"]') ?? null)
+      await check(
+        'the cross drops it',
+        (await until(() => !row(), 3000)) && (await held()).length === 0,
+        row()?.textContent ?? 'still kept'
+      )
+    }
+  }
+}
+
 export function savedMessages(h: Harness): Section {
   const { openSessionByTitle, ctx, check } = h
   // ---- Saved messages ----
@@ -1256,10 +1303,20 @@ export function savedMessages(h: Harness): Section {
         yours()?.textContent?.slice(0, 80)
       )
 
-      // Open in session lands in the chat, on that message.
-      await click(yours()?.querySelector<HTMLElement>('[data-saved-open]') ?? null)
+      // A click on the message shows all of it; its button goes to the chat.
+      const reader = (): HTMLElement | null => $('[data-saved-reader]')
+      const readerOpen = (): HTMLElement | null => $('[data-saved-reader-open]')
+      await click(yours()?.querySelector<HTMLElement>('[data-saved-text]') ?? null)
       await check(
-        'Open in session opens the chat at that message',
+        'clicking a saved message shows the whole message',
+        (await until(() => Boolean(readerOpen()), 3000)) &&
+          ($('[data-saved-reader-text]')?.textContent ?? '').includes('Clean up the worktrees') &&
+          readerOpen()?.textContent === 'Open chat',
+        reader()?.textContent ?? 'no reader'
+      )
+      await click(readerOpen())
+      await check(
+        'Open chat opens the chat at that message',
         await until(() => {
           const el = $<HTMLElement>('[data-chat-view] [data-chat-you][data-entry-id]')
           const sc = $<HTMLElement>('.cr-chat-scroll')
@@ -1277,6 +1334,53 @@ export function savedMessages(h: Harness): Section {
           .map((c) => c.textContent)
           .join(' | ')
       )
+
+      // A message whose session was deleted, worktree and branch included:
+      // still readable, and its chat comes back in one click.
+      await api.invoke('saved:toggle', 'fixture-claude-deleted', {
+        id: 'gone-1',
+        role: 'assistant',
+        text: '## Done\n\nThe export reads from the **orders** model now.',
+        at: '2020-01-01T09:00:00.000Z'
+      })
+      await ctx.goTo('home')
+      await click(byText('.app-titlebar-no-drag .cr-segmented__option', 'Artifacts'))
+      await until(() => Boolean(savedItem()), 3000)
+      await click(savedItem())
+      // The stars above went through the window's own copy; this one didn't.
+      await api.invoke('saved:list')
+      const gone = (): HTMLElement | undefined =>
+        cards().find((c) => c.dataset.savedCard === 'gone-1')
+      await click(yours()?.querySelector<HTMLElement>('[data-saved-name]') ?? null)
+      await typeText('Cleanup ask again')
+      await key('Enter')
+      await until(() => Boolean(gone()), 3000)
+      await click(gone()?.querySelector<HTMLElement>('[data-saved-open]') ?? null)
+      await check(
+        'a deleted session’s message says what its chat reopens on',
+        (await until(() => readerOpen()?.textContent === 'Reopen chat', 3000)) &&
+          (reader()?.textContent ?? '').includes('new copy of main') &&
+          Boolean(reader()?.querySelector('strong')),
+        reader()?.textContent ?? 'no reader'
+      )
+      await click(readerOpen())
+      await check(
+        'Reopen chat brings a deleted session back, in its chat',
+        await until(
+          () =>
+            !reader() &&
+            Boolean($('[data-chat-view]')) &&
+            ($('.session-detail')?.textContent ?? '').includes('Deleted session'),
+          30000
+        ),
+        `${reader()?.textContent ?? 'reader closed'}; ${$('.session-detail')?.textContent?.slice(0, 120) ?? 'no session'}`
+      )
+      await api.invoke('sessions:delete', 'fixture-rec-deleted', {
+        removeWorktree: true,
+        discardChanges: true
+      })
+      await api.invoke('saved:remove', 'fixture-claude-deleted:gone-1')
+      await ctx.refreshSessions()
 
       // Remove from the page: gone from the strip and the star.
       await ctx.goTo('home')

@@ -1359,7 +1359,7 @@
   opacity: 1;
 }
 
-/* A message the saved strip or "Open in session" just scrolled to. */
+/* A message the saved strip or "Open chat" just scrolled to. */
 [data-entry-id][data-flash] {
   animation: cr-chat-flash 1.8s var(--motion-easing);
 }

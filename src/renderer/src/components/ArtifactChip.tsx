@@ -27,7 +27,7 @@ function artifactActions(
       icon: 'Link',
       onClick: () =>
         void copyText(artifact.url).then((r) =>
-          pushToast?.(r.ok ? 'Link copied.' : (r.error ?? 'Could not copy the link.'))
+          pushToast?.(r.ok ? 'Link copied.' : (r.error ?? 'Couldn’t copy the link.'))
         )
     },
     ...(ticketKey

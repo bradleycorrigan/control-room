@@ -459,7 +459,9 @@ export function projectsTidy(h: Harness): Section {
         await check(
           'each worktree says when it was last committed to, so abandoned ones stand out',
           rows.some((r) =>
-            /Last commit .+ ago/.test(r.querySelector('.wt-cleanup-row-age')?.textContent ?? '')
+            /Last commit (just now|.+ ago)/.test(
+              r.querySelector('.wt-cleanup-row-age')?.textContent ?? ''
+            )
           ),
           rows
             .map((r) => r.querySelector('.wt-cleanup-row-age')?.textContent ?? 'no age')
@@ -805,10 +807,12 @@ export function projectsTidy(h: Harness): Section {
             () => Boolean(byText('.command-palette-item-label', 'feature/remote-only')),
             5000
           ),
-          `palette shows: ${$$('.command-palette-item-label')
-            .map((el) => el.textContent ?? '')
-            .slice(0, 12)
-            .join(' | ') || 'nothing'}`
+          `palette shows: ${
+            $$('.command-palette-item-label')
+              .map((el) => el.textContent ?? '')
+              .slice(0, 12)
+              .join(' | ') || 'nothing'
+          }`
         )
         await click(byText('.command-palette-item-label', 'feature/remote-only'))
         await check(
@@ -1297,7 +1301,7 @@ export function reviewQueue(h: Harness): Section {
       const groupIds = (): string[] =>
         $$('[data-review-group]').map((g) => g.getAttribute('data-review-group') ?? '')
       const toReviewHead = (): string =>
-        `To review · ${$('[data-sidebar-section="chief-review"]')?.getAttribute('data-count') ?? ''}`
+        `To review ${$('[data-sidebar-section="chief-review"]')?.getAttribute('data-count') ?? ''}`
       await check(
         'only the finished session with no open pull request is listed',
         groupIds().join(',') === 'fixture-rec-idle',
@@ -1307,7 +1311,7 @@ export function reviewQueue(h: Harness): Section {
         'the Chief tab has no Review tab beside it, and its side panel counts sessions, not files',
         !$$<HTMLElement>('[aria-label="Primary view"] button').some((b) =>
           /^Review/.test(b.textContent?.trim() ?? '')
-        ) && /To review · 1$/.test(toReviewHead().trim()),
+        ) && /To review 1$/.test(toReviewHead().trim()),
         toReviewHead()
       )
       await check(
@@ -1333,7 +1337,7 @@ export function reviewQueue(h: Harness): Section {
       const toReview = (): HTMLElement | null => $('[data-branch-group="to-review"]')
       await check(
         'the project\'s branch list has a "To review" group at the top, holding the Idle session once',
-        /To review · 1/.test(toReview()?.textContent ?? '') &&
+        /To review 1/.test(toReview()?.textContent ?? '') &&
           toReview()?.querySelectorAll('[data-session-branch]').length === 1 &&
           $$('[data-session-branch="fixture/idle"]').length === 1 &&
           $('[data-branch-group]')?.getAttribute('data-branch-group') === 'to-review',

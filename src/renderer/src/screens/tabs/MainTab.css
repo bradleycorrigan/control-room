@@ -60,11 +60,10 @@
 
 .main-tab-caption {
   margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-meta-size);
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--text);
 }
 
 .main-tab-line {

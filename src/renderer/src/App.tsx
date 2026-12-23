@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppWindowEvents } from './state/useAppWindowEvents'
+import { retryUnsent, useUnsent } from './state/unsent'
 import type { PrPanelTarget } from './components/prPanelTarget'
 import type { LiveSession } from '../../main/store/types'
 import ViewRouter from './ViewRouter'
@@ -622,6 +623,34 @@ function App(): React.JSX.Element {
   // The review sheet: what a session said and its changes, over the Chief tab or
   // the chief docked on Home. Anywhere else "See changes" still opens Projects.
   const [reviewSheetId, setReviewSheetId] = useState<string | null>(null)
+  // It belongs to the page you opened it on: going anywhere else closes it.
+  const here = `${view}|${openProjectId ?? ''}|${openSessionKey ?? ''}`
+  const [sheetPage, setSheetPage] = useState(here)
+  if (sheetPage !== here) {
+    setSheetPage(here)
+    setReviewSheetId(null)
+  }
+  // A message Claude never got says so wherever you are.
+  const unsent = useUnsent()
+  const toldUnsent = useRef(new Set<string>())
+  useEffect(() => {
+    for (const m of unsent) {
+      const told = `${m.id}:${m.at}`
+      if (m.state !== 'failed' || toldUnsent.current.has(told)) continue
+      toldUnsent.current.add(told)
+      // An old one waits in its session, not in your face at every launch.
+      if (Date.now() - m.at > 3_600_000) continue
+      const title = sessionsRef.current.find((s) => s.record?.id === m.sessionId)?.record?.title
+      pushToast(`Couldn’t send your message${title ? ` to ${title}` : ''}: ${m.reason}`, {
+        tone: 'error',
+        action: { label: 'Try again', onClick: () => void retryUnsent(m.id) },
+        secondary: {
+          label: 'Open',
+          onClick: () => openSessionByKey(`record:${m.sessionId}`)
+        }
+      })
+    }
+  }, [unsent, pushToast, openSessionByKey])
   const chiefShowing =
     view === 'chief' || (view === 'home' && chiefDockDocked && !chiefDockCollapsed)
   const chiefShowingRef = useRef(chiefShowing)
@@ -1074,7 +1103,7 @@ function App(): React.JSX.Element {
         return
       }
       const result = await openSessionInIde(session.record.id)
-      if (!result.ok) pushToast(result.error ?? 'Could not open it in your editor.')
+      if (!result.ok) pushToast(result.error ?? 'Couldn’t open it in your editor.')
     },
     [currentSession, pushToast]
   )
@@ -1570,7 +1599,7 @@ function App(): React.JSX.Element {
                       variant="outlined"
                       onClick={() => {
                         void navigator.clipboard.writeText(attach)
-                        pushToast('Attach command copied.')
+                        pushToast('Copied')
                       }}
                     >
                       Copy command
@@ -1631,7 +1660,7 @@ function App(): React.JSX.Element {
                 openSessionInGroup(`record:${record.id}`, group)
                 // The sheet closing and a screen changing underneath is not, on its
                 // own, confirmation that anything happened. Say so.
-                pushToast(`Session created: ${record.title}. The agent is starting.`)
+                pushToast(`Starting: ${record.title}`, { tone: 'success' })
               }}
             />
           </Modal>

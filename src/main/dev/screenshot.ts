@@ -381,6 +381,11 @@ export async function runScreenshotFlow(win: BrowserWindow): Promise<void> {
       ? writeDayForCheck(date, events as never[])
       : false
   })
+  // A message whose Claude never started, without waiting out the 20 seconds.
+  ipcMain.handle('dev:unsent', async (_evt, sessionId: string, text: string) => {
+    const { holdMessage, settleMessage } = await import('../unsent')
+    settleMessage(holdMessage(sessionId, text), 'Claude didn’t start')
+  })
   ipcMain.handle('dev:ipc-log-clear', () => {
     invokeLog.length = 0
     return true

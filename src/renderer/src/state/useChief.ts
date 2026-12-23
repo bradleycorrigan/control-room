@@ -13,7 +13,6 @@ import {
 import {
   chiefKinds,
   feedFromInbox,
-  flatMessages,
   isToday,
   mentionName,
   messageBody,
@@ -151,7 +150,18 @@ export function useChief(
     () => feedFromInbox(inbox.view.items, { changedFiles }, kinds),
     [inbox.view.items, changedFiles, kinds]
   )
-  const messages = useMemo(() => flatMessages(days), [days])
+  // One brief a day: an earlier version's extra ones, and empty ones, are left out.
+  const messages = useMemo(
+    () =>
+      Object.values(days)
+        .map((day) => {
+          const last = day.filter((m) => m.brief).at(-1)
+          return day.filter((m) => !m.brief || m === last)
+        })
+        .flat()
+        .sort((a, b) => a.at - b.at),
+    [days]
+  )
   const timeline = useMemo(() => mergeTimeline(feed, messages), [feed, messages])
   const named = useMemo<NamedSession[]>(
     () =>
@@ -183,10 +193,12 @@ export function useChief(
     onSeeChanges
   })
 
-  const brief = useCallback(async (): Promise<void> => {
-    await window.api.invoke('proposals:brief', new Date().getHours() < 12 ? 'morning' : 'away')
+  const brief = useCallback(async (auto = false): Promise<void> => {
+    const kind = new Date().getHours() < 12 ? 'morning' : 'away'
+    await window.api.invoke('proposals:brief', kind, auto)
   }, [])
-  // Coming back after time away, with proposals waiting: one brief, once per absence.
+  // Coming back after time away, with proposals waiting: the brief is brought up
+  // to date, once per absence, and only if something is new.
   const briefedFor = useRef<number | null>(null)
   const away = inbox.view.awaySince
   const waitingProposals = proposals.live.length + proposals.inBrief.length
@@ -199,7 +211,7 @@ export function useChief(
     }
     if (waitingProposals === 0) return
     briefedFor.current = away
-    void brief()
+    void brief(true)
   }, [inbox.loaded, away, haveBrief, waitingProposals, brief])
 
   // With no message picked, a reply goes to the newest question from a session.
@@ -405,7 +417,7 @@ export function useChief(
           `✓ Merged ${plural(merged.length, 'pull request', 'pull requests')}`
         )
       }
-      if (problems.length > 0) setError(`Could not merge ${problems.join('; ')}`)
+      if (problems.length > 0) setError(`Couldn’t merge ${problems.join('; ')}`)
     },
     [markHandled]
   )

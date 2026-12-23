@@ -3,7 +3,7 @@ import { getCommitDetail, getCommitFileDiff, type CommitDetail, type GitLogCommi
 import { Button, Icon } from '../../components/primitives'
 import CopyButton from '../../components/CopyButton'
 import PrChip from '../../components/PrChip'
-import { relativeTime } from '../../lib/format-time'
+import { age } from '../../lib/format-time'
 import { splitPatchByFile } from '../../lib/patch'
 import { parseCommitSubject } from '../../lib/commit-log'
 import GitDiffView from './GitDiffView'
@@ -122,7 +122,7 @@ export default function GitCommitView({
           <span className="git-commit-meta">
             {loaded?.authorName || commit.authorName || 'Unknown'}
             {' · '}
-            {relativeTime(commit.authoredAt)}
+            {age(commit.authoredAt)}
             {' · '}
             <span className="git-tab-commit-sha">{commit.sha.slice(0, 7)}</span>
             <CopyButton text={commit.sha} label="Copy commit hash" />

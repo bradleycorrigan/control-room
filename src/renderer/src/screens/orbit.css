@@ -83,8 +83,6 @@
   font-size: var(--text-micro-size);
   line-height: var(--text-micro-line);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-muted);
   /* Plain text: the ring line runs behind it, and a halo in the page colour keeps it readable. */
   text-shadow:

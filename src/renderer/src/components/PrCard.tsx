@@ -226,7 +226,7 @@ export default function PrCard({
     setError(null)
     const r = await continueWithSession(sessionId, draft.trim(), [])
     setBusy(null)
-    if (!r.ok) return setError(r.error ?? 'Could not send it to Claude.')
+    if (!r.ok) return setError(r.error ?? 'Couldn’t send it to Claude.')
     setDraft(null)
     pushToast?.('Sent the failed check’s log to Claude.')
   }
@@ -244,7 +244,7 @@ export default function PrCard({
     setError(null)
     const r = await mergePullRequest(sessionId, prRef, method, true)
     setBusy(null)
-    if (!r.ok) return setError(r.error ?? 'Could not merge it.')
+    if (!r.ok) return setError(r.error ?? 'Couldn’t merge it.')
     markPullRequestFinished(sessionId, prRef, 'MERGED')
     setMerged(true)
     const line = await tickTodayLinesFor(sessionId).catch(() => null)
@@ -299,9 +299,9 @@ export default function PrCard({
       await navigator.clipboard.writeText(
         `:github: ${pr.title ?? `Pull request ${name}`}\n:pr-arrow: ${pr.url}/changes`
       )
-      pushToast?.('Message copied.')
+      pushToast?.('Copied')
     } catch {
-      pushToast?.('Could not copy. Try selecting the text by hand.')
+      pushToast?.('Couldn’t copy. Try selecting the text by hand.')
     }
   }
 

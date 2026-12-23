@@ -101,10 +101,14 @@ export function chiefPlanKinds(h: Harness): Section {
       await until(() => Boolean(rowOf(WORK)?.querySelector('[data-chief-note-tick]')), 4000)
       const saved = await lines(date)
       await api.invoke('proposals:brief', 'away')
-      await until(() => briefs().length >= 2, 4000)
-      await wait(400)
+      await wait(1200)
       await check(
-        'the choice is kept on the Today line and a new brief follows it',
+        'a second brief takes the first one’s place, so there is one a day',
+        briefs().length === 1,
+        `${briefs().length} briefs`
+      )
+      await check(
+        'the choice is kept on the Today line and the updated brief follows it',
         saved.find((l) => l.text === WORK)?.kind === 'note' &&
           saved.find((l) => l.text === NOTE)?.kind === 'ask' &&
           Boolean(rowOf(WORK)?.querySelector('[data-chief-note-tick]')) &&

@@ -63,7 +63,7 @@ export function chiefReplies(h: Harness): Section {
       await check(
         'a list whose items start with session names draws as rows with a status word and a time',
         rows.length === 2 &&
-          rows.every((r) => /ago|just now/.test(r.textContent ?? '')) &&
+          rows.every((r) => /now$|\d[mhd]$/.test(r.textContent ?? '')) &&
           /needs an answer/.test(rows[0].textContent ?? '') &&
           !reply?.querySelector('.md-text li'),
         rows.map((r) => r.textContent).join(' | ')

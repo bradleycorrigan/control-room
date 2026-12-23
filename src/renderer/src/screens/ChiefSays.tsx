@@ -1,5 +1,5 @@
 import { StatusDot } from '../components/primitives'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import type { SessionStatus } from '../../../main/store/types'
 
 /** A message card from the chief: a status dot, who it is about, what happened and when, then the words. */
@@ -45,7 +45,7 @@ export default function ChiefSays({
         ) : (
           <b className="chief-card-title">{title}</b>
         )}
-        <span className="chief-message-time">{time ? `${what} · ${relativeTime(at)}` : what}</span>
+        <span className="chief-message-time">{time ? `${what} · ${age(at)}` : what}</span>
       </span>
       {children}
     </div>

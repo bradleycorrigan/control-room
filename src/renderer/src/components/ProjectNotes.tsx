@@ -87,7 +87,7 @@ function PinnedLinks({
     const res = await setProjectPinnedLinks(projectId, next)
     if (!res.ok) {
       setList(previous)
-      setError(res.error ?? 'Could not save the links.')
+      setError(res.error ?? 'Couldn’t save the links.')
       return false
     }
     setError(null)
@@ -121,7 +121,7 @@ function PinnedLinks({
 
   const open = (link: PinnedLinkItem): void => {
     void openExternal(link.url).then((err) => {
-      if (err) pushToast(`Could not open the link: ${err}`)
+      if (err) pushToast(`Couldn’t open the link: ${err}`)
     })
   }
 

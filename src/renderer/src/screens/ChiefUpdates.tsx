@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { IconButton } from '../components/primitives'
 import { SidebarSection } from '../components/SidebarSection'
 import { useChiefUi } from '../state/useChief'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import type { InboxItem } from '../api'
 
 const KIND_WORD: Record<string, string> = {
@@ -50,7 +50,7 @@ export default function ChiefUpdates(): React.JSX.Element | null {
               <span className="chief-update-kind">{KIND_WORD[item.kind] ?? item.kind}</span>
               <span className="chief-update-title">{item.title}</span>
               <span className="chief-update-detail">{item.detail}</span>
-              <span className="chief-update-when">{relativeTime(item.at)}</span>
+              <span className="chief-update-when">{age(item.at)}</span>
             </button>
             <IconButton
               icon="X"

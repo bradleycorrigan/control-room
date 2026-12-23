@@ -4,7 +4,7 @@ import { getSessionActivity, getSessionTicketLinks } from '../api'
 import { Badge, Button, EmptyState } from '../components/primitives'
 import KeyChips from '../components/primitives/KeyChips'
 import { isLiveStatus } from '../lib/gridLayout'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import {
   LABEL_RADIUS,
   RADIUS,
@@ -533,7 +533,7 @@ function OrbitNode({
             <div className="orbit-card-meta">
               {project}
               <span aria-hidden="true"> · </span>
-              <span>{relativeTime(session.activityAt)}</span>
+              <span>{age(session.activityAt)}</span>
             </div>
             <div className="orbit-card-foot">
               <Badge status={session.status} variant="bare" />

@@ -183,6 +183,10 @@
   gap: 2px;
 }
 
+.git-branches-quiet {
+  align-self: flex-start;
+}
+
 .git-branches-row {
   position: relative;
   margin: 0;
@@ -703,7 +707,7 @@
 }
 
 .git-changes-file[data-selected] {
-  background: var(--accent-soft);
+  background: var(--row-selected);
 }
 
 .git-changes-file input,
@@ -1110,4 +1114,36 @@
 .git-tab[data-embedded] .git-changes-file > input[type='checkbox'],
 .git-tab[data-embedded] .git-changes-row-action {
   display: none;
+}
+
+/* In the review sheet long lines wrap, so nothing scrolls sideways. */
+.git-tab[data-embedded] .git-diff .diff-line {
+  white-space: pre-wrap;
+}
+.git-tab[data-embedded] .git-diff-text {
+  overflow-wrap: anywhere;
+}
+.git-changes-junk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-caption-size);
+  cursor: pointer;
+}
+.git-changes-junk:hover {
+  color: var(--text);
+}
+
+/* The sheet is a raised surface: the diff sits on the page's ground, whole,
+   and the picked file needs a fill that shows on it. */
+.git-tab[data-embedded] .git-changes-diff {
+  background: var(--bg);
+}
+.git-tab[data-embedded] .git-changes-file[data-selected] {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }

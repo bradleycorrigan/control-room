@@ -1,6 +1,6 @@
 import type { LiveSession, SessionStatus } from '../../../main/store/types'
 import type { DayLine, HandledRecord } from '../../../main/days'
-import type { FeedItem } from '../../../main/engine/chiefLogic'
+import type { FeedItem, FeedKind } from '../../../main/engine/chiefLogic'
 import { oneLine } from '../../../main/engine/inboxEvents'
 import type { Proposal } from '../../../main/engine/proposals'
 import type { ReviewGroup } from '../state/useReviewQueue'
@@ -32,6 +32,15 @@ export const QUEUE_DOT: Partial<Record<QueueKind, SessionStatus>> = {
   failed: 'errored',
   draft: 'shell',
   done: 'done'
+}
+
+/** The dot a message about a session wears, in the chief's list and its brief. */
+export const FEED_DOT: Record<FeedKind, SessionStatus> = {
+  question: 'needs_attention',
+  error: 'errored',
+  ready: 'ready',
+  finished: 'done',
+  pr: 'ready'
 }
 
 /** The short word in the row's first column. */
@@ -119,19 +128,6 @@ function tagForCard(ps: Proposal[]): string[] {
   if (!p) return []
   if (p.state === 'failed') return ['failed']
   return [p.action === 'fix' ? 'fix drafted' : 'draft ready']
-}
-
-/** "3m", "2h", "Tue", "12 Dec": short, and the same width for the same age. */
-export function queueAge(at: number, now: number): string {
-  const s = Math.max(0, Math.round((now - at) / 1000))
-  if (s < 60) return 'now'
-  const m = Math.round(s / 60)
-  if (m < 60) return `${m}m`
-  const h = Math.round(m / 60)
-  if (h < 24) return `${h}h`
-  const d = new Date(at)
-  if (h < 24 * 7) return d.toLocaleDateString([], { weekday: 'short' })
-  return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
 const DONE_WORD: Record<string, string> = {

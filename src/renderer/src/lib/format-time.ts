@@ -1,13 +1,30 @@
-/** "just now", "42s ago", "5m ago", "3h ago", "12d ago"; "never" for no time at all. */
-export function relativeTime(ts: number | null): string {
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/**
+ * How old something is, the one way the app writes it on its own: "now", "5m",
+ * "3h", "12d", then the date ("15 Sep", with the year once it isn't this year's).
+ */
+export function age(ts: number | null, now = Date.now()): string {
   if (ts === null) return 'never'
-  const seconds = Math.round((Date.now() - ts) / 1000)
-  if (seconds < 5) return 'just now'
-  if (seconds < 60) return `${seconds}s ago`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.round(hours / 24)
-  return `${days}d ago`
+  if (!Number.isFinite(ts)) return ''
+  const ms = now - ts
+  if (ms < MINUTE) return 'now'
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)}m`
+  if (ms < DAY) return `${Math.floor(ms / HOUR)}h`
+  if (ms < 30 * DAY) return `${Math.floor(ms / DAY)}d`
+  const date = new Date(ts)
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {})
+  })
+}
+
+/** The same inside a sentence: "just now", "5m ago", "on 15 Sep". */
+export function relativeTime(ts: number | null): string {
+  const short = age(ts)
+  if (short === 'now') return 'just now'
+  return /\d[mhd]$/.test(short) ? `${short} ago` : /\d/.test(short) ? `on ${short}` : short
 }

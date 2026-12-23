@@ -1011,7 +1011,7 @@ export function homeLayouts(h: Harness): Section {
           () => /^\d+ waiting/.test($('[data-chief-column] .chief-caption')?.textContent ?? ''),
           3000
         )
-        const dockedCount = /^(\d+) waiting/.exec(
+        const dockedCount = /^(\d+) needs? you/.exec(
           $('[data-chief-column] .chief-caption')?.textContent ?? ''
         )?.[1]
         {
@@ -1046,7 +1046,7 @@ export function homeLayouts(h: Harness): Section {
             'the Chief button names how many are waiting',
             Boolean(dockedCount) &&
               ($('[data-day-chief]')?.textContent ?? '').replace(/\s+/g, ' ').trim() ===
-                `Chief · ${dockedCount} waiting`,
+                `Chief, ${dockedCount} waiting`,
             `${$('[data-day-chief]')?.textContent ?? 'no button'}; docked said ${dockedCount}`
           )
           // The window resize lands in steps and the header reflows with it, so

@@ -3,7 +3,7 @@ import { Button, Card, Icon, IconTile, IconButton, StatusDot } from './primitive
 import type { Project } from '../../../main/store/types'
 import { formatHomePath } from '../lib/format-path'
 import { useHomeDir } from '../state/useHomeDir'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { heatLevel, weeksThatFit } from '../lib/activity-strip'
 
 interface Props {
@@ -236,7 +236,7 @@ export default function ProjectRow({
           <StatusDot status={activeCount > 0 ? 'working' : 'stopped'} size={8} />
           {activeCount > 0 ? `${activeCount} running` : 'no sessions running'}
         </span>
-        <span className="project-row-changed">{relativeTime(lastChangedAt)}</span>
+        <span className="project-row-changed">{age(lastChangedAt)}</span>
       </div>
       <div className="project-row-tidy">{footer}</div>
     </Card>

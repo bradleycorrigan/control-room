@@ -291,7 +291,7 @@ function dateWords(iso: string | null): string {
  */
 export default function ArtifactsScreen(props: ArtifactsScreenProps): React.JSX.Element {
   const { place } = useArtifactLibrary()
-  if (place.type === 'saved') return <SavedMessages onOpenSession={props.onOpenSession} />
+  if (place.type === 'saved') return <SavedMessages />
   return <ArtifactsBrowser {...props} />
 }
 
@@ -430,7 +430,7 @@ function ArtifactsBrowser({
 
   const copy = (a: Artifact): void => {
     void copyText(a.link).then((r) =>
-      pushToast(r.ok ? 'Link copied.' : (r.error ?? 'Could not copy the link.'))
+      pushToast(r.ok ? 'Link copied.' : (r.error ?? 'Couldn’t copy the link.'))
     )
   }
   const startAbout = (a: Artifact): void => {

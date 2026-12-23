@@ -1832,6 +1832,42 @@ export function registerShotScreens(deps: ShotDeps): void {
     item?.click()
     await new Promise((r) => setTimeout(r, 600))
   })
+  // A message Claude never got, in the chat, with the pop-up that says so.
+  registerShotScreen('session-unsent', async () => {
+    try {
+      sessionStorage.setItem('cr-session-view', 'chat')
+    } catch {
+      // shot runs have storage; nothing to do without it
+    }
+    setPaletteOpen(false)
+    setView('sessions')
+    setOpenSessionKey('record:fixture-rec-waiting')
+    await new Promise((r) => setTimeout(r, 2500))
+    await window.api.invoke(
+      'dev:unsent',
+      'fixture-rec-waiting',
+      'Use the orders model for the totals, and keep the old table until Friday.'
+    )
+    await new Promise((r) => setTimeout(r, 1500))
+  })
+  registerShotScreen('saved-reader', async () => {
+    await window.api.invoke('saved:toggle', 'fixture-claude-deleted', {
+      id: 'shot-gone',
+      role: 'assistant',
+      text: '## Done\n\nThe export reads from the **orders** model now.\n\n- Refunds come out as negative rows\n- The old table is still there\n\n```sh\nnpm test\n```',
+      at: new Date(Date.now() - 86_400_000).toISOString()
+    })
+    await seedSaved()
+    setPaletteOpen(false)
+    setView('artifacts')
+    await new Promise((r) => setTimeout(r, 1500))
+    ;[...document.querySelectorAll<HTMLElement>('[data-artifacts-rail] .projects-rail-item')]
+      .find((el) => el.textContent?.trim().startsWith('Saved messages'))
+      ?.click()
+    await new Promise((r) => setTimeout(r, 600))
+    document.querySelector<HTMLElement>('[data-saved-card="shot-gone"] [data-saved-text]')?.click()
+    await new Promise((r) => setTimeout(r, 900))
+  })
   // dbt lineage on the Errored session (its worktree is a dbt project in the
   // fixture): the side panel, then the full-screen graph with every level.
   const openDbtSession = async (): Promise<(ms: number) => Promise<void>> => {

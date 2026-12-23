@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useStoredState } from '../state/useStoredState'
 import { Avatar } from './backlogGlyphs'
 import { statusKind } from './backlogStatus'
@@ -7,14 +7,15 @@ import type { JiraBoardData } from '../api'
 import { PanelHeader, StatusDot } from '../components/primitives'
 import { loadTicketPullRequests, openExternal, type JiraIssue } from '../api'
 import { sessionsForTicket } from './backlog/ticketSessions'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import { sessionTitle } from '../lib/session-title'
 import { statusWord } from '../lib/statusWords'
-import { savedLabel, useSavedMessages } from '../state/savedMessages'
+import { savedLabel, useSavedMessages, type SavedMessage } from '../state/savedMessages'
+import SavedMessageReader from '../components/SavedMessageReader'
 import { needsYou } from '../lib/needsYou'
 import { useQueue } from '../state/useQueue'
 import { useChiefUi } from '../state/useChief'
-import { QUEUE_DOT, queueAge, type QueueRow } from '../lib/queueRows'
+import { QUEUE_DOT, type QueueRow } from '../lib/queueRows'
 
 function Empty({ children }: { children: string }): React.JSX.Element {
   return <p className="day-widget-empty">{children}</p>
@@ -88,11 +89,15 @@ export function NeedsYouWidget({
             >
               {r.word}
             </span>
-            <span className="cr-list-row__fact">{queueAge(r.at, chiefUi.chief.now)}</span>
+            <span className="cr-list-row__fact">{age(r.at, chiefUi.chief.now)}</span>
           </button>
         )
       })}
-      {unread.length > 0 && <p className="cr-caption day-w-caption">Unread · {unread.length}</p>}
+      {unread.length > 0 && (
+        <p className="cr-caption day-w-caption">
+          Unread <span className="cr-caption-count">{unread.length}</span>
+        </p>
+      )}
       {unread.map((s) => (
         <button
           key={s.key}
@@ -110,9 +115,7 @@ export function NeedsYouWidget({
           >
             {statusWord(s.status)}
           </span>
-          {s.activityAt ? (
-            <span className="cr-list-row__fact">{relativeTime(s.activityAt)}</span>
-          ) : null}
+          {s.activityAt ? <span className="cr-list-row__fact">{age(s.activityAt)}</span> : null}
         </button>
       ))}
     </section>
@@ -306,39 +309,26 @@ export function ThisCycleWidget({
 }
 
 /** Messages you starred in chats. */
-export function SavedWidget({
-  onOpenSession
-}: {
-  onOpenSession?: (liveKey: string) => void
-}): React.JSX.Element {
+export function SavedWidget(): React.JSX.Element {
   const saved = useSavedMessages()
+  const [reading, setReading] = useState<SavedMessage | null>(null)
   return (
     <section className="day-widget-body" aria-label="Saved messages" data-widget-body="saved">
       <h2 className="day-section-title">Saved messages</h2>
       {saved.list.length === 0 && <Empty>Star a message in a chat and it shows here.</Empty>}
-      {saved.list.slice(0, 20).map((m) =>
-        m.sessionId ? (
-          <button
-            key={m.id}
-            type="button"
-            className="day-w-row cr-list-row cr-list-row--line"
-            data-saved-item={m.id}
-            onClick={() => onOpenSession?.(`record:${m.sessionId}`)}
-          >
-            <span className="day-w-text">{savedLabel(m, 70)}</span>
-            <span className="day-w-meta">{m.sessionTitle}</span>
-          </button>
-        ) : (
-          <div
-            key={m.id}
-            className="day-w-row cr-list-row cr-list-row--line"
-            data-saved-item={m.id}
-          >
-            <span className="day-w-text">{savedLabel(m, 70)}</span>
-            <span className="day-w-meta">{m.sessionTitle}</span>
-          </div>
-        )
-      )}
+      {saved.list.slice(0, 20).map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className="day-w-row cr-list-row cr-list-row--line"
+          data-saved-item={m.id}
+          onClick={() => setReading(m)}
+        >
+          <span className="day-w-text">{savedLabel(m, 70)}</span>
+          <span className="day-w-meta">{m.sessionTitle}</span>
+        </button>
+      ))}
+      {reading && <SavedMessageReader m={reading} onClose={() => setReading(null)} />}
     </section>
   )
 }

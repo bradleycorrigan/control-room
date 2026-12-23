@@ -164,6 +164,7 @@ import {
   deleteSession,
   removeWorktreeFully,
   retireSessionsInWorktree,
+  chatOnDisk,
   restoreWorktree,
   withAttachments,
   type CreateSessionInput,
@@ -189,6 +190,7 @@ import { registerTidyIpc } from './engine/tidy'
 import { registerPaletteIpc } from './ipc-palette'
 import { registerDbtIpc } from './ipc-dbt'
 import { registerSavedIpc } from './ipc-saved'
+import { holdMessage, registerUnsentIpc, settleMessage } from './unsent'
 import { registerDaysIpc } from './ipc-days'
 import { registerSearchIpc } from './ipc-search'
 import { registerChiefIpc } from './ipc-chief'
@@ -1757,19 +1759,30 @@ export function registerIpcHandlers(): void {
   // session is already in flight or the session transitioned moments ago;
   // the renderer should disable the control on those same preconditions
   // (ATTACH_LOCK_FREE in preconditions.ts) rather than let this reject.
-  const resumeRecord = async (id: string): Promise<ResumeSessionResult> => {
+  const resumeRecord = async (id: string, reopen = false): Promise<ResumeSessionResult> => {
     const record = getState().sessions.find((s) => s.id === id)
     if (!record) return { ok: false, error: 'session not found' }
     // Enforced here as well as hidden in the UI: a deleted session's worktree
-    // is gone, so there is nowhere for it to start.
-    if (record.deletedAt) {
+    // is gone, so there is nowhere for it to start. Reopening its chat from a
+    // saved message is the one way back, and rebuilds the worktree.
+    if (record.deletedAt && !reopen) {
       return { ok: false, error: 'this session was deleted: its worktree no longer exists' }
     }
     // Its worktree was removed to clean up: put it back first.
     if (!existsSync(record.worktreePath)) {
-      const restored = await restoreWorktree(id)
+      const restored = await restoreWorktree(id, reopen)
       if (!restored.ok)
-        return { ok: false, error: `Could not rebuild its worktree: ${restored.error}` }
+        return { ok: false, error: `Couldn’t rebuild its worktree: ${restored.error}` }
+    }
+    if (record.deletedAt) {
+      mutate((draft) => {
+        const target = draft.sessions.find((s) => s.id === id)
+        if (target) target.deletedAt = null
+        // Deleting it hid its Claude from the lists too.
+        draft.hiddenSessionIds = (draft.hiddenSessionIds ?? []).filter(
+          (h) => h !== record.claudeSessionId
+        )
+      })
     }
     // Archived is where a resumable session waits, so Resume is the way out
     // of it — refusing here made the archive a dead end and forced the UI to
@@ -1833,44 +1846,68 @@ export function registerIpcHandlers(): void {
   }
   ipcMain.handle('sessions:resume', (_evt, id: string) => resumeRecord(id))
 
+  // A saved message's chat, brought back even if the session was deleted.
+  ipcMain.handle('sessions:chatOnDisk', (_evt, id: string) => chatOnDisk(id))
+  ipcMain.handle('sessions:reopenChat', async (_evt, id: string): Promise<ResumeSessionResult> => {
+    if (!(await chatOnDisk(id)).canReopen)
+      return { ok: false, error: 'This chat is no longer on your Mac.' }
+    return resumeRecord(id, true)
+  })
+
   // The New session box, when the branch typed already has a worktree from an
   // earlier session: carry on in that session with the message typed. A
   // session whose agent is still running gets the message straight away;
   // one that has stopped is resumed first, and gets it once it's ready.
+  const continueWith = async (
+    id: string,
+    message: string,
+    heldId?: string
+  ): Promise<ResumeSessionResult & { record?: SessionRecord }> => {
+    const record = getState().sessions.find((s) => s.id === id)
+    if (!record) return { ok: false, error: 'session not found' }
+    const pane = record.tmuxPaneId
+      ? (await listPanes()).find((p) => p.paneId === record.tmuxPaneId)
+      : undefined
+    if (pane && !SHELL_COMMANDS.has(pane.paneCommand)) {
+      // Typed now and checked, not handed to a background wait that gives up
+      // quietly: "sent" used to come back before anything was typed.
+      if (message) {
+        const typed = await deliverPrompt(pane.paneId, message)
+        if (!typed.ok) return { ok: false, error: typed.error ?? 'The terminal did not take it.' }
+      }
+      if (heldId) settleMessage(heldId, null)
+      return { ok: true, record }
+    }
+    // Nothing to resume (its agent never got as far as a conversation):
+    // start a fresh one in the same worktree instead.
+    const result =
+      record.claudeSessionId || record.originalClaudeSessionId
+        ? await resumeRecord(id)
+        : await relaunchRecord(id, 'new')
+    if (result.ok && message) {
+      // Held until the terminal has it: the chat shows it waiting, then either
+      // sent or not sent with a way to try again.
+      const held = holdMessage(id, message, heldId)
+      if (result.tmuxPaneId)
+        void deliverWhenReady(result.tmuxPaneId, message, !!record.devContainer)
+          .catch((err: unknown) => String(err))
+          .then((why) => settleMessage(held, why))
+      else settleMessage(held, 'Claude didn’t start')
+    }
+    return { ...result, record: getState().sessions.find((s) => s.id === id) }
+  }
   ipcMain.handle(
     'sessions:continueWith',
-    async (
-      _evt,
-      id: string,
-      prompt: string,
-      attachmentPaths: string[] = []
-    ): Promise<ResumeSessionResult & { record?: SessionRecord }> => {
-      const record = getState().sessions.find((s) => s.id === id)
-      if (!record) return { ok: false, error: 'session not found' }
-      const message = withAttachments(prompt, attachmentPaths)
-      const pane = record.tmuxPaneId
-        ? (await listPanes()).find((p) => p.paneId === record.tmuxPaneId)
-        : undefined
-      if (pane && !SHELL_COMMANDS.has(pane.paneCommand)) {
-        // Typed now and checked, not handed to a background wait that gives up
-        // quietly: "sent" used to come back before anything was typed.
-        if (message) {
-          const typed = await deliverPrompt(pane.paneId, message)
-          if (!typed.ok) return { ok: false, error: typed.error ?? 'The terminal did not take it.' }
-        }
-        return { ok: true, record }
-      }
-      // Nothing to resume (its agent never got as far as a conversation):
-      // start a fresh one in the same worktree instead.
-      const result =
-        record.claudeSessionId || record.originalClaudeSessionId
-          ? await resumeRecord(id)
-          : await relaunchRecord(id, 'new')
-      if (result.ok && result.tmuxPaneId && message)
-        void deliverWhenReady(result.tmuxPaneId, message, !!record.devContainer)
-      return { ...result, record: getState().sessions.find((s) => s.id === id) }
-    }
+    (_evt, id: string, prompt: string, attachmentPaths: string[] = []) =>
+      continueWith(id, withAttachments(prompt, attachmentPaths))
   )
+  registerUnsentIpc(async (sessionId, text, heldId) => {
+    const r = await continueWith(sessionId, text, heldId).catch((err: unknown) => ({
+      ok: false,
+      error: String(err)
+    }))
+    if (!r.ok) settleMessage(heldId, r.error ?? 'Claude didn’t start')
+  })
 
   // Start Claude again in a session whose Claude has exited (Ctrl-C, /exit,
   // a crash). 'new' is a fresh conversation, 'resume' carries on the last one.
@@ -1890,7 +1927,7 @@ export function registerIpcHandlers(): void {
     if (!existsSync(record.worktreePath)) {
       const restored = await restoreWorktree(id)
       if (!restored.ok)
-        return { ok: false, error: `Could not rebuild its worktree: ${restored.error}` }
+        return { ok: false, error: `Couldn’t rebuild its worktree: ${restored.error}` }
     }
     const project = state.projects.find((p) => p.id === record.projectId)
     let command: string

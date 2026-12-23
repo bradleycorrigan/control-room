@@ -157,7 +157,9 @@
   --row-px: 12px;
   --row-py: 9px;
   --tag-h: 20px;
-  /* A selected row: a soft fill and a faint accent edge. */
+  /* The row you're on: a plain fill, the same in every list. */
+  --row-selected: color-mix(in srgb, var(--text) 10%, var(--surface));
+  /* A selected card's faint accent edge. */
   --row-selected-border: color-mix(in srgb, var(--accent) 25%, transparent);
 
   /* Section 1.3 — type roles. Nothing sets a size directly; every piece of

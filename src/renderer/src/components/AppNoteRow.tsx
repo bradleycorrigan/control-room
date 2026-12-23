@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AppNoteLine } from '../../../main/exec/chatTranscript'
-import { relativeTime } from '../lib/format-time'
+import { age } from '../lib/format-time'
 import TicketReceipt, { type MadeTicket } from './TicketReceipt'
 
 /** The line the app writes when a ticket card ran: "Made PROJ-101: its title". */
@@ -26,7 +26,7 @@ export default function AppNoteRow({
   at: string | null
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const when = at ? relativeTime(Date.parse(at)) : ''
+  const when = at ? age(Date.parse(at)) : ''
   // "Made PROJ-101: its title" lines are tickets the chief made: one box for them.
   const made: MadeTicket[] = []
   const rest = lines.filter((l) => {

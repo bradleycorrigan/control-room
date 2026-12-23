@@ -1,3 +1,4 @@
+import { tidyMessage } from '../lib/tidyMessage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { onToast } from '../api'
 
@@ -139,7 +140,8 @@ export function useToasts(): ToastsController {
   )
 
   const push = useCallback(
-    (message: string, options?: ToastAction | ToastOptions) => {
+    (said: string, options?: ToastAction | ToastOptions) => {
+      const message = tidyMessage(said)
       const opts: ToastOptions =
         options && 'onClick' in options ? { action: options } : (options ?? {})
       const tone = opts.tone ?? toneOf(message)

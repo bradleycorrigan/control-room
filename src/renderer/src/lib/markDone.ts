@@ -1,4 +1,4 @@
-import { archiveSession, listWorktreePullRequests } from '../api'
+import { archiveSession, listWorktreePullRequests, unarchiveSession } from '../api'
 import { wrapUpWorktree } from '../api-projects'
 import type { PushToast } from '../state/useToasts'
 
@@ -24,7 +24,7 @@ export async function wrapUpFromToast(
 ): Promise<void> {
   const res = await wrapUpWorktree(projectId, worktreePath)
   if (!res.ok) {
-    pushToast(res.error ?? 'Could not wrap up that worktree.', { tone: 'error' })
+    pushToast(res.error ?? 'Couldn’t wrap up that worktree.', { tone: 'error' })
     return
   }
   pushToast(
@@ -46,11 +46,11 @@ export async function markSessionDone(
   record: DoneRecord,
   pushToast: PushToast | undefined,
   onChanged: () => void,
-  doneMessage = `${record.title} marked done. Nothing was stopped.`
+  doneMessage = `Marked done: ${record.title}`
 ): Promise<boolean> {
   const result = await archiveSession(record.id)
   if (!result.ok) {
-    pushToast?.(result.error ?? 'Could not mark it done.', { tone: 'error' })
+    pushToast?.(result.error ?? 'Couldn’t mark it done.', { tone: 'error' })
     return false
   }
   onChanged()
@@ -60,7 +60,17 @@ export async function markSessionDone(
       ? undefined
       : (await listWorktreePullRequests(record.projectId).catch(() => ({})))[record.branch]
   if (pr?.state !== 'MERGED') {
-    pushToast(doneMessage, { tone: 'success' })
+    pushToast(doneMessage, {
+      tone: 'success',
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          void unarchiveSession(record.id).then((r) => {
+            if (r.ok) onChanged()
+            else pushToast(r.error ?? 'Couldn’t undo that', { tone: 'error' })
+          })
+      }
+    })
     return true
   }
   pushToast(`Remove its worktree and branch too? Claude stops there for good.`, {

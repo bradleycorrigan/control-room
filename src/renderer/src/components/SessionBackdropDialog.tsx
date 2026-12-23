@@ -47,7 +47,7 @@ export default function SessionBackdropDialog({
     const res = await setSessionBackdrop(record.id, next)
     if (!res.ok) {
       setCurrent(before)
-      pushToast?.(res.error ?? 'Could not save the background.', { tone: 'error' })
+      pushToast?.(res.error ?? 'Couldn’t save the background.', { tone: 'error' })
       return
     }
     onChanged()

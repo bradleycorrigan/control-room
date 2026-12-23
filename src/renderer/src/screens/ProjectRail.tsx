@@ -327,7 +327,7 @@ function NeedsYou({
   // The heading number is the chief's (the title bar's); finished-but-unread
   // sessions sit in the list but are not counted as waiting on you.
   const heading =
-    chiefWaiting > 0 ? `${chiefWaiting} waiting on you` : `${waiting.length} finished, not opened`
+    chiefWaiting > 0 ? `${chiefWaiting} ${chiefWaiting === 1 ? 'needs' : 'need'} you` : `${waiting.length} finished, not opened`
   return (
     <section className="projects-rail-needs-you" aria-label="Waiting on you" data-needs-you>
       <h3 className="projects-rail-needs-you-title">{heading}</h3>

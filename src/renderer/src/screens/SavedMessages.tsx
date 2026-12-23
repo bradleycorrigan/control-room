@@ -1,23 +1,22 @@
+import { plainPreview } from '../lib/firstLine'
 import { useMemo, useState } from 'react'
 import { Button, EmptyState, Icon, IconButton } from '../components/primitives'
 import { copyText } from '../api'
-import { relativeTime } from '../lib/format-time'
-import { jumpWhenOpened, useSavedMessages, type SavedMessage } from '../state/savedMessages'
+import SavedMessageReader from '../components/SavedMessageReader'
+import { age } from '../lib/format-time'
+import { useSavedMessages, type SavedMessage } from '../state/savedMessages'
 import './sessions-list.css'
 import './artifacts.css'
 import './saved-messages.css'
 
 /**
  * Artifacts › Saved messages: every message you starred in a chat, newest
- * first. Each card opens its session at that message.
+ * first. Each card opens the whole message, and from there its chat.
  */
-export default function SavedMessages({
-  onOpenSession
-}: {
-  onOpenSession: (liveKey: string) => void
-}): React.JSX.Element {
+export default function SavedMessages(): React.JSX.Element {
   const saved = useSavedMessages()
   const [query, setQuery] = useState('')
+  const [reading, setReading] = useState<SavedMessage | null>(null)
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return saved.list
@@ -75,30 +74,20 @@ export default function SavedMessages({
       ) : (
         <div className="saved-list">
           {shown.map((m) => (
-            <SavedCard key={m.id} m={m} onOpenSession={onOpenSession} />
+            <SavedCard key={m.id} m={m} onOpen={() => setReading(m)} />
           ))}
         </div>
       )}
+      {reading && <SavedMessageReader m={reading} onClose={() => setReading(null)} />}
     </div>
   )
 }
 
-function SavedCard({
-  m,
-  onOpenSession
-}: {
-  m: SavedMessage
-  onOpenSession: (liveKey: string) => void
-}): React.JSX.Element {
+function SavedCard({ m, onOpen }: { m: SavedMessage; onOpen: () => void }): React.JSX.Element {
   const saved = useSavedMessages()
   const [naming, setNaming] = useState(false)
   const [copied, setCopied] = useState(false)
   const when = m.at ? Date.parse(m.at) : NaN
-  const open = (): void => {
-    if (!m.sessionId) return
-    jumpWhenOpened(m.claudeSessionId, m.entryId)
-    onOpenSession(`record:${m.sessionId}`)
-  }
   const done = (value: string): void => {
     setNaming(false)
     if (value.trim() !== (m.name ?? '')) void saved.rename(m.id, value)
@@ -141,12 +130,9 @@ function SavedCard({
             </button>
           )}
           <div className="saved-card-actions">
-            {m.sessionId && (
-              <Button variant="ghost" size="compact" data-saved-open onClick={open}>
-                <Icon name="ArrowRight" size={12} />
-                Open in session
-              </Button>
-            )}
+            <Button variant="ghost" size="compact" data-saved-open onClick={onOpen}>
+              Read
+            </Button>
             <IconButton
               icon={copied ? 'Check' : 'Copy'}
               label="Copy"
@@ -171,8 +157,9 @@ function SavedCard({
             />
           </div>
         </div>
-        <p className="saved-card-text" data-saved-text>
-          {m.text}
+        {/* The button above does the same for the keyboard. */}
+        <p className="saved-card-text" data-saved-text onClick={onOpen}>
+          {plainPreview(m.text)}
         </p>
         <div className="artifacts-card-meta saved-card-meta">
           <span className="saved-card-who">{m.role === 'user' ? 'You' : 'Claude'}</span>
@@ -180,7 +167,7 @@ function SavedCard({
           {m.projectName && <span className="saved-card-project">{m.projectName}</span>}
           {!Number.isNaN(when) && (
             <time className="saved-card-when" dateTime={m.at ?? undefined}>
-              {relativeTime(when)}
+              {age(when)}
             </time>
           )}
         </div>

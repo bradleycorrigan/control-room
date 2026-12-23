@@ -112,12 +112,7 @@ export default function HistoryPanel({
   }, [projectId])
 
   const onArchive = async (record: SessionRecord): Promise<void> => {
-    await markSessionDone(
-      record,
-      pushToast,
-      onRecordsChanged,
-      `${record.title} marked done. Nothing was stopped - resume it from here.`
-    )
+    await markSessionDone(record, pushToast, onRecordsChanged)
   }
 
   // The one way out of the archive, and it does what it says: the session
@@ -128,10 +123,10 @@ export default function HistoryPanel({
     try {
       const result = await resumeSession(record.id)
       if (!result.ok) {
-        pushToast(result.error ?? 'Could not resume it.')
+        pushToast(result.error ?? 'Couldn’t resume it.')
         return
       }
-      pushToast(`${record.title} resumed - it is back on Active.`)
+      pushToast(`Resumed: ${record.title}`)
       onRecordsChanged()
     } finally {
       setBusySessionId(null)
@@ -156,10 +151,10 @@ export default function HistoryPanel({
     try {
       const result = await resumeCliSession(projectId, entry.sessionId, entry.cwd, fork)
       if (!result.ok) {
-        pushToast(result.error ?? `Could not ${fork ? 'fork' : 'resume'} that session.`)
+        pushToast(result.error ?? `Couldn’t ${fork ? 'fork' : 'resume'} that session.`)
       }
     } catch {
-      pushToast(`Could not ${fork ? 'fork' : 'resume'} that session.`)
+      pushToast(`Couldn’t ${fork ? 'fork' : 'resume'} that session.`)
     } finally {
       setBusySessionId(null)
     }
@@ -272,9 +267,9 @@ export default function HistoryPanel({
     const ok = pickedRecords.length - failed
     clearPicked()
     onRecordsChanged()
-    if (failed > 0) pushToast(`Could not mark ${failed} done.`, { tone: 'error' })
+    if (failed > 0) pushToast(`Couldn’t mark ${failed} done.`, { tone: 'error' })
     if (ok > 0) {
-      pushToast(`${ok} marked done. Nothing was stopped - resume them from Done.`, {
+      pushToast(`Marked done: ${ok} ${ok === 1 ? 'session' : 'sessions'}`, {
         tone: 'success'
       })
     }

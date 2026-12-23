@@ -3,7 +3,7 @@ import { getDay } from '../api'
 import { dayKey, type DayLine } from '../../../main/days'
 import type { LiveSession } from '../../../main/store/types'
 import { mergeSessionCards } from '../lib/sessionCards'
-import { buildQueue, type Queue } from '../lib/queueRows'
+import { buildQueue, type Queue, type QueueRow } from '../lib/queueRows'
 import { batchProposals } from '../lib/batchProposals'
 import { pendingIds, useBatchRuns, useSplitIds } from '../screens/batchRuns'
 import { startsThread } from '../screens/chiefThreads'
@@ -118,6 +118,11 @@ export const QueueContext = createContext<QueueState | null>(null)
  */
 export function useNeedCount(fallback = 0): number {
   return useContext(QueueContext)?.queue.needs.length ?? fallback
+}
+
+/** The rows behind that number. */
+export function useNeeds(): QueueRow[] {
+  return useContext(QueueContext)?.queue.needs ?? []
 }
 
 export function useQueue(): QueueState {

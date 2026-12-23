@@ -1128,7 +1128,7 @@ export default function SettingsScreen({
                           setNotice(
                             r.ok
                               ? 'Copied. Paste it into the container’s ~/.claude/settings.json.'
-                              : (r.error ?? 'Could not copy.')
+                              : (r.error ?? 'Couldn’t copy.')
                           )
                         )
                       }}

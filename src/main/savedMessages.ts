@@ -13,7 +13,7 @@ export interface SavedMessage {
   savedAt: number
   /** A name you gave it. Empty means the first words of the message stand in. */
   name?: string
-  /** The session's record, so Open in session can find it. Null once it is gone. */
+  /** The session's record, so Open chat can find it. Null once it is gone. */
   sessionId: string | null
   sessionTitle: string
   projectId: string | null

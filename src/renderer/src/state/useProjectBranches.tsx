@@ -79,7 +79,7 @@ export function useProjectBranches(
       const target = branches?.find((b) => b.sessionId === id)
       const preview = await previewCleanup(id)
       if (!preview.ok) {
-        pushToast?.(preview.error ?? 'Could not check what clean-up would remove.', {
+        pushToast?.(preview.error ?? 'Couldn’t check what clean-up would remove.', {
           tone: 'error'
         })
         return
@@ -175,7 +175,7 @@ export function useProjectBranches(
               keepCommits: unpushed > 0
             })
         if (!r.ok) {
-          pushToast?.(r.error ?? 'Could not clean up.', { tone: 'error' })
+          pushToast?.(r.error ?? 'Couldn’t clean up.', { tone: 'error' })
           return
         }
         const left = (branches ?? []).filter((b) => b.sessionId !== id)
